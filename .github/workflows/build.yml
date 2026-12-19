@@ -33,53 +33,51 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/verify-source.ps1
 
-      - name: Download SteamCMD
+      - name: Download official stable tModLoader release
+        id: tml
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $steamCmdZip = Join-Path $env:RUNNER_TEMP 'steamcmd.zip'
-          $steamCmdDir = Join-Path $env:RUNNER_TEMP 'steamcmd'
-          New-Item -ItemType Directory -Force -Path $steamCmdDir | Out-Null
-          Invoke-WebRequest 'https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip' -OutFile $steamCmdZip
-          Expand-Archive -Path $steamCmdZip -DestinationPath $steamCmdDir -Force
+          $headers = @{ 'User-Agent' = 'OriaAI-GitHub-Actions' }
+          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/tModLoader/tModLoader/releases/latest' -Headers $headers
+          $asset = $release.assets | Where-Object { $_.name -eq 'tModLoader.zip' } | Select-Object -First 1
+          if (-not $asset) {
+            throw "Latest tModLoader release $($release.tag_name) has no tModLoader.zip asset."
+          }
 
-      - name: Bootstrap SteamCMD self-update
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $steamCmd = Join-Path $env:RUNNER_TEMP 'steamcmd/steamcmd.exe'
-          # SteamCMD's self-updater can terminate its bootstrap process with a
-          # non-zero code after successfully replacing the executable. The actual
-          # install step below invokes the updated executable and validates tModLoader.dll.
-          & $steamCmd +quit
-          Write-Host "SteamCMD bootstrap process exit code: $LASTEXITCODE (validated by the install step below)."
-
-      - name: Install current stable tModLoader
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $steamCmd = Join-Path $env:RUNNER_TEMP 'steamcmd/steamcmd.exe'
+          $archive = Join-Path $env:RUNNER_TEMP 'tModLoader.zip'
           $installDir = Join-Path $env:RUNNER_TEMP 'tModLoader'
           New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-          & $steamCmd +force_install_dir $installDir +login anonymous +app_update 1281930 validate +quit
-          if ($LASTEXITCODE -ne 0) {
-            throw "SteamCMD failed to install tModLoader (exit code $LASTEXITCODE)."
+          Write-Host "Downloading official tModLoader release $($release.tag_name)"
+          Invoke-WebRequest -Uri $asset.browser_download_url -Headers $headers -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $installDir -Force
+
+          $tmlDll = Get-ChildItem -Path $installDir -Filter 'tModLoader.dll' -File -Recurse | Select-Object -First 1
+          if (-not $tmlDll) {
+            Get-ChildItem -Path $installDir -Recurse -Depth 3 | Select-Object FullName
+            throw 'The official tModLoader archive did not contain tModLoader.dll.'
           }
-          if (-not (Test-Path (Join-Path $installDir 'tModLoader.dll'))) {
-            Get-ChildItem -Path $installDir -Recurse -Depth 2 | Select-Object FullName
-            throw 'tModLoader.dll was not found after SteamCMD installation.'
-          }
+
+          "install_dir=$($tmlDll.Directory.FullName)" >> $env:GITHUB_OUTPUT
+          "release_tag=$($release.tag_name)" >> $env:GITHUB_OUTPUT
+          Write-Host "Using tModLoader from $($tmlDll.Directory.FullName)"
 
       - name: Build OriaAI
         shell: pwsh
+        env:
+          TML_INSTALL_DIR: ${{ steps.tml.outputs.install_dir }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $installDir = Join-Path $env:RUNNER_TEMP 'tModLoader'
           $saveDir = Join-Path $env:RUNNER_TEMP 'tml-save'
           New-Item -ItemType Directory -Force -Path $saveDir | Out-Null
-          Push-Location $installDir
+          $tmlDll = Join-Path $env:TML_INSTALL_DIR 'tModLoader.dll'
+          if (-not (Test-Path $tmlDll)) {
+            throw "tModLoader.dll was not found at $tmlDll"
+          }
+
+          Push-Location $env:TML_INSTALL_DIR
           try {
-            dotnet (Join-Path $installDir 'tModLoader.dll') -build "$env:GITHUB_WORKSPACE" -tmlsavedirectory "$saveDir"
+            dotnet $tmlDll -build "$env:GITHUB_WORKSPACE" -tmlsavedirectory "$saveDir"
             if ($LASTEXITCODE -ne 0) {
               throw "tModLoader mod build failed (exit code $LASTEXITCODE)."
             }
