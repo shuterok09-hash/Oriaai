@@ -14,17 +14,21 @@ namespace OriaAI.Content.Systems
         public override void ClearWorld()
         {
             WorldExplorerManager.SetPaused(false);
+            WorldExplorerManager.ClearWarehouse();
         }
 
         public override void SaveWorldData(TagCompound tag)
         {
             if (WorldExplorerManager.IsPaused)
                 tag[PauseTag] = true;
+
+            WorldExplorerManager.SaveWarehouse(tag);
         }
 
         public override void LoadWorldData(TagCompound tag)
         {
             WorldExplorerManager.SetPaused(tag.ContainsKey(PauseTag) && tag.GetBool(PauseTag));
+            WorldExplorerManager.LoadWarehouse(tag);
         }
     }
 }

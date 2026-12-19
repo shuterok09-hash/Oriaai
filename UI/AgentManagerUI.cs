@@ -26,7 +26,7 @@ namespace OriaAI.UI
                 HAlign = 0.5f,
                 VAlign = 0.5f,
                 Width = new StyleDimension(500f, 0f),
-                Height = new StyleDimension(510f, 0f),
+                Height = new StyleDimension(540f, 0f),
                 BackgroundColor = new Color(28, 38, 54, 238),
                 BorderColor = new Color(90, 120, 160, 255)
             };
@@ -41,7 +41,7 @@ namespace OriaAI.UI
             title.Top.Set(8f, 0f);
             _panel.Append(title);
 
-            var subtitle = new UIText("Cave seeking  /  real ore mining  /  resource hauling", 0.78f)
+            var subtitle = new UIText("Cave expeditions  /  pickaxe progression  /  warehouse", 0.78f)
             {
                 HAlign = 0.5f,
                 TextColor = new Color(160, 184, 210)
@@ -57,15 +57,16 @@ namespace OriaAI.UI
             _status.Left.Set(18f, 0f);
             _status.Top.Set(72f, 0f);
             _status.Width.Set(-36f, 1f);
-            _status.Height.Set(156f, 0f);
+            _status.Height.Set(145f, 0f);
             _panel.Append(_status);
 
-            AddButton("Create 1 explorer", 240f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
-            AddButton("Create 3 explorers", 282f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
-            AddButton("Pause / resume explorers", 324f, () => global::OriaAI.OriaAI.RequestTogglePause());
-            AddButton("Deposit carried materials to my inventory", 366f, () => global::OriaAI.OriaAI.RequestDeposit(Main.LocalPlayer));
-            AddButton("Remove all explorers (return cargo)", 408f, () => global::OriaAI.OriaAI.RequestClear(Main.LocalPlayer));
-            AddButton("Close", 450f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
+            AddButton("Create 1 explorer", 226f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
+            AddButton("Create 3 explorers", 267f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
+            AddButton("Pause / resume explorers", 308f, () => global::OriaAI.OriaAI.RequestTogglePause());
+            AddButton("Deposit carried materials to my inventory", 349f, () => global::OriaAI.OriaAI.RequestDeposit(Main.LocalPlayer));
+            AddButton("Withdraw warehouse to my inventory", 390f, () => global::OriaAI.OriaAI.RequestWithdrawWarehouse(Main.LocalPlayer));
+            AddButton("Remove all explorers (return cargo)", 431f, () => global::OriaAI.OriaAI.RequestClear(Main.LocalPlayer));
+            AddButton("Close", 472f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
 
             Refresh();
         }
@@ -101,6 +102,7 @@ namespace OriaAI.UI
             report.AppendLine($"Simulation: {(WorldExplorerManager.IsPaused ? "PAUSED" : "RUNNING")}");
             report.AppendLine($"Explorers: {WorldExplorerManager.Count} / {WorldExplorerManager.MaxExplorers}");
             report.AppendLine($"Carried materials: {WorldExplorerManager.TotalCarriedResources}");
+            report.AppendLine($"Warehouse: {WorldExplorerManager.TotalWarehouseResources} · {WorldExplorerManager.GetWarehouseSummary()}");
 
             int shown = 0;
             for (int i = 0; i < Main.maxNPCs && shown < 5; i++)
@@ -112,7 +114,7 @@ namespace OriaAI.UI
                 shown++;
                 string name = string.IsNullOrWhiteSpace(npc.GivenName) ? $"Explorer {shown}" : npc.GivenName;
                 report.AppendLine(name + ": " + explorer.CurrentActivity + " · depth " + explorer.DepthTiles + " · " + explorer.DistanceTravelledTiles + " tiles");
-                report.AppendLine("  Mined: " + explorer.TilesMined + " blocks / " + explorer.OresMined + " ore · Bag: " + explorer.GetStoredResourceSummary());
+                report.AppendLine("  Tool: " + explorer.PickaxeName + " · mined: " + explorer.TilesMined + " blocks / " + explorer.OresMined + " ore · bag: " + explorer.GetStoredResourceSummary());
             }
 
             if (shown == 0)

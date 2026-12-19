@@ -18,6 +18,9 @@ namespace OriaAI
         private const byte PauseStatePacket = 4;
         private const byte RequestPauseStatePacket = 5;
         private const byte DepositResourcesPacket = 6;
+        private const byte WithdrawWarehousePacket = 7;
+        private const byte WarehouseStatePacket = 8;
+        private const byte RequestWarehouseStatePacket = 9;
 
         public static ModKeybind OpenManagerKeybind { get; private set; }
 
@@ -92,6 +95,43 @@ namespace OriaAI
             WorldExplorerManager.DepositToPlayer(player);
         }
 
+        public static void RequestWithdrawWarehouse(Player player)
+        {
+            if (player == null || !player.active)
+                return;
+
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                ModPacket packet = ModContent.GetInstance<OriaAI>().GetPacket();
+                packet.Write(WithdrawWarehousePacket);
+                packet.Send();
+                return;
+            }
+
+            WorldExplorerManager.WithdrawWarehouseToPlayer(player);
+        }
+
+        public static void RequestWarehouseState()
+        {
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+                return;
+
+            ModPacket packet = ModContent.GetInstance<OriaAI>().GetPacket();
+            packet.Write(RequestWarehouseStatePacket);
+            packet.Send();
+        }
+
+        public static void NotifyWarehouseChanged()
+        {
+            if (Main.netMode != NetmodeID.Server)
+                return;
+
+            ModPacket packet = ModContent.GetInstance<OriaAI>().GetPacket();
+            packet.Write(WarehouseStatePacket);
+            WorldExplorerManager.WriteWarehouseState(packet);
+            packet.Send();
+        }
+
         public static void RequestPauseState()
         {
             if (Main.netMode != NetmodeID.MultiplayerClient)
@@ -124,6 +164,8 @@ namespace OriaAI
             {
                 if (message == PauseStatePacket)
                     WorldExplorerManager.SetPaused(reader.ReadBoolean());
+                else if (message == WarehouseStatePacket)
+                    WorldExplorerManager.ReadWarehouseState(reader);
 
                 return;
             }
@@ -156,6 +198,17 @@ namespace OriaAI
 
                 case DepositResourcesPacket:
                     WorldExplorerManager.DepositToPlayer(Main.player[whoAmI]);
+                    break;
+
+                case WithdrawWarehousePacket:
+                    WorldExplorerManager.WithdrawWarehouseToPlayer(Main.player[whoAmI]);
+                    break;
+
+                case RequestWarehouseStatePacket:
+                    ModPacket warehousePacket = GetPacket();
+                    warehousePacket.Write(WarehouseStatePacket);
+                    WorldExplorerManager.WriteWarehouseState(warehousePacket);
+                    warehousePacket.Send(whoAmI);
                     break;
             }
         }
