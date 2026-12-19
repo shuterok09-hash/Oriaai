@@ -507,6 +507,94 @@ namespace OriaAI.Content.Agents
             return ((tileY & 0xFFFF) << 16) | (tileX & 0xFFFF);
         }
 
+        public int GetBestWeaponItemType(bool preferRanged = false)
+        {
+            int bestType = ItemID.None;
+            long bestScore = 0;
+
+            for (int slot = 0; slot < _inventory.Length + _equipment.Length; slot++)
+            {
+                AgentItemStack stack = slot < _inventory.Length
+                    ? _inventory[slot]
+                    : _equipment[slot - _inventory.Length];
+
+                if (stack.IsEmpty || stack.ItemType >= ItemLoader.ItemCount)
+                    continue;
+
+                Item sample = ContentSamples.ItemsByType[stack.ItemType];
+                if (sample == null || sample.damage <= 0 || sample.consumable || sample.ammo > 0)
+                    continue;
+
+                bool ranged = sample.shoot > 0;
+                long score = sample.damage * 1000L + Math.Max(0, sample.rare) * 50L;
+                if (ranged)
+                    score += 100000L;
+                if (preferRanged && !ranged)
+                    score /= 2L;
+                if (sample.useAmmo > 0 && !HasAmmoFor(sample.useAmmo))
+                    score /= 3L;
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestType = stack.ItemType;
+                }
+            }
+
+            return bestType;
+        }
+
+        public bool TryConsumeAmmoForWeapon(int weaponType, out int projectileType, out int bonusDamage)
+        {
+            projectileType = ProjectileID.None;
+            bonusDamage = 0;
+            if (weaponType <= ItemID.None || weaponType >= ItemLoader.ItemCount)
+                return false;
+
+            Item weapon = ContentSamples.ItemsByType[weaponType];
+            if (weapon == null || weapon.shoot <= ProjectileID.None)
+                return false;
+
+            if (weapon.useAmmo <= 0)
+            {
+                projectileType = weapon.shoot;
+                return true;
+            }
+
+            for (int slot = 0; slot < _inventory.Length; slot++)
+            {
+                AgentItemStack stack = _inventory[slot];
+                if (stack.IsEmpty || stack.ItemType >= ItemLoader.ItemCount)
+                    continue;
+
+                Item ammo = ContentSamples.ItemsByType[stack.ItemType];
+                if (ammo == null || ammo.ammo != weapon.useAmmo || ammo.shoot <= ProjectileID.None)
+                    continue;
+
+                if (RemoveItem(stack.ItemType, 1) != 1)
+                    continue;
+
+                projectileType = ammo.shoot;
+                bonusDamage = Math.Max(0, ammo.damage);
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool HasAmmoFor(int ammoType)
+        {
+            foreach (AgentItemStack stack in _inventory)
+            {
+                if (stack.IsEmpty || stack.ItemType >= ItemLoader.ItemCount)
+                    continue;
+                Item sample = ContentSamples.ItemsByType[stack.ItemType];
+                if (sample != null && sample.ammo == ammoType)
+                    return true;
+            }
+            return false;
+        }
+
         public string GetEquipmentSummary()
         {
             var summary = new System.Text.StringBuilder();

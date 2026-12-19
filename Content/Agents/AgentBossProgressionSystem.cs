@@ -291,8 +291,10 @@ namespace OriaAI.Content.Agents
 
             character.RemoveItem(summonItem, 1);
             if (bossType == NPCID.Retinazer && !NPC.AnyNPCs(NPCID.Spazmatism))
-                NPC.NewNPC(new EntitySource_WorldEvent(), (int)Main.player[playerIndex].Center.X,
-                    (int)Main.player[playerIndex].Center.Y - 200, NPCID.Spazmatism);
+                NPC.NewNPC(Main.player[playerIndex].GetSource_FromThis(),
+                    (int)Main.player[playerIndex].Center.X,
+                    (int)Main.player[playerIndex].Center.Y - 200,
+                    NPCID.Spazmatism);
             return true;
         }
 

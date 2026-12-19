@@ -41,7 +41,9 @@ namespace OriaAI.Content.Systems
         JungleTemple = 3,
         ShadowOrb = 4,
         DemonAltar = 5,
-        SkyIsland = 6
+        SkyIsland = 6,
+        CraftingStation = 7,
+        PlanteraBulb = 8
     }
 
     public struct WorldResourceLocation
@@ -264,6 +266,11 @@ namespace OriaAI.Content.Systems
                 ushort type = tile.TileType;
                 int oreItemType = GetOreItemForTile(type);
 
+                if (IsCraftingStationTile(type))
+                    AddCraftingStationPoint(type, regionIndex, x, y);
+                if (type == TileID.PlanteraBulb)
+                    AddExactPoint(WorldPointOfInterestKind.PlanteraBulb, x, y);
+
                 if (type == TileID.Sand || type == TileID.HardenedSand || type == TileID.Sandstone)
                     flags |= WorldBiomeFlags.Desert;
                 if (type == TileID.SnowBlock || type == TileID.IceBlock)
@@ -319,6 +326,43 @@ namespace OriaAI.Content.Systems
             long key = ((long)kind << 32) | (uint)regionIndex;
             if (PointKeys.Add(key))
                 PointsOfInterest.Add(new WorldPointOfInterest(kind, x, y));
+        }
+
+        private static void AddCraftingStationPoint(int tileType, int regionIndex, int x, int y)
+        {
+            long key = ((long)WorldPointOfInterestKind.CraftingStation << 56) |
+                ((long)(ushort)tileType << 32) | (uint)regionIndex;
+            if (PointKeys.Add(key))
+                PointsOfInterest.Add(new WorldPointOfInterest(WorldPointOfInterestKind.CraftingStation, x, y, tileType));
+        }
+
+        private static bool IsCraftingStationTile(int tileType)
+        {
+            switch (tileType)
+            {
+                case TileID.WorkBenches:
+                case TileID.Furnaces:
+                case TileID.Anvils:
+                case TileID.Hellforge:
+                case TileID.AdamantiteForge:
+                case TileID.MythrilAnvil:
+                case TileID.TinkerersWorkbench:
+                case TileID.ImbuingStation:
+                case TileID.AlchemyTable:
+                case TileID.Bottles:
+                case TileID.CookingPots:
+                case TileID.Sawmill:
+                case TileID.Loom:
+                case TileID.Kegs:
+                case TileID.CrystalBall:
+                case TileID.Autohammer:
+                case TileID.AncientManipulator:
+                case TileID.Bookcases:
+                case TileID.DemonAltar:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         private static void AddExactPoint(WorldPointOfInterestKind kind, int x, int y)
@@ -520,6 +564,36 @@ namespace OriaAI.Content.Systems
             return found;
         }
 
+        public static bool TryFindNearestCraftingStation(int stationTileType, int fromTileX, int fromTileY, out WorldPointOfInterest result)
+        {
+            result = default;
+            if (!_scanComplete)
+                return false;
+
+            long bestDistance = long.MaxValue;
+            bool found = false;
+            foreach (WorldPointOfInterest point in PointsOfInterest)
+            {
+                if (point.Kind != WorldPointOfInterestKind.CraftingStation || point.Data != stationTileType)
+                    continue;
+
+                Tile tile = Framing.GetTileSafely(point.X, point.Y);
+                if (!tile.HasTile || tile.TileType != stationTileType)
+                    continue;
+
+                long dx = point.X - fromTileX;
+                long dy = point.Y - fromTileY;
+                long distance = dx * dx + dy * dy;
+                if (distance >= bestDistance)
+                    continue;
+
+                bestDistance = distance;
+                result = point;
+                found = true;
+            }
+            return found;
+        }
+
         public static bool TryFindNearestPoint(WorldPointOfInterestKind kind, int fromTileX, int fromTileY, out WorldPointOfInterest result)
         {
             result = default;
@@ -673,7 +747,7 @@ namespace OriaAI.Content.Systems
                     int x = values[i + 1];
                     int y = values[i + 2];
                     int data = values[i + 3];
-                    if (kind >= (int)WorldPointOfInterestKind.Chest && kind <= (int)WorldPointOfInterestKind.SkyIsland &&
+                    if (kind >= (int)WorldPointOfInterestKind.Chest && kind <= (int)WorldPointOfInterestKind.PlanteraBulb &&
                         x >= 0 && x < _worldWidth && y >= 0 && y < _worldHeight)
                     {
                         var point = new WorldPointOfInterest((WorldPointOfInterestKind)kind, x, y, data);
@@ -706,6 +780,14 @@ namespace OriaAI.Content.Systems
                 int regionY = point.Y / RegionSize;
                 int regionIndex = regionX + regionY * _regionsWide;
                 PointKeys.Add(((long)point.Kind << 32) | (uint)regionIndex);
+            }
+            else if (point.Kind == WorldPointOfInterestKind.CraftingStation)
+            {
+                int regionX = point.X / RegionSize;
+                int regionY = point.Y / RegionSize;
+                int regionIndex = regionX + regionY * _regionsWide;
+                PointKeys.Add(((long)WorldPointOfInterestKind.CraftingStation << 56) |
+                    ((long)(ushort)point.Data << 32) | (uint)regionIndex);
             }
             else
             {
