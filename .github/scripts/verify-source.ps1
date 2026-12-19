@@ -123,7 +123,7 @@ $checks = @(
     @{ Name = 'headless runtime tests require explicit environment flag'; Text = $runtimeTestSystem; Pattern = 'ORIAAI_GAMETEST' },
     @{ Name = 'dedicated server console gameplay test command'; Text = $runtimeTestCommand; Pattern = 'CommandType\.Console|oriaai-test' },
     @{ Name = 'console command starts the shared gameplay test'; Text = $runtimeTestCommand; Pattern = 'AgentRuntimeTestSystem\.StartFromConsole' },
-    @{ Name = 'headless runtime tests only run on dedicated server'; Text = $runtimeTestSystem; Pattern = 'Main\.netMode == NetmodeID\.Server' },
+    @{ Name = 'headless runtime tests only run on dedicated server'; Text = $runtimeTestSystem; Pattern = 'Main\.netMode != NetmodeID\.Server' },
     @{ Name = 'runtime tests start after new world generation'; Text = $runtimeTestSystem; Pattern = 'override void PostWorldGen' },
     @{ Name = 'runtime tests start after saved world load'; Text = $runtimeTestSystem; Pattern = 'override void PostWorldLoad' },
     @{ Name = 'runtime test verifies Player input mapping'; Text = $runtimeTestSystem; Pattern = 'native Player control mapping' },
