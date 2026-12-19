@@ -1,0 +1,9 @@
+Mods: {
+  OriaAI: {
+    NPCs: {
+      WorldExplorer: {
+        DisplayName: Исследователь
+      }
+    }
+  }
+}
