@@ -471,6 +471,28 @@ namespace OriaAI.Content.Systems
             return index >= 0 && index < _regionOreCounts.Length ? _regionOreCounts[index] : 0;
         }
 
+        public static bool HasOreInWorld(int itemType)
+        {
+            if (itemType <= ItemID.None)
+                return false;
+            foreach (WorldResourceLocation location in OreLocations)
+            {
+                if (location.ItemType == itemType)
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool HasBiome(WorldBiomeFlags biome)
+        {
+            foreach (int flags in _regionFlags)
+            {
+                if (((WorldBiomeFlags)flags & biome) != 0)
+                    return true;
+            }
+            return false;
+        }
+
         public static bool TryFindNearestOre(int itemType, int fromTileX, int fromTileY, out WorldResourceLocation result)
         {
             result = default;

@@ -81,6 +81,17 @@ namespace OriaAI.Content.NPCs
         private int _mineRequiredTicks;
         private int _tilesMined;
         private int _oresMined;
+        private int _plannerTimer;
+        private AgentGoalType _plannedGoalType = AgentGoalType.ExploreWorld;
+        private int _plannedGoalItemType = ItemID.None;
+        private int _plannedTargetX = -1;
+        private int _plannedTargetY = -1;
+        private string _goalPlanSummary = "Plan is being initialized.";
+        private readonly List<Point> _navigationRoute = new List<Point>();
+        private int _navigationIndex;
+        private int _navigationRefreshTimer;
+        private int _navigationTargetX = -1;
+        private int _navigationTargetY = -1;
 
         public AgentCharacter Character => _character;
         public int InventoryItemCount => _character.InventoryItemCount;
@@ -94,7 +105,15 @@ namespace OriaAI.Content.NPCs
         public int OresMined => _oresMined;
         public int DepthTiles => Math.Max(0, (int)(NPC.Center.Y / 16f - Main.worldSurface));
         public bool IsUnderground => NPC.Center.Y / 16f > Main.worldSurface + 8.0;
-        public string CurrentActivity => _mineProgress > 0 ? "Mining" : (IsUnderground ? "Cave exploring" : "Surface scouting");
+        public string CurrentActivity => _mineProgress > 0
+            ? "Mining"
+            : (_navigationRoute.Count > _navigationIndex ? "Navigating" : (IsUnderground ? "Cave exploring" : "Surface scouting"));
+        public string GoalPlanSummary => _goalPlanSummary;
+        public string NavigationStatus => _plannedTargetX >= 0
+            ? (_navigationRoute.Count > _navigationIndex
+                ? "Global route · " + (_navigationRoute.Count - _navigationIndex) + " waypoints"
+                : "Global target · " + _plannedTargetX + "," + _plannedTargetY)
+            : "Local exploration";
 
         public void InitializeCharacter(string name)
         {
@@ -148,6 +167,7 @@ namespace OriaAI.Content.NPCs
 
             RecordExploration();
             CollectNearbyResourceDrops();
+            UpdateAutonomousPlan();
             RunExplorationBrain();
         }
 
@@ -510,6 +530,11 @@ namespace OriaAI.Content.NPCs
             _character.WriteNetState(writer);
             writer.Write(_tilesMined);
             writer.Write(_oresMined);
+            writer.Write(_goalPlanSummary ?? string.Empty);
+            writer.Write(_plannedTargetX);
+            writer.Write(_plannedTargetY);
+            writer.Write((byte)_plannedGoalType);
+            writer.Write(_plannedGoalItemType);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -517,6 +542,11 @@ namespace OriaAI.Content.NPCs
             _character.ReadNetState(reader);
             _tilesMined = Math.Max(0, reader.ReadInt32());
             _oresMined = Math.Max(0, reader.ReadInt32());
+            _goalPlanSummary = reader.ReadString();
+            _plannedTargetX = reader.ReadInt32();
+            _plannedTargetY = reader.ReadInt32();
+            _plannedGoalType = (AgentGoalType)reader.ReadByte();
+            _plannedGoalItemType = reader.ReadInt32();
         }
 
         private void RecordExploration()
@@ -553,6 +583,105 @@ namespace OriaAI.Content.NPCs
             }
         }
 
+        private void UpdateAutonomousPlan()
+        {
+            if (_plannerTimer > 0)
+            {
+                _plannerTimer--;
+                return;
+            }
+
+            _plannerTimer = 300 + Main.rand.Next(90);
+            int currentX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(NPC.Center.X / 16f)));
+            int currentY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((NPC.position.Y + NPC.height) / 16f)));
+            AgentGoalPlan plan = AgentGoalPlanner.CreatePlan(_character, currentX, currentY);
+            if (plan == null)
+                return;
+
+            bool changed = _plannedGoalType != plan.Goal ||
+                _plannedGoalItemType != plan.GoalItemType ||
+                _plannedTargetX != plan.TargetX ||
+                _plannedTargetY != plan.TargetY ||
+                _goalPlanSummary != plan.Summary;
+
+            _plannedGoalType = plan.Goal;
+            _plannedGoalItemType = plan.GoalItemType;
+            _plannedTargetX = plan.TargetX;
+            _plannedTargetY = plan.TargetY;
+            _goalPlanSummary = plan.Summary ?? "No active plan.";
+            _character.SetGoal(plan.Goal, plan.GoalItemType, plan.TargetX, plan.TargetY);
+
+            if (_navigationTargetX != _plannedTargetX || _navigationTargetY != _plannedTargetY)
+            {
+                _navigationRoute.Clear();
+                _navigationIndex = 0;
+                _navigationRefreshTimer = 0;
+                _navigationTargetX = _plannedTargetX;
+                _navigationTargetY = _plannedTargetY;
+            }
+            if (changed)
+                NPC.netUpdate = true;
+        }
+
+        private int GetGlobalNavigationDirection(out bool shouldJump)
+        {
+            shouldJump = false;
+            if (_plannedTargetX < 0 || _plannedTargetY < 0)
+                return 0;
+
+            if (_navigationRefreshTimer > 0)
+                _navigationRefreshTimer--;
+
+            if (_navigationRefreshTimer <= 0 || _navigationRoute.Count == 0 ||
+                _navigationTargetX != _plannedTargetX || _navigationTargetY != _plannedTargetY)
+            {
+                _navigationRoute.Clear();
+                _navigationIndex = 0;
+                int fromX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(NPC.Center.X / 16f)));
+                int fromY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((NPC.position.Y + NPC.height) / 16f)));
+                WorldNavigationSystem.TryFindRoute(fromX, fromY, _plannedTargetX, _plannedTargetY, _navigationRoute);
+                _navigationIndex = _navigationRoute.Count > 1 ? 1 : 0;
+                _navigationRefreshTimer = 300;
+                _navigationTargetX = _plannedTargetX;
+                _navigationTargetY = _plannedTargetY;
+            }
+
+            int currentX = (int)(NPC.Center.X / 16f);
+            int currentY = (int)((NPC.position.Y + NPC.height) / 16f);
+            while (_navigationIndex < _navigationRoute.Count)
+            {
+                Point waypoint = _navigationRoute[_navigationIndex];
+                if (Math.Abs(waypoint.X - currentX) <= 2 && Math.Abs(waypoint.Y - currentY) <= 3)
+                    _navigationIndex++;
+                else
+                    break;
+            }
+
+            if (_navigationIndex >= _navigationRoute.Count)
+                return Math.Abs(_plannedTargetX - currentX) > 3
+                    ? Math.Sign(_plannedTargetX - currentX)
+                    : 0;
+
+            Point next = _navigationRoute[_navigationIndex];
+            int deltaX = next.X - currentX;
+            int deltaY = next.Y - currentY;
+            if (deltaY < -3)
+                shouldJump = true;
+            if (deltaX != 0)
+                return Math.Sign(deltaX);
+
+            if (deltaY > 3)
+            {
+                for (int i = _navigationIndex + 1; i < _navigationRoute.Count; i++)
+                {
+                    int laterDeltaX = _navigationRoute[i].X - currentX;
+                    if (laterDeltaX != 0)
+                        return Math.Sign(laterDeltaX);
+                }
+            }
+            return 0;
+        }
+
         private void RunExplorationBrain()
         {
             UpdateResourceTarget();
@@ -562,6 +691,7 @@ namespace OriaAI.Content.NPCs
             int direction = NPC.ai[1] == 0f
                 ? (NPC.direction == 0 ? 1 : NPC.direction)
                 : Math.Sign(NPC.ai[1]);
+            bool routeJump = false;
 
             if (_resourceSearchDirection != 0)
             {
@@ -579,25 +709,38 @@ namespace OriaAI.Content.NPCs
             }
             else if (!IsUnderground && _caveTargetDirection != 0)
             {
-                _character.SetGoal(AgentGoalType.ExploreWorld);
+                if (_plannedGoalType == AgentGoalType.ExploreWorld)
+                    _character.SetGoal(AgentGoalType.ExploreWorld);
                 direction = _caveTargetDirection;
                 NPC.ai[0] = 0f;
             }
             else
             {
-                _character.SetGoal(AgentGoalType.ExploreWorld);
-                if (NPC.ai[3] <= 0f)
-                    NPC.ai[3] = Main.rand.Next(MinDecisionTime, MaxDecisionTime);
-
-                NPC.ai[0]++;
-
-                if (NPC.ai[0] >= NPC.ai[3])
+                bool hasGlobalTarget = _plannedGoalType == AgentGoalType.GatherResource &&
+                    _plannedTargetX >= 0 && _plannedTargetY >= 0;
+                if (hasGlobalTarget)
                 {
+                    int routeDirection = GetGlobalNavigationDirection(out routeJump);
+                    if (routeDirection != 0)
+                        direction = routeDirection;
                     NPC.ai[0] = 0f;
-                    NPC.ai[3] = Main.rand.Next(MinDecisionTime, MaxDecisionTime);
-                    direction = ChooseLessExploredDirection(direction);
-                    NPC.ai[2]++;
-                    NPC.netUpdate = true;
+                }
+                else
+                {
+                    if (_plannedGoalType == AgentGoalType.ExploreWorld)
+                        _character.SetGoal(AgentGoalType.ExploreWorld);
+
+                    if (NPC.ai[3] <= 0f)
+                        NPC.ai[3] = Main.rand.Next(MinDecisionTime, MaxDecisionTime);
+                    NPC.ai[0]++;
+                    if (NPC.ai[0] >= NPC.ai[3])
+                    {
+                        NPC.ai[0] = 0f;
+                        NPC.ai[3] = Main.rand.Next(MinDecisionTime, MaxDecisionTime);
+                        direction = ChooseLessExploredDirection(direction);
+                        NPC.ai[2]++;
+                        NPC.netUpdate = true;
+                    }
                 }
             }
 
@@ -628,6 +771,8 @@ namespace OriaAI.Content.NPCs
             }
             else if (grounded)
             {
+                if (routeJump)
+                    NPC.velocity.Y = -JumpSpeed;
                 bool wallAhead = HasWallAhead(direction);
                 if (wallAhead && IsUnderground && TryMineAhead(direction))
                 {
