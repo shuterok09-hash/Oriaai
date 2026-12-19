@@ -2,7 +2,7 @@
 
 ## Implemented
 
-- Separate persistent `AgentCharacter` model with unique ID, personal inventory/equipment, life/mana, goal state, progression stage and individual discovery memory.
+- Separate persistent `AgentCharacter` model with unique ID, personal inventory/equipment, base and effective life/mana maxima, goal state, progression stage and individual discovery memory.
 - A per-agent `AgentPlayerAvatar : Terraria.Player` used for native player-model rendering and temporary Player-array participation.
 - Native `Main.PlayerRenderer.DrawPlayer` rendering with synced inventory, armor/accessory draw slots and stable individual appearance derived from the character ID.
 - Temporary `Main.player` slot masking during `PreUpdatePlayers`/ `PostUpdatePlayers`; Terraria's regular update loop consequently calls `Player.Update(slot)` for the agent, and the original player slot is restored afterwards.

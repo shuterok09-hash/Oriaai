@@ -56,7 +56,7 @@ namespace OriaAI.Content.Agents
         public const int InventorySlotCount = 50;
         public const int EquipmentSlotCount = 10;
         public const int MaximumStack = 9999;
-        private const int SaveSchemaVersion = 2;
+        private const int SaveSchemaVersion = 3;
 
         private readonly AgentItemStack[] _inventory = new AgentItemStack[InventorySlotCount];
         private readonly AgentItemStack[] _equipment = new AgentItemStack[EquipmentSlotCount];
@@ -70,8 +70,10 @@ namespace OriaAI.Content.Agents
         public string Name { get; set; }
         public int Life { get; set; }
         public int MaxLife { get; set; }
+        public int EffectiveMaxLife { get; set; }
         public int Mana { get; set; }
         public int MaxMana { get; set; }
+        public int EffectiveMaxMana { get; set; }
         public AgentGoalType CurrentGoal { get; private set; }
         public int GoalItemType { get; private set; }
         public int GoalWorldX { get; private set; }
@@ -119,8 +121,10 @@ namespace OriaAI.Content.Agents
             Name = string.IsNullOrWhiteSpace(name) ? "Explorer" : name;
             Life = 100;
             MaxLife = 100;
+            EffectiveMaxLife = 100;
             Mana = 20;
             MaxMana = 20;
+            EffectiveMaxMana = 20;
             CurrentGoal = AgentGoalType.ExploreWorld;
             GoalItemType = ItemID.None;
             GoalWorldX = -1;
@@ -450,7 +454,7 @@ namespace OriaAI.Content.Agents
 
         public bool TryUseBestHealingPotion()
         {
-            if (_healingPotionCooldown > 0 || Life <= 0 || Life >= MaxLife * 0.65f)
+            if (_healingPotionCooldown > 0 || Life <= 0 || Life >= EffectiveMaxLife * 0.65f)
                 return false;
 
             int[] potions =
@@ -480,7 +484,7 @@ namespace OriaAI.Content.Agents
             if (selectedType <= ItemID.None || selectedHeal <= 0 || RemoveItem(selectedType, 1) != 1)
                 return false;
 
-            Life = Math.Min(MaxLife, Life + selectedHeal);
+            Life = Math.Min(EffectiveMaxLife, Life + selectedHeal);
             _healingPotionCooldown = 3600;
             return true;
         }
@@ -794,8 +798,10 @@ namespace OriaAI.Content.Agents
                 ["name"] = Name ?? string.Empty,
                 ["life"] = Life,
                 ["maxLife"] = MaxLife,
+                ["effectiveMaxLife"] = EffectiveMaxLife,
                 ["mana"] = Mana,
                 ["maxMana"] = MaxMana,
+                ["effectiveMaxMana"] = EffectiveMaxMana,
                 ["goal"] = (int)CurrentGoal,
                 ["goalItem"] = GoalItemType,
                 ["goalX"] = GoalWorldX,
@@ -823,10 +829,16 @@ namespace OriaAI.Content.Agents
             if (tag.ContainsKey("name"))
                 Name = tag.GetString("name");
 
-            Life = Math.Max(1, tag.ContainsKey("life") ? tag.GetInt("life") : 100);
-            MaxLife = Math.Max(Life, tag.ContainsKey("maxLife") ? tag.GetInt("maxLife") : 100);
-            Mana = Math.Max(0, tag.ContainsKey("mana") ? tag.GetInt("mana") : 20);
-            MaxMana = Math.Max(Mana, tag.ContainsKey("maxMana") ? tag.GetInt("maxMana") : 20);
+            MaxLife = Math.Max(1, tag.ContainsKey("maxLife") ? tag.GetInt("maxLife") : 100);
+            EffectiveMaxLife = Math.Max(MaxLife,
+                tag.ContainsKey("effectiveMaxLife") ? tag.GetInt("effectiveMaxLife") : MaxLife);
+            Life = Math.Max(1, Math.Min(EffectiveMaxLife,
+                tag.ContainsKey("life") ? tag.GetInt("life") : 100));
+            MaxMana = Math.Max(0, tag.ContainsKey("maxMana") ? tag.GetInt("maxMana") : 20);
+            EffectiveMaxMana = Math.Max(MaxMana,
+                tag.ContainsKey("effectiveMaxMana") ? tag.GetInt("effectiveMaxMana") : MaxMana);
+            Mana = Math.Max(0, Math.Min(EffectiveMaxMana,
+                tag.ContainsKey("mana") ? tag.GetInt("mana") : 20));
             CurrentGoal = (AgentGoalType)ClampEnum(tag.ContainsKey("goal") ? tag.GetInt("goal") : 0, 0, (int)AgentGoalType.Recover);
             GoalItemType = tag.ContainsKey("goalItem") ? Math.Max(0, tag.GetInt("goalItem")) : ItemID.None;
             GoalWorldX = tag.ContainsKey("goalX") ? tag.GetInt("goalX") : -1;
@@ -894,8 +906,10 @@ namespace OriaAI.Content.Agents
             writer.Write(Name ?? string.Empty);
             writer.Write(Life);
             writer.Write(MaxLife);
+            writer.Write(EffectiveMaxLife);
             writer.Write(Mana);
             writer.Write(MaxMana);
+            writer.Write(EffectiveMaxMana);
             writer.Write((byte)CurrentGoal);
             writer.Write(GoalItemType);
             writer.Write(GoalWorldX);
@@ -916,10 +930,12 @@ namespace OriaAI.Content.Agents
         {
             Id = reader.ReadString();
             Name = reader.ReadString();
-            Life = Math.Max(1, reader.ReadInt32());
-            MaxLife = Math.Max(Life, reader.ReadInt32());
-            Mana = Math.Max(0, reader.ReadInt32());
-            MaxMana = Math.Max(Mana, reader.ReadInt32());
+            MaxLife = Math.Max(1, reader.ReadInt32());
+            EffectiveMaxLife = Math.Max(MaxLife, reader.ReadInt32());
+            Life = Math.Max(1, Math.Min(EffectiveMaxLife, reader.ReadInt32()));
+            MaxMana = Math.Max(0, reader.ReadInt32());
+            EffectiveMaxMana = Math.Max(MaxMana, reader.ReadInt32());
+            Mana = Math.Max(0, Math.Min(EffectiveMaxMana, reader.ReadInt32()));
             CurrentGoal = (AgentGoalType)ClampEnum(reader.ReadByte(), 0, (int)AgentGoalType.Recover);
             GoalItemType = Math.Max(0, reader.ReadInt32());
             GoalWorldX = reader.ReadInt32();

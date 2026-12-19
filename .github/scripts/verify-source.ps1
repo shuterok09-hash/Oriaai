@@ -59,6 +59,8 @@ $checks = @(
     @{ Name = 'native Terraria Player avatar'; Text = $avatar; Pattern = 'class AgentPlayerAvatar : Player' },
     @{ Name = 'native player equipment slots'; Text = $avatar; Pattern = 'SynchronizeVisibleEquipment' },
     @{ Name = 'personal inventory mirrored into Player'; Text = $avatar; Pattern = 'SynchronizeInventory' },
+    @{ Name = 'base and effective health maxima are separate'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'EffectiveMaxLife' },
+    @{ Name = 'base and effective mana maxima are separate'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'EffectiveMaxMana' },
     @{ Name = 'normal player update lifecycle'; Text = $playerWorld; Pattern = 'PreUpdatePlayers' },
     @{ Name = 'player update lifecycle restored'; Text = $playerWorld; Pattern = 'PostUpdatePlayers' },
     @{ Name = 'AI sends native player controls'; Text = $avatar; Pattern = 'SetAgentControls' },

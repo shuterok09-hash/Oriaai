@@ -241,8 +241,8 @@ namespace OriaAI.Content.NPCs
 
             int maximumLife = Math.Max(1, avatar.statLifeMax2);
             int maximumMana = Math.Max(0, avatar.statManaMax2);
-            _character.MaxLife = maximumLife;
-            _character.MaxMana = maximumMana;
+            _character.EffectiveMaxLife = maximumLife;
+            _character.EffectiveMaxMana = maximumMana;
 
             if (avatar.dead || avatar.statLife <= 0)
             {
@@ -296,19 +296,19 @@ namespace OriaAI.Content.NPCs
         private void SynchronizePlayerVitalsFromCharacter()
         {
             _playerAvatar.statLifeMax = Math.Max(1, _character.MaxLife);
-            _playerAvatar.statLifeMax2 = _playerAvatar.statLifeMax;
+            _playerAvatar.statLifeMax2 = Math.Max(_playerAvatar.statLifeMax, _character.EffectiveMaxLife);
             _playerAvatar.statLife = _isKnockedOut
                 ? 0
-                : Math.Max(1, Math.Min(_playerAvatar.statLifeMax, _character.Life));
+                : Math.Max(1, Math.Min(_character.EffectiveMaxLife, _character.Life));
             _playerAvatar.statManaMax = Math.Max(0, _character.MaxMana);
-            _playerAvatar.statManaMax2 = _playerAvatar.statManaMax;
-            _playerAvatar.statMana = Math.Max(0, Math.Min(_playerAvatar.statManaMax, _character.Mana));
+            _playerAvatar.statManaMax2 = Math.Max(_playerAvatar.statManaMax, _character.EffectiveMaxMana);
+            _playerAvatar.statMana = Math.Max(0, Math.Min(_character.EffectiveMaxMana, _character.Mana));
             _playerAvatar.dead = _isKnockedOut;
         }
 
         private void SyncCharacterVitalsFromNpc()
         {
-            int maximumLife = Math.Max(1, _character.MaxLife);
+            int maximumLife = Math.Max(1, _character.EffectiveMaxLife);
             NPC.lifeMax = maximumLife;
             NPC.defense = Math.Max(0, _character.EquippedDefense);
             if (_lastKnownNpcLife < 0)
@@ -326,7 +326,7 @@ namespace OriaAI.Content.NPCs
 
         private void ApplyCharacterVitalsToNpc()
         {
-            int maximumLife = Math.Max(1, _character.MaxLife);
+            int maximumLife = Math.Max(1, _character.EffectiveMaxLife);
             _character.Life = Math.Max(1, Math.Min(maximumLife, _character.Life));
             NPC.lifeMax = maximumLife;
             NPC.defense = Math.Max(0, _character.EquippedDefense);
@@ -345,8 +345,8 @@ namespace OriaAI.Content.NPCs
                 return;
 
             NPC.position = FindSafeRespawnPosition();
-            _character.Life = Math.Max(1, _character.MaxLife / 2);
-            NPC.lifeMax = Math.Max(1, _character.MaxLife);
+            _character.Life = Math.Max(1, _character.EffectiveMaxLife / 2);
+            NPC.lifeMax = Math.Max(1, _character.EffectiveMaxLife);
             NPC.life = _character.Life;
             NPC.defense = Math.Max(0, _character.EquippedDefense);
             NPC.dontTakeDamage = false;

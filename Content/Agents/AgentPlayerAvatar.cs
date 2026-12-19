@@ -60,13 +60,13 @@ namespace OriaAI.Content.Agents
             fullRotationOrigin = new Vector2(width * 0.5f, height * 0.5f);
 
             statLifeMax = Math.Max(1, character.MaxLife);
-            statLifeMax2 = statLifeMax;
+            statLifeMax2 = Math.Max(statLifeMax, character.EffectiveMaxLife);
             statLife = knockedOut
                 ? 0
-                : Math.Max(1, Math.Min(statLifeMax, character.Life));
+                : Math.Max(1, Math.Min(character.EffectiveMaxLife, character.Life));
             statManaMax = Math.Max(0, character.MaxMana);
-            statManaMax2 = statManaMax;
-            statMana = Math.Max(0, Math.Min(statManaMax, character.Mana));
+            statManaMax2 = Math.Max(statManaMax, character.EffectiveMaxMana);
+            statMana = Math.Max(0, Math.Min(character.EffectiveMaxMana, character.Mana));
 
             // The regular Player.Update path recalculates defense and accessory
             // modifiers from the actual equipment slots. Do not write statDefense
