@@ -14,6 +14,10 @@ namespace OriaAI.Commands
     public sealed class OriaAICommand : ModCommand
     {
         private const int MaxExplorers = 8;
+        private static readonly string[] ExplorerNames =
+        {
+            "Ari", "Mira", "Kiro", "Nika", "Sora", "Theo", "Rin", "Noah"
+        };
 
         public override string Command => "oriaai";
         public override CommandType Type => CommandType.World;
@@ -103,6 +107,7 @@ namespace OriaAI.Commands
 
                 NPC explorer = Main.npc[index];
                 explorer.ai[1] = side;
+                explorer.GivenName = ExplorerNames[Main.rand.Next(ExplorerNames.Length)];
                 explorer.netUpdate = true;
                 created++;
             }
@@ -124,7 +129,7 @@ namespace OriaAI.Commands
                 int tileX = (int)(npc.Center.X / 16f);
                 int tileY = (int)(npc.Center.Y / 16f);
                 int steps = (int)npc.ai[2];
-                caller.Reply($"Explorer #{found}: tile {tileX}, {tileY}; route changes: {steps}.");
+                caller.Reply($"{npc.FullName}: tile {tileX}, {tileY}; route changes: {steps}.");
             }
 
             caller.Reply($"Total: {found} / {MaxExplorers} explorers.");
