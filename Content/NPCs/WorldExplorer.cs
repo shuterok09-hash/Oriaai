@@ -45,6 +45,7 @@ namespace OriaAI.Content.NPCs
             NPC.value = 0f;
             NPC.npcSlots = 0f;
             NPC.netAlways = true;
+            NPC.ShowNameOnHover = true;
         }
 
         /// <summary>Persist this explorer as part of the world save.</summary>
