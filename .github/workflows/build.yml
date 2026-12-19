@@ -223,16 +223,10 @@ jobs:
             $stderrTask = $server.StandardError.ReadLineAsync()
             Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
 
+            $commandSent = $false
+            $serverStarted = $false
             $deadline = (Get-Date).AddMinutes(4)
             while ((Get-Date) -lt $deadline) {
-              if (-not $commandSent -and (Test-Path $progressFile) -and
-                  ((Get-Content $progressFile -Raw) -match 'ORIAAI_GAMETEST_MOD_LOADED')) {
-                $server.StandardInput.WriteLine('oriaai-test')
-                $server.StandardInput.Flush()
-                $commandSent = $true
-                Write-Host 'Sent oriaai-test after OriaAI mod initialization.'
-              }
-
               if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
                 $line = $stdoutTask.GetAwaiter().GetResult()
                 if ($null -eq $line) {
@@ -244,6 +238,7 @@ jobs:
                   if ($line -match 'ORIAAI_|Server started|Exception|ERROR|Error|Loading world') {
                     Write-Host $line
                   }
+                  if ($line -match 'Server started') { $serverStarted = $true }
                   $stdoutTask = $server.StandardOutput.ReadLineAsync()
                 }
               }
@@ -259,8 +254,21 @@ jobs:
                   if ($line -match 'ORIAAI_|Server started|Exception|ERROR|Error|Loading world') {
                     Write-Host $line
                   }
+                  if ($line -match 'Server started') { $serverStarted = $true }
                   $stderrTask = $server.StandardError.ReadLineAsync()
                 }
+              }
+
+              if ($serverStarted -and -not $commandSent -and
+                  -not (Test-Path $resultFile)) {
+                $alreadyStarting = (Test-Path $progressFile) -and
+                  ((Get-Content $progressFile -Raw) -match 'ORIAAI_GAMETEST_STARTED')
+                if (-not $alreadyStarting) {
+                  $server.StandardInput.WriteLine('oriaai-test')
+                  $server.StandardInput.Flush()
+                  Write-Host 'Sent oriaai-test after the dedicated server became ready.'
+                }
+                $commandSent = $true
               }
 
               if (Test-Path $resultFile) {

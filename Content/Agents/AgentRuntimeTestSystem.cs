@@ -25,7 +25,6 @@ namespace OriaAI.Content.Agents
         private static int _failures;
         private static bool _running;
         private static bool _startupAttempted;
-        private static bool _consoleStartRequested;
         private static string _resultFilePath;
         private static string _progressFilePath;
 
@@ -34,7 +33,6 @@ namespace OriaAI.Content.Agents
             _resultFilePath = Environment.GetEnvironmentVariable("ORIAAI_GAMETEST_RESULT_FILE");
             _progressFilePath = Environment.GetEnvironmentVariable("ORIAAI_GAMETEST_PROGRESS_FILE");
             WriteProgress("ORIAAI_GAMETEST_MOD_LOADED");
-            _modLoadReported = true;
             Console.WriteLine("ORIAAI_GAMETEST_MOD_LOADED");
         }
 
@@ -66,9 +64,9 @@ namespace OriaAI.Content.Agents
                 return;
             }
 
-            // Console commands execute on the server input thread. Defer all
-            // world and Player mutations to the main game update thread.
-            _consoleStartRequested = true;
+            // Console commands execute on the server input thread. Queue all
+            // world and Player mutations through tModLoader's main-thread dispatcher.
+            _ = Main.RunOnMainThread(Start);
         }
 
         private static void Start()
@@ -136,18 +134,6 @@ namespace OriaAI.Content.Agents
             }
         }
 
-        public override void PostUpdateEverything()
-        {
-            if (_consoleStartRequested)
-            {
-                _consoleStartRequested = false;
-                if (!_running && !_startupAttempted)
-                {
-                    _startupAttempted = true;
-                    Start();
-                }
-            }
-        }
 
         private static void TestNativePlayerUpdateSimulation()
         {
