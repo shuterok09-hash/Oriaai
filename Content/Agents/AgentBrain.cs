@@ -1467,9 +1467,10 @@ namespace OriaAI.Content.Agents
                         return;
 
             EnsureHotbarItem(weaponType);
-            _playerUseItemRequested = true;
-        
-                    Item weapon = ContentSamples.ItemsByType[weaponType];
+            // Boss shots are server-spawned below; do not invoke ItemCheck a second time
+            // and risk running an item's custom UseItem hook in addition to that shot.
+
+            Item weapon = ContentSamples.ItemsByType[weaponType];
                     if (weapon == null || weapon.damage <= 0)
                         return;
         
