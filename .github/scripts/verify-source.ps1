@@ -138,7 +138,7 @@ $checks = @(
     @{ Name = 'station object uses tModLoader placement'; Text = (Get-Content 'Content/Agents/AgentCraftingSystem.cs' -Raw); Pattern = 'WorldGen\.PlaceObject' },
     @{ Name = 'station recipe dependencies are planned'; Text = (Get-Content 'Content/Agents/AgentGoalPlanner.cs' -Raw); Pattern = 'Crafting-station preparation' },
     @{ Name = 'boss summons use the owning agent Player avatar'; Text = (Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw); Pattern = 'IsAgentPlayerActive' },
-    @{ Name = 'boss summon uses owning Player index'; Text = (Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw); Pattern = 'NPC\.SpawnOnPlayer\(agentPlayer\.whoAmI' },
+    @{ Name = 'boss summon uses owning Player index'; Text = (Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw); Pattern = 'NPC\.SpawnOnPlayer\(agentPlayer\.whoAmI' }
 )
 
 
