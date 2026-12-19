@@ -30,18 +30,28 @@ namespace OriaAI.Content.Agents
         private static string _resultFilePath;
         private static string _progressFilePath;
 
+        public override void PostWorldGen()
+        {
+            // A newly generated CI world follows this hook rather than the
+            // saved-world load path. Start only after world generation ends.
+            TryStartAutomaticTests("POST_WORLD_GEN");
+        }
+
         public override void PostWorldLoad()
         {
-            // This executes after the saved world and mod world data are loaded,
-            // on the dedicated server's world-loading thread. Do not depend on
-            // an interactive console or a connected client to begin CI tests.
-            if (Main.dedServ &&
-                string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
-            {
-                _startupAttempted = true;
-                Console.WriteLine("ORIAAI_GAMETEST_POST_WORLD_LOAD");
-                Start();
-            }
+            // Existing CI worlds start after saved mod world data is loaded.
+            TryStartAutomaticTests("POST_WORLD_LOAD");
+        }
+
+        private static void TryStartAutomaticTests(string lifecycleHook)
+        {
+            if (_startupAttempted || Main.netMode != NetmodeID.Server ||
+                !string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
+                return;
+
+            _startupAttempted = true;
+            Console.WriteLine("ORIAAI_GAMETEST_" + lifecycleHook);
+            Start();
         }
 
         public static void StartFromConsole()
@@ -114,14 +124,9 @@ namespace OriaAI.Content.Agents
 
         public override void PostUpdatePlayers()
         {
-            // This hook runs as part of the server's real Player update loop,
-            // after world data has been loaded and before the next simulation tick.
-            if (!_startupAttempted && Main.netMode == NetmodeID.Server &&
-                string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
-            {
-                _startupAttempted = true;
-                Start();
-            }
+            // Last-resort fallback if a loader lifecycle hook differs between
+            // dedicated-server versions. The guard prevents duplicate runs.
+            TryStartAutomaticTests("POST_UPDATE_PLAYERS");
         }
 
         public override void PostUpdateEverything()
