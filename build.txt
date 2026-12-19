@@ -4,5 +4,5 @@ homepage = https://github.com/shuterok09-hash/Oriaai
 hideCode = false
 hideResources = false
 includeSource = true
-buildIgnore = *.csproj, *.user, obj\*, bin\*, .vs\*
+buildIgnore = *.csproj, *.user, obj\\*, bin\\*, .vs\\*, docs\\*, README.md, .gitignore
 version = 0.1.0
