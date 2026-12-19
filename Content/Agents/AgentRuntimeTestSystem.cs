@@ -92,18 +92,20 @@ namespace OriaAI.Content.Agents
             }
         }
 
-        public override void PostUpdateEverything()
+        public override void PostUpdatePlayers()
         {
-            // Dedicated servers reach this hook on the first actual world tick.
-            // Unlike world-load hooks, it is guaranteed to run after world data,
-            // players, and server-side systems have finished initialization.
-            if (!_startupAttempted && Main.netMode == NetmodeID.Server && !Main.gameMenu &&
+            // This hook runs as part of the server's real Player update loop,
+            // after world data has been loaded and before the next simulation tick.
+            if (!_startupAttempted && Main.netMode == NetmodeID.Server &&
                 string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
             {
                 _startupAttempted = true;
                 Start();
             }
+        }
 
+        public override void PostUpdateEverything()
+        {
             if (!_running)
                 return;
 
