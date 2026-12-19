@@ -130,7 +130,7 @@ $checks = @(
     @{ Name = 'no warehouse or expedition loop'; Text = $npc + $manager; Pattern = 'Warehouse|warehouse|ShouldReturnToBase|BeginNewExpedition'; Negative = $true },
     @{ Name = 'manager keybind'; Text = $player; Pattern = 'OpenManagerKeybind' },
     @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all agents' },
-@{ Name = 'damageable agent with equipment defence'; Text = $npc; Pattern = 'NPC\.dontTakeDamage = false' },
+@{ Name = 'Player avatar owns agent health and damage'; Text = $npc; Pattern = 'avatar\.statLife' },
     @{ Name = 'agent lethal-hit recovery state'; Text = $npc; Pattern = 'override bool CheckDead\(\)' },
     @{ Name = 'recovery preserves personal character'; Text = $npc; Pattern = 'FindSafeRespawnPosition' },
     @{ Name = 'hazard exposure enabled'; Text = $npc; Pattern = 'NPC\.lavaImmune = false' },
