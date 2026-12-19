@@ -60,9 +60,9 @@ namespace OriaAI.UI
             _status.Height.Set(92f, 0f);
             _panel.Append(_status);
 
-            AddButton("Create 1 explorer", 174f, () => OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
-            AddButton("Create 3 explorers", 218f, () => OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
-            AddButton("Remove all explorers", 262f, () => OriaAI.OriaAI.RequestClear());
+            AddButton("Create 1 explorer", 174f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
+            AddButton("Create 3 explorers", 218f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
+            AddButton("Remove all explorers", 262f, () => global::OriaAI.OriaAI.RequestClear());
             AddButton("Close", 316f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
 
             Refresh();
