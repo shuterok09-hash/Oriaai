@@ -104,6 +104,7 @@ namespace OriaAI.Content.Agents
                 TestDoorInteraction();
                 TestBuffLifecycle();
                 TestBuffPotionConsumption();
+                TestInventoryStateCapture();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
                 TestWorldSaveCollection();
@@ -371,6 +372,28 @@ namespace OriaAI.Content.Agents
                 "personal buff potion is consumed");
             Require(Array.IndexOf(_avatar.buffType, BuffID.Swiftness) >= 0,
                 "personal buff potion applies its effect");
+        }
+
+        private static void TestInventoryStateCapture()
+        {
+            Item original = _avatar.inventory[0] == null
+                ? new Item()
+                : _avatar.inventory[0].Clone();
+
+            try
+            {
+                _avatar.inventory[0] = new Item(ItemID.Wood, 7);
+                bool changed = _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                AgentItemStack captured = _avatar.Brain.Character.GetInventorySlot(0);
+                Require(
+                    changed && captured.ItemType == ItemID.Wood && captured.Stack == 7,
+                    "runtime Player inventory changes are captured by the agent");
+            }
+            finally
+            {
+                _avatar.inventory[0] = original;
+                _avatar.CaptureCharacterState(_avatar.Brain.Character);
+            }
         }
 
         private static void TestMountActivation()
