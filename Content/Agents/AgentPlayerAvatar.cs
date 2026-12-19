@@ -115,9 +115,9 @@ namespace OriaAI.Content.Agents
 
         private void SynchronizeVisibleEquipment(AgentCharacter character)
         {
-            // Agent slots 0-2 are armor; slots 3-7 are personal accessories.
-            // These map directly to Terraria's functional armor/accessory slots.
-            int slotsToCopy = Math.Min(8, Math.Min(AgentCharacter.EquipmentSlotCount, armor.Length));
+            // Agent slots 0-2 are armor; 3-9 are all seven vanilla functional
+            // accessory slots. Weapon and tool occupy private slots 10 and 11.
+            int slotsToCopy = Math.Min(10, Math.Min(AgentCharacter.EquipmentSlotCount, armor.Length));
 
             for (int slot = 0; slot < slotsToCopy; slot++)
             {

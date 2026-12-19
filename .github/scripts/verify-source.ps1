@@ -58,6 +58,8 @@ $checks = @(
     @{ Name = 'personal inventory and equipment'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'InventorySlotCount = 50' },
     @{ Name = 'native Terraria Player avatar'; Text = $avatar; Pattern = 'class AgentPlayerAvatar : Player' },
     @{ Name = 'native player equipment slots'; Text = $avatar; Pattern = 'SynchronizeVisibleEquipment' },
+    @{ Name = 'all seven vanilla accessory slots'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'EquipmentSlotCount = 12' },
+    @{ Name = 'legacy equipment slots migrated'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'savedSchema < 4' },
     @{ Name = 'personal inventory mirrored into Player'; Text = $avatar; Pattern = 'SynchronizeInventory' },
     @{ Name = 'base and effective health maxima are separate'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'EffectiveMaxLife' },
     @{ Name = 'base and effective mana maxima are separate'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'EffectiveMaxMana' },

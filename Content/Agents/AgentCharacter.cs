@@ -54,9 +54,9 @@ namespace OriaAI.Content.Agents
     public sealed class AgentCharacter
     {
         public const int InventorySlotCount = 50;
-        public const int EquipmentSlotCount = 10;
+        public const int EquipmentSlotCount = 12;
         public const int MaximumStack = 9999;
-        private const int SaveSchemaVersion = 3;
+        private const int SaveSchemaVersion = 4;
 
         private readonly AgentItemStack[] _inventory = new AgentItemStack[InventorySlotCount];
         private readonly AgentItemStack[] _equipment = new AgentItemStack[EquipmentSlotCount];
@@ -376,7 +376,7 @@ namespace OriaAI.Content.Agents
                     {
                         int weakestSlot = 3;
                         long weakestScore = long.MaxValue;
-                        for (int candidate = 3; candidate <= 7; candidate++)
+                        for (int candidate = 3; candidate <= 9; candidate++)
                         {
                             long currentScore = GetEquipmentScore(_equipment[candidate].ItemType, candidate);
                             if (currentScore < weakestScore)
@@ -411,7 +411,7 @@ namespace OriaAI.Content.Agents
         private static int GetPreferredEquipmentSlot(Item item)
         {
             if (item.pick > 0 || item.axe > 0 || item.hammer > 0)
-                return 9;
+                return 11;
             if (item.headSlot >= 0 && item.defense > 0)
                 return 0;
             if (item.bodySlot >= 0 && item.defense > 0)
@@ -421,7 +421,7 @@ namespace OriaAI.Content.Agents
             if (item.accessory)
                 return 3;
             if (item.damage > 0 && !item.consumable && item.ammo <= 0)
-                return 8;
+                return 10;
             return -1;
         }
 
@@ -437,11 +437,11 @@ namespace OriaAI.Content.Agents
             long rarity = Math.Max(0, item.rare);
             if (equipmentSlot == 0 || equipmentSlot == 1 || equipmentSlot == 2)
                 return item.defense * 100000L + rarity * 1000L + item.value;
-            if (equipmentSlot >= 3 && equipmentSlot <= 7)
+            if (equipmentSlot >= 3 && equipmentSlot <= 9)
                 return rarity * 100000L + item.defense * 10000L + item.damage * 100L + item.value;
-            if (equipmentSlot == 8)
+            if (equipmentSlot == 10)
                 return item.damage * 100000L + rarity * 1000L + item.value;
-            if (equipmentSlot == 9)
+            if (equipmentSlot == 11)
                 return item.pick * 100000L + item.axe * 50000L + item.hammer * 25000L + rarity * 1000L + item.value;
             return 0;
         }
@@ -853,6 +853,19 @@ namespace OriaAI.Content.Agents
             Array.Clear(_equipment, 0, _equipment.Length);
             LoadSlots(tag, "inventory", _inventory);
             LoadSlots(tag, "equipment", _equipment);
+
+            // Save versions before v4 used equipment slots 8/9 for weapon/tool.
+            // Version 4 reserves all seven vanilla accessory slots (3-9), so move
+            // those two legacy entries to their new dedicated slots 10/11.
+            int savedSchema = tag.ContainsKey("schemaVersion") ? tag.GetInt("schemaVersion") : 1;
+            if (savedSchema < 4)
+            {
+                _equipment[10] = _equipment[8];
+                _equipment[11] = _equipment[9];
+                _equipment[8] = default;
+                _equipment[9] = default;
+            }
+
             LoadIntSet(tag, "knownTiles", _knownTileTypes);
             LoadIntSet(tag, "visitedRegions", _visitedRegions);
             LoadIntSet(tag, "defeatedBosses", _defeatedBossTypes);
