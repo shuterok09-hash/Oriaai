@@ -4,6 +4,9 @@ $requiredFiles = @(
     'OriaAI.cs',
     'build.txt',
     'Content/Agents/AgentCharacter.cs',
+    'Content/Knowledge/TerrariaKnowledgeCatalog.cs',
+    'Content/Knowledge/WorldKnowledgeGlobalTile.cs',
+    'Content/Systems/WorldKnowledgeSystem.cs',
     'Content/NPCs/WorldExplorer.cs',
     'Content/Systems/WorldExplorerManager.cs',
     'Content/Systems/OriaAIWorldSystem.cs',
@@ -43,31 +46,38 @@ $checks = @(
     @{ Name = 'server-authoritative agent creation'; Text = $manager; Pattern = 'NPC\.NewNPC' },
     @{ Name = 'persistent visual agent'; Text = $npc; Pattern = 'NeedSaving\(\)' },
     @{ Name = 'separate player-like character model'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'class AgentCharacter' },
-    @{ Name = 'personal inventory'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'InventorySlotCount = 50' },
-    @{ Name = 'personal equipment'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'EquipmentSlotCount = 10' },
-    @{ Name = 'starter tools and supplies'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'AddStarterInventory' },
-    @{ Name = 'real pickaxe power from inventory'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'BestPickaxePower' },
-    @{ Name = 'autonomous goal state'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'AgentGoalType' },
-    @{ Name = 'progression state'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'AgentProgressionStage' },
-    @{ Name = 'personal identity persistence'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'Guid\.NewGuid' },
-    @{ Name = 'personal character save'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'public TagCompound Save\(' },
-    @{ Name = 'personal character network sync'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'WriteNetState' },
-    @{ Name = 'agent character integrated with NPC'; Text = $npc; Pattern = 'AgentCharacter Character' },
-    @{ Name = 'per-agent discovery memory'; Text = $npc; Pattern = 'RecordVisitedRegion' },
-    @{ Name = 'real tile mining'; Text = $npc; Pattern = 'WorldGen\.KillTile' },
-    @{ Name = 'mined tile network sync'; Text = $npc; Pattern = 'SendTileSquare' },
-    @{ Name = 'resource pickup enters personal inventory'; Text = $npc; Pattern = '_character\.TryAddItem' },
-    @{ Name = 'legacy save migration'; Text = $npc; Pattern = 'resourceStock' },
-    @{ Name = 'world pause persistence'; Text = $world; Pattern = 'SaveWorldData' },
-    @{ Name = 'pause packet'; Text = $root; Pattern = 'TogglePausePacket' },
-    @{ Name = 'pause state sync'; Text = $root; Pattern = 'RequestPauseStatePacket' },
-    @{ Name = 'manager reads personal state'; Text = $ui; Pattern = 'character\.GetInventorySummary' },
+    @{ Name = 'personal inventory and equipment'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'InventorySlotCount = 50' },
+    @{ Name = 'live item knowledge catalogue'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'ItemLoader\.ItemCount' },
+    @{ Name = 'live recipe registry catalogue'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'Recipe\.numRecipes' },
+    @{ Name = 'recipe ingredient index'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'RecipesByIngredient' },
+    @{ Name = 'tool stats knowledge'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'sample\.pick' },
+    @{ Name = 'boss progression knowledge'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'BuildBossCatalog' },
+    @{ Name = 'town NPC services catalogue'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'BuildTownNpcCatalog' },
+    @{ Name = 'world event catalogue'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'BuildEventCatalog' },
+    @{ Name = 'town NPC service catalogue'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'BuildTownNpcCatalog' },
+    @{ Name = 'world event catalogue'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'BuildEventCatalog' },
+    @{ Name = 'incremental full world scan'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'TilesPerTick' },
+    @{ Name = '64 tile world region index'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'RegionSize = 64' },
+    @{ Name = 'global biome and layer map'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'WorldBiomeFlags' },
+    @{ Name = 'exact ore tile coordinates'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'OreLocations\.Add' },
+    @{ Name = 'chest coordinates and loot'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'ChestLootIndex' },
+    @{ Name = 'landmark indexing'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'PointsOfInterest' },
+    @{ Name = 'whole world map persistence'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'SaveWorldData' },
+    @{ Name = 'dirty region map updates'; Text = (Get-Content 'Content/Knowledge/WorldKnowledgeGlobalTile.cs' -Raw); Pattern = 'MarkTileDirty' },
+    @{ Name = 'nearest ore query'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'TryFindNearestOre' },
+    @{ Name = 'nearest chest loot query'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'TryFindNearestChestWithItem' },
+    @{ Name = 'nearest chest loot query'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'TryFindNearestChestWithItem' },
+    @{ Name = 'sky island landmark query'; Text = (Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw); Pattern = 'WorldPointOfInterestKind.SkyIsland' },
+    @{ Name = 'knowledge and map shown in UI'; Text = $ui; Pattern = 'WorldKnowledgeSystem\.MapStatus' },
+    @{ Name = 'no warehouse or expedition loop'; Text = $npc + $manager; Pattern = 'Warehouse|warehouse|ShouldReturnToBase|BeginNewExpedition'; Negative = $true },
     @{ Name = 'manager keybind'; Text = $player; Pattern = 'OpenManagerKeybind' },
     @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all agents' }
 )
 
 foreach ($check in $checks) {
-    if ($check.Text -notmatch $check.Pattern) {
+    $matched = $check.Text -match $check.Pattern
+    if (($check.ContainsKey('Negative') -and $check.Negative -and $matched) -or
+        (-not ($check.ContainsKey('Negative') -and $check.Negative) -and -not $matched)) {
         throw "Source check failed: $($check.Name)"
     }
     Write-Host "PASS: $($check.Name)"

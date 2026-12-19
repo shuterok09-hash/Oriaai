@@ -1,36 +1,33 @@
-# OriaAI prototype — player model foundation
+# OriaAI prototype — player model, knowledge catalogue and world map
 
-## Implemented in this stage
+## Implemented
 
-- A separate persistent `AgentCharacter` model, independent of the NPC renderer/controller.
-- Unique agent ID and name.
-- Personal 50-slot inventory with stacks and prefixes.
-- Personal 10-slot equipment array.
-- Starter tools and supplies.
-- Life, mana, goal type, target item/coordinates and progression stage.
-- Personal discovery memory for tile types and visited regions.
-- Personal boss milestone storage.
-- Save/load and multiplayer state serialization.
-- NPC resource pickup now enters the agent's own inventory.
-- Mining checks the actual pickaxe power represented by the pickaxe item in that inventory.
-- Legacy prototype inventory and exploration memory are migrated into the new model.
+- Separate persistent `AgentCharacter` model with unique ID, personal inventory/equipment, life/mana, goal state, progression stage and individual discovery memory.
+- Vanilla/modded item catalogue built from tModLoader loaded content samples, including tool powers, equipment stats, item categories and placement types.
+- Recipe catalogue built from the live tModLoader recipe registry, with outputs, stacks, ingredients, recipe groups, crafting stations and conditions count.
+- Boss progression catalogue with current-world defeated flags.
+- Town NPC service catalogue and a starter catalogue of world events.
+- Incremental whole-world tile scan in bounded batches to avoid a single large frame stall.
+- Region summaries at 64x64 tiles for surface/underground/cavern/underworld layers and observed biome types.
+- Exact ore tile coordinates, chest positions and chest item contents; structure markers for dungeon, temple, sky islands, shadow orbs and altars.
+- Map index and scan cursor persist with the world save; incomplete scans resume after loading.
+- Changed tile regions are re-indexed after tile placement/destruction; chest loot index is refreshed periodically.
+- In-game manager displays catalogue counts and global map indexing status.
 - No shared warehouse, artificial home base or forced mining expedition loop.
 
 ## Current limitations
 
-This is still a foundation, not a fully playable autonomous player:
-- The visible agent is still a friendly NPC. It is not yet a complete Player entity with Terraria's real player controller, combat, crafting and interaction systems.
-- The current movement and resource search are local; there is no global world graph or full map database yet.
-- The knowledge base does not yet contain the complete recipe, loot, biome and boss progression graph.
-- Inventory and equipment are internal data structures; item use, crafting and equipment effects are not yet fully executed in the world.
-- GitHub Actions compiles the mod and validates source structure, but it does not boot a Terraria client.
+- The visible agent is still a friendly NPC. It is not yet a full Terraria Player controller with genuine movement, combat, crafting and all interactions.
+- The item/recipe catalogue is a knowledge layer, not yet a planner that chooses an optimal recipe or executes crafting.
+- The world map is a tile/region index, not yet a connected navigation graph. It can locate ore and landmarks, but pathfinding to them is a later stage.
+- Biome identification is based on observed tile markers at region granularity, not exact vanilla biome simulation or wall/liquid/NPC influence.
+- Chest and ore coordinates are world facts; access routes and safety are not yet evaluated.
+- GitHub Actions compiles and packages the mod but does not boot a Terraria client.
 
 ## Next stages
 
-1. Complete world knowledge: tile/item/recipe/biome/structure/boss database.
-2. Global map scan and memory independent from local NPC visibility.
-3. Global navigation and real player movement.
-4. Autonomous planner and dependency graph for progression.
-5. Gathering, looting, crafting and equipment actions.
-6. Complete solo progression through Moon Lord.
-7. Runtime tests, persistence, multiplayer and multi-agent simulation.
+1. Build global navigation over the indexed world and reachable cave passages.
+2. Create a goal planner that uses item/recipe and world knowledge together.
+3. Implement safe collection, chest looting, crafting station use and equipment decisions.
+4. Complete autonomous solo progression through Moon Lord.
+5. Runtime tests, persistence, multiplayer and multi-agent simulation.
