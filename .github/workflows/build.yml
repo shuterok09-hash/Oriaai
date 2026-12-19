@@ -171,11 +171,205 @@ jobs:
           }
 
           Write-Host "Enabling mod by exact package name: $enabledModName"
-          $enabledJson = [System.Text.Json.JsonSerializer]::Serialize([string[]]@($enabledModName))
-          $enabledRoundTrip = [System.Text.Json.JsonSerializer]::Deserialize(
+          if ($enabledModName -notmatch '^[A-Za-z0-9_]+
+          [System.IO.File]::WriteAllText(
+            $enabledFile,
             $enabledJson,
-            [string[]]
+            [System.Text.UTF8Encoding]::new($false)
           )
+          Write-Host "Verified enabled.json payload: $enabledJson"
+          $enabledOnDisk = [System.IO.File]::ReadAllText($enabledFile)
+          if ($enabledOnDisk -cne $enabledJson) {
+            throw 'enabled.json contents changed after writing.'
+          }
+
+          if (Test-Path $worldFile) {
+            Write-Host "Using cached CI world: $worldFile"
+            $serverConfig = @(
+              "world=$worldFile",
+              "worldpath=$worldDir",
+              'worldname=OriaAI-CI',
+              'maxplayers=1',
+              'port=7777',
+              'noupnp=1',
+              'secure=0'
+            )
+          }
+          else {
+            Write-Host 'No cached CI world found; generating a small test world.'
+            $serverConfig = @(
+              "world=$worldFile",
+              "worldpath=$worldDir",
+              'worldname=OriaAI-CI',
+              'autocreate=1',
+              'maxplayers=1',
+              'port=7777',
+              'noupnp=1',
+              'secure=0'
+            )
+          }
+
+          [System.IO.File]::WriteAllLines(
+            $configFile,
+            $serverConfig,
+            [System.Text.UTF8Encoding]::new($false)
+          )
+
+          $psi = [System.Diagnostics.ProcessStartInfo]::new()
+          $psi.FileName = 'dotnet'
+          $psi.WorkingDirectory = $env:TML_INSTALL_DIR
+          $psi.UseShellExecute = $false
+          $psi.CreateNoWindow = $true
+          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          # The test is started explicitly after the server reports readiness.
+          $psi.Environment['ORIAAI_GAMETEST'] = '1'
+          $psi.Environment['ORIAAI_GAMETEST_RESULT_FILE'] = $resultFile
+          $psi.Environment['ORIAAI_GAMETEST_PROGRESS_FILE'] = $progressFile
+
+          foreach ($argument in @(
+            $tmlDll,
+            '-server',
+            '-config', $configFile,
+            '-tmlsavedirectory', $testSave,
+            '-modpath', (Join-Path $testSave 'Mods'),
+            '-nosteam'
+          )) {
+            [void]$psi.ArgumentList.Add($argument)
+          }
+
+          $server = [System.Diagnostics.Process]::new()
+          $server.StartInfo = $psi
+          $stdoutTask = $null
+          $stderrTask = $null
+          $stdoutTail = [System.Collections.Generic.List[string]]::new()
+          $stderrTail = [System.Collections.Generic.List[string]]::new()
+          $testStatus = $null
+
+          try {
+            if (-not $server.Start()) {
+              throw 'tModLoader dedicated server process did not start.'
+            }
+
+            $stdoutTask = $server.StandardOutput.ReadLineAsync()
+            $stderrTask = $server.StandardError.ReadLineAsync()
+            Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
+
+            $deadline = (Get-Date).AddMinutes(2)
+            while ((Get-Date) -lt $deadline) {
+              if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
+                $line = $stdoutTask.GetAwaiter().GetResult()
+                if ($null -eq $line) {
+                  $stdoutTask = $null
+                }
+                else {
+                  [void]$stdoutTail.Add($line)
+                  if ($stdoutTail.Count -gt 100) { $stdoutTail.RemoveAt(0) }
+                  if ($line -match 'ORIAAI_|Server started|Exception|ERROR|Error|Loading world') {
+                    Write-Host $line
+                  }
+                  $stdoutTask = $server.StandardOutput.ReadLineAsync()
+                }
+              }
+
+              if ($null -ne $stderrTask -and $stderrTask.IsCompleted) {
+                $line = $stderrTask.GetAwaiter().GetResult()
+                if ($null -eq $line) {
+                  $stderrTask = $null
+                }
+                else {
+                  [void]$stderrTail.Add($line)
+                  if ($stderrTail.Count -gt 100) { $stderrTail.RemoveAt(0) }
+                  if ($line -match 'ORIAAI_|Server started|Exception|ERROR|Error|Loading world') {
+                    Write-Host $line
+                  }
+                  if ($line -match 'Server started') { $serverStarted = $true }
+                  $stderrTask = $server.StandardError.ReadLineAsync()
+                }
+              }
+
+              if (Test-Path $resultFile) {
+                $testStatus = Get-Content $resultFile -Raw
+                break
+              }
+
+              if ($server.HasExited) {
+                $testStatus = 'SERVER_EXITED_WITHOUT_TEST_RESULT'
+                break
+              }
+
+              Start-Sleep -Milliseconds 250
+            }
+
+            if ($null -eq $testStatus) {
+              $testStatus = 'TIMEOUT_WAITING_FOR_TEST_RESULT'
+            }
+          }
+          finally {
+            if (-not $server.HasExited) {
+              $server.Kill($true)
+              $server.WaitForExit(10000) | Out-Null
+            }
+
+            $server.Dispose()
+          }
+
+          Write-Host '--- Dedicated server stdout (tail) ---'
+          $stdoutTail | ForEach-Object { Write-Host $_ }
+          Write-Host '--- Dedicated server stderr (tail) ---'
+          $stderrTail | ForEach-Object { Write-Host $_ }
+
+          if (Test-Path $progressFile) {
+            Write-Host '--- OriaAI gameplay test progress ---'
+            Get-Content $progressFile | ForEach-Object { Write-Host $_ }
+          }
+
+          # tModLoader writes its server log relative to its working directory,
+          # separate from the redirected process console streams.
+          $tmlLogDir = Join-Path $env:TML_INSTALL_DIR 'tModLoader-Logs'
+          if (Test-Path $tmlLogDir) {
+            Write-Host '--- tModLoader server log files ---'
+            $serverLogs = Get-ChildItem -Path $tmlLogDir -File -Filter 'server*.log' |
+              Sort-Object LastWriteTime -Descending
+            foreach ($serverLog in $serverLogs | Select-Object -First 2) {
+              Write-Host "### $($serverLog.FullName)"
+              Get-Content $serverLog.FullName -Tail 160 | ForEach-Object { Write-Host $_ }
+            }
+          }
+          else {
+            Write-Host "tModLoader log directory not found: $tmlLogDir"
+          }
+
+          if ($testStatus -notmatch 'ORIAAI_GAMETEST_DONE: PASS') {
+            throw "Dedicated-server gameplay tests failed: $testStatus"
+          }
+
+          Write-Host 'ORIAAI_GITHUB_GAMETESTS: PASS'
+
+      - name: Cache generated CI gameplay world
+        if: always() && steps.tml-world-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/tml-save/Worlds/OriaAI-CI.wld
+          key: oriaai-tml-1.4.5-small-world-v1
+
+      - name: Upload ready-to-install mod
+        uses: actions/upload-artifact@v6
+        with:
+          name: OriaAI-Installer
+          path: ${{ runner.temp }}/OriaAI-Installer/*
+          if-no-files-found: error
+          retention-days: 14
+) {
+            throw "Unexpected internal tModLoader mod name: $enabledModName"
+          }
+
+          # Mod names are restricted to ASCII letters, digits and underscore.
+          # Write the required JSON string array explicitly to avoid PowerShell's
+          # single-item array unwrapping during ConvertTo-Json serialization.
+          $enabledJson = '["' + $enabledModName + '"]'
+          $enabledRoundTrip = ConvertFrom-Json -InputObject $enabledJson -NoEnumerate
           if ($enabledRoundTrip.Count -ne 1 -or $enabledRoundTrip[0] -cne $enabledModName) {
             throw "Failed to verify enabled.json payload: $enabledJson"
           }
