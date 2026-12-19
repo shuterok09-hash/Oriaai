@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -46,16 +48,8 @@ namespace OriaAI.Content.Systems
             try
             {
                 CaptureAgentPlayerState(PlayerPlayers);
-                if (Main.netMode != NetmodeID.MultiplayerClient)
-                {
-                    foreach (MaskedPlayer entry in PlayerPlayers)
-                        entry.Explorer?.CapturePlayerAvatarMovement(entry.Avatar);
-                }
-                else
-                {
-                    foreach (MaskedPlayer entry in PlayerPlayers)
-                        entry.Explorer?.CapturePlayerAvatarMovement(entry.Avatar);
-                }
+                foreach (MaskedPlayer entry in PlayerPlayers)
+                    entry.Explorer?.CapturePlayerAvatarMovement(entry.Avatar);
             }
             finally
             {

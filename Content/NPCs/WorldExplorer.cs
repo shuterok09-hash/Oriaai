@@ -281,8 +281,11 @@ namespace OriaAI.Content.NPCs
             NPC.velocity = avatar.velocity;
             NPC.direction = avatar.direction == 0 ? 1 : avatar.direction;
             NPC.spriteDirection = NPC.direction;
-            NPC.collideX = avatar.collideX;
-            NPC.collideY = avatar.collideY;
+            NPC.collideX = Math.Abs(_playerIntentVelocity.X) > 0.05f &&
+                Math.Abs(avatar.velocity.X) < 0.1f;
+            Vector2 feetProbe = avatar.position + new Vector2(2f, avatar.height);
+            NPC.collideY = Math.Abs(avatar.velocity.Y) < 0.1f &&
+                Collision.SolidCollision(feetProbe, avatar.width - 4, 4);
             NPC.rotation = avatar.fullRotation;
             _playerPhysicalVelocity = avatar.velocity;
 
