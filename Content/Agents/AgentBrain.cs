@@ -650,7 +650,7 @@ namespace OriaAI.Content.Agents
                 _doorActionTimer = 24;
                 MarkStateDirty();
                 if (Main.netMode == NetmodeID.Server)
-                    NetMessage.SendData(MessageID.DoorUse, number: 0, number2: x, number3: y, number4: direction);
+                    NetMessage.SendData(19, number: 0, number2: x, number3: y, number4: direction);
                 return true;
             }
 
@@ -1024,8 +1024,6 @@ namespace OriaAI.Content.Agents
 
             EnsureHotbarItem(_character.BestPickaxeItemType);
             _playerUseItemRequested = true;
-            _player.tileTargetX = targetX;
-            _player.tileTargetY = targetY;
             _mineProgress++;
             _playerIntentVelocity = Vector2.Zero;
             _stuckTimer = 0;
@@ -1610,6 +1608,7 @@ namespace OriaAI.Content.Agents
             }
             else if (grounded)
             {
+                int currentY = (int)((_player.position.Y + _player.height) / 16f);
                 if (routeJump)
                 {
                     _playerJumpRequested = true;
@@ -1624,7 +1623,6 @@ namespace OriaAI.Content.Agents
                 }
 
                 bool nearRope = IsNearRope();
-                int currentY = (int)((_player.position.Y + _player.height) / 16f);
                 if (nearRope && _plannedTargetY >= 0)
                 {
                     if (_plannedTargetY < currentY - 2)
