@@ -11,7 +11,7 @@ namespace OriaAI.Common.Players
     {
         public override void ProcessTriggers(TriggersSet triggersSet)
         {
-            if (OriaAI.OriaAI.OpenManagerKeybind?.JustPressed == true)
+            if (global::OriaAI.OriaAI.OpenManagerKeybind?.JustPressed == true)
                 ModContent.GetInstance<AgentManagerUISystem>().Toggle();
         }
     }
