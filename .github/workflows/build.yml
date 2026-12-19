@@ -171,7 +171,12 @@ jobs:
           }
 
           Write-Host "Enabling mod by exact package name: $enabledModName"
-          $enabledJson = ConvertTo-Json -InputObject @($enabledModName) -Compress -AsArray
+          $enabledJson = ConvertTo-Json -InputObject @($enabledModName) -Compress
+          $roundTrippedEnabledMods = ConvertFrom-Json -InputObject $enabledJson -NoEnumerate
+          if ($roundTrippedEnabledMods -isnot [array] -or $roundTrippedEnabledMods.Count -ne 1 -or $roundTrippedEnabledMods[0] -ne $enabledModName) {
+            throw "Generated enabled.json is not a flat string array: $enabledJson"
+          }
+          Write-Host "Validated enabled.json: $enabledJson"
           [System.IO.File]::WriteAllText(
             $enabledFile,
             $enabledJson,
