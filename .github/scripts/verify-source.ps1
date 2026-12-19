@@ -5,6 +5,7 @@ $requiredFiles = @(
     'build.txt',
     'Content/NPCs/WorldExplorer.cs',
     'Content/Systems/WorldExplorerManager.cs',
+    'Content/Systems/OriaAIWorldSystem.cs',
     'Common/Players/OriaAIPlayer.cs',
     'UI/AgentManagerUI.cs',
     'UI/AgentManagerUISystem.cs',
@@ -24,6 +25,7 @@ if (Test-Path 'Commands/OriaAICommand.cs') {
 
 $root = Get-Content 'OriaAI.cs' -Raw
 $manager = Get-Content 'Content/Systems/WorldExplorerManager.cs' -Raw
+$world = Get-Content 'Content/Systems/OriaAIWorldSystem.cs' -Raw
 $npc = Get-Content 'Content/NPCs/WorldExplorer.cs' -Raw
 $ui = Get-Content 'UI/AgentManagerUI.cs' -Raw
 $player = Get-Content 'Common/Players/OriaAIPlayer.cs' -Raw
@@ -33,7 +35,11 @@ $checks = @(
     @{ Name = 'server-authoritative creation'; Text = $manager; Pattern = 'NPC\.NewNPC' },
     @{ Name = 'persistent explorer'; Text = $npc; Pattern = 'NeedSaving\(\)' },
     @{ Name = 'exploration memory'; Text = $npc; Pattern = 'knownTerrainTypes' },
-    @{ Name = 'manager buttons'; Text = $ui; Pattern = 'Create 3 explorers' },
+    @{ Name = 'visited region memory'; Text = $npc; Pattern = 'visitedRegions' },
+    @{ Name = 'stuck recovery'; Text = $npc; Pattern = '_stuckTimer' },
+    @{ Name = 'world pause persistence'; Text = $world; Pattern = 'SaveWorldData' },
+    @{ Name = 'pause packet'; Text = $root; Pattern = 'TogglePausePacket' },
+    @{ Name = 'pause manager button'; Text = $ui; Pattern = 'Pause / resume explorers' },
     @{ Name = 'manager keybind'; Text = $player; Pattern = 'OpenManagerKeybind' },
     @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all explorers' }
 )

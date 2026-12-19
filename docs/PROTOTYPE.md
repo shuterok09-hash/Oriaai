@@ -1,14 +1,16 @@
-# OriaAI prototype 0.2
+# OriaAI prototype 0.3
 
-## Current prototype
+## Implemented systems
 
-- Persistent friendly explorer NPCs with individual generated names.
-- Local surface-wandering behaviour with ledge checks and obstacle hops.
-- Basic exploration memory:
+- Persistent friendly explorer NPCs with individual names.
+- Local surface movement with ledge checks, obstacle hops, and a stuck-recovery timer.
+- Per-agent exploration memory:
   - estimated distance travelled;
-  - distinct terrain tile types detected near the explorer.
-- World save/load persistence for the above memory and movement state.
-- Server-authoritative spawn and remove operations.
+  - distinct terrain tile types;
+  - coarse visited world regions.
+- Direction selection prefers the less-surveyed side when choosing a new route.
+- World save/load persistence for the explorers and world-level pause state.
+- Server-authoritative spawn, clear, and pause operations.
 - Client-side manager panel, opened with the configurable **O** keybind.
 - No chat commands are needed for normal control.
 - Limit of eight agents per world.
@@ -17,8 +19,8 @@
 ## Known limitations
 
 - Explorers are NPCs, not separate Terraria player clients.
-- The current movement logic only covers local surface patrol; it is not a robust cave pathfinder.
-- Terrain memory records distinct tile types, not a fully mapped world or complete biome discovery.
+- Movement currently covers local surface patrol; it is not a robust cave pathfinder.
+- Region memory is coarse and does not yet create a full map.
 - No item pickup, mining, inventory, crafting, or progression loop exists yet.
 - Off-screen simulation and dedicated-server persistence still need runtime testing.
 - GitHub Actions compiles and packages the mod. It cannot fully test visual UI interaction without a game client.

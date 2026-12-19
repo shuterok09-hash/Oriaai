@@ -13,11 +13,27 @@ namespace OriaAI.Content.Systems
     public static class WorldExplorerManager
     {
         public const int MaxExplorers = 8;
+        private static bool _isPaused;
 
         private static readonly string[] Names =
         {
             "Ari", "Mika", "Niko", "Lena", "Sora", "Kai", "Eli", "Mira"
         };
+
+        public static bool IsPaused => _isPaused;
+
+        public static void SetPaused(bool paused)
+        {
+            _isPaused = paused;
+        }
+
+        public static void TogglePaused()
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+                return;
+
+            _isPaused = !_isPaused;
+        }
 
         public static int Count
         {

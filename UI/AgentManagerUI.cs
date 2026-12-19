@@ -12,7 +12,7 @@ using Terraria.UI;
 namespace OriaAI.UI
 {
     /// <summary>
-    /// Small in-game manager panel. No chat command is needed to control the agents.
+    /// In-game manager panel. No chat command is needed to control the agents.
     /// </summary>
     internal sealed class AgentManagerUI : UIState
     {
@@ -26,7 +26,7 @@ namespace OriaAI.UI
                 HAlign = 0.5f,
                 VAlign = 0.5f,
                 Width = new StyleDimension(480f, 0f),
-                Height = new StyleDimension(370f, 0f),
+                Height = new StyleDimension(420f, 0f),
                 BackgroundColor = new Color(28, 38, 54, 238),
                 BorderColor = new Color(90, 120, 160, 255)
             };
@@ -61,9 +61,10 @@ namespace OriaAI.UI
             _panel.Append(_status);
 
             AddButton("Create 1 explorer", 174f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
-            AddButton("Create 3 explorers", 218f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
-            AddButton("Remove all explorers", 262f, () => global::OriaAI.OriaAI.RequestClear());
-            AddButton("Close", 316f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
+            AddButton("Create 3 explorers", 220f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
+            AddButton("Pause / resume explorers", 266f, () => global::OriaAI.OriaAI.RequestTogglePause());
+            AddButton("Remove all explorers", 312f, () => global::OriaAI.OriaAI.RequestClear());
+            AddButton("Close", 366f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
 
             Refresh();
         }
@@ -96,6 +97,7 @@ namespace OriaAI.UI
                 return;
 
             var report = new StringBuilder();
+            report.AppendLine($"Simulation: {(WorldExplorerManager.IsPaused ? "PAUSED" : "RUNNING")}");
             report.AppendLine($"Explorers: {WorldExplorerManager.Count} / {WorldExplorerManager.MaxExplorers}");
 
             int shown = 0;
@@ -107,7 +109,7 @@ namespace OriaAI.UI
 
                 shown++;
                 string name = string.IsNullOrWhiteSpace(npc.GivenName) ? $"Explorer {shown}" : npc.GivenName;
-                report.AppendLine($"{name}  ·  traveled {explorer.DistanceTravelledTiles} tiles  ·  terrain types {explorer.TerrainTypesDiscovered}");
+                report.AppendLine($"{name} · {explorer.DistanceTravelledTiles} tiles · {explorer.VisitedRegions} areas · {explorer.TerrainTypesDiscovered} terrain types");
             }
 
             if (shown == 0)
