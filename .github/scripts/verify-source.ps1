@@ -120,6 +120,7 @@ $checks = @(
     @{ Name = 'expired buff clears by buff ID'; Text = $brain; Pattern = '_player\.ClearBuff\(buffType\)' },
     @{ Name = 'door state synchronizes through tile updates'; Text = $brain; Pattern = 'NetMessage\.SendTileSquare' },
     @{ Name = 'headless runtime tests require explicit environment flag'; Text = $runtimeTestSystem; Pattern = 'ORIAAI_GAMETEST' },
+    @{ Name = 'runtime smoke test uses ModSystem OnModLoad hook'; Text = $runtimeTestSystem; Pattern = 'override void OnModLoad' },
     @{ Name = 'dedicated server console gameplay test command'; Text = $runtimeTestCommand; Pattern = 'CommandType\.Console|oriaai-test' },
     @{ Name = 'console command starts the shared gameplay test'; Text = $runtimeTestCommand; Pattern = 'AgentRuntimeTestSystem\.StartFromConsole' },
     @{ Name = 'headless runtime tests only run on dedicated server'; Text = $runtimeTestSystem; Pattern = 'Main\.netMode == NetmodeID\.Server' },

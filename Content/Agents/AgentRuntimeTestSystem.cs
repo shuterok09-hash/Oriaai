@@ -28,7 +28,7 @@ namespace OriaAI.Content.Agents
         private static string _resultFilePath;
         private static string _progressFilePath;
 
-        public override void Load()
+        public override void OnModLoad()
         {
             _resultFilePath = Environment.GetEnvironmentVariable("ORIAAI_GAMETEST_RESULT_FILE");
             _progressFilePath = Environment.GetEnvironmentVariable("ORIAAI_GAMETEST_PROGRESS_FILE");
