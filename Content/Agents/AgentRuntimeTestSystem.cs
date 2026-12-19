@@ -25,15 +25,9 @@ namespace OriaAI.Content.Agents
         private static int _ticks;
         private static int _failures;
         private static bool _running;
+        private static bool _startupAttempted;
         private static string _resultFilePath;
         private static string _progressFilePath;
-
-        public override void PostWorldLoad()
-        {
-            if (Main.netMode == NetmodeID.Server &&
-                string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
-                Start();
-        }
 
         public static void StartFromConsole()
         {
@@ -43,6 +37,7 @@ namespace OriaAI.Content.Agents
                 return;
             }
 
+            _startupAttempted = true;
             Start();
         }
 
@@ -99,6 +94,16 @@ namespace OriaAI.Content.Agents
 
         public override void PostUpdateEverything()
         {
+            // Dedicated servers reach this hook on the first actual world tick.
+            // Unlike world-load hooks, it is guaranteed to run after world data,
+            // players, and server-side systems have finished initialization.
+            if (!_startupAttempted && Main.netMode == NetmodeID.Server && !Main.gameMenu &&
+                string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
+            {
+                _startupAttempted = true;
+                Start();
+            }
+
             if (!_running)
                 return;
 
