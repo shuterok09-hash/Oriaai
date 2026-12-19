@@ -163,32 +163,47 @@ jobs:
             [void]$psi.ArgumentList.Add($argument)
           }
 
-          $outputLines = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
-          $handler = [System.Diagnostics.DataReceivedEventHandler]{
-            param($sender, $eventArgs)
-            if ($null -ne $eventArgs.Data) {
-              $outputLines.Enqueue($eventArgs.Data)
-              Write-Host $eventArgs.Data
-            }
-          }
-
+          $outputLines = [System.Collections.Generic.List[string]]::new()
           $server = [System.Diagnostics.Process]::new()
           $server.StartInfo = $psi
-          $server.add_OutputDataReceived($handler)
-          $server.add_ErrorDataReceived($handler)
 
           try {
             if (-not $server.Start()) {
               throw 'tModLoader dedicated server process did not start.'
             }
-            $server.BeginOutputReadLine()
-            $server.BeginErrorReadLine()
 
+            # Read both redirected streams asynchronously, but poll their Tasks
+            # from this runspace. PowerShell scriptblock event handlers execute
+            # on a thread without a runspace and can crash the workflow host.
+            $stdoutTask = $server.StandardOutput.ReadLineAsync()
+            $stderrTask = $server.StandardError.ReadLineAsync()
             $deadline = (Get-Date).AddMinutes(5)
             $testFinished = $false
+            $processExited = $false
+
             while ((Get-Date) -lt $deadline) {
-              if ($server.HasExited) {
-                break
+              if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
+                $line = $stdoutTask.GetAwaiter().GetResult()
+                if ($null -ne $line) {
+                  [void]$outputLines.Add($line)
+                  Write-Host $line
+                  $stdoutTask = $server.StandardOutput.ReadLineAsync()
+                }
+                else {
+                  $stdoutTask = $null
+                }
+              }
+
+              if ($null -ne $stderrTask -and $stderrTask.IsCompleted) {
+                $line = $stderrTask.GetAwaiter().GetResult()
+                if ($null -ne $line) {
+                  [void]$outputLines.Add($line)
+                  Write-Host $line
+                  $stderrTask = $server.StandardError.ReadLineAsync()
+                }
+                else {
+                  $stderrTask = $null
+                }
               }
 
               $log = [string]::Join("`n", $outputLines.ToArray())
@@ -197,12 +212,18 @@ jobs:
                 break
               }
 
-              Start-Sleep -Seconds 2
+              if ($server.HasExited -and $null -eq $stdoutTask -and $null -eq $stderrTask) {
+                $processExited = $true
+                break
+              }
+
+              Start-Sleep -Milliseconds 200
             }
 
             $log = [string]::Join("`n", $outputLines.ToArray())
             if (-not $testFinished) {
-              throw "Dedicated-server gameplay tests did not finish. Server output:`n$log"
+              $status = if ($processExited) { 'server exited before smoke tests finished' } else { 'smoke-test timeout' }
+              throw "Dedicated-server gameplay tests did not finish ($status). Server output:`n$log"
             }
             if (-not $log.Contains('ORIAAI_GAMETEST_DONE: PASS')) {
               throw "Dedicated-server gameplay tests failed. Server output:`n$log"
