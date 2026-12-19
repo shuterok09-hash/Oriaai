@@ -86,6 +86,14 @@ namespace OriaAI.Content.Agents
         private bool _collideX;
         private bool _collideY;
         private bool _stateDirty = true;
+        private bool _playerDownRequested;
+        private bool _playerUpRequested;
+        private bool _playerUseItemRequested;
+        private int _doorActionTimer;
+        private int _buffPotionTimer;
+        private int _buffSyncTimer;
+        private int _mountRetryTimer;
+        private int _grappleCooldown;
 
         public AgentCharacter Character => _character;
         public AgentPlayerAvatar PlayerAvatar => _player;
@@ -157,6 +165,14 @@ namespace OriaAI.Content.Agents
             _player.SynchronizeCharacter(_character);
             _hasLastPosition = false;
             _hasNetworkPosition = false;
+            _playerDownRequested = false;
+            _playerUpRequested = false;
+            _playerUseItemRequested = false;
+            _doorActionTimer = 0;
+            _buffPotionTimer = 0;
+            _buffSyncTimer = 0;
+            _mountRetryTimer = 0;
+            _grappleCooldown = 0;
             MarkStateDirty();
         }
 
@@ -190,7 +206,7 @@ namespace OriaAI.Content.Agents
             _playerPhysicalVelocity = Vector2.Zero;
             _playerIntentVelocity = Vector2.Zero;
             _playerJumpRequested = false;
-            _player.SetAgentControls(Vector2.Zero, false);
+            _player.SetAgentControls(Vector2.Zero, false, false, false, false);
             MarkStateDirty();
         }
 
@@ -198,6 +214,9 @@ namespace OriaAI.Content.Agents
         {
             if (Main.netMode == NetmodeID.MultiplayerClient || _isKnockedOut)
                 return;
+
+            if (_player.CaptureCharacterState(_character))
+                MarkStateDirty();
 
             int maximumLife = Math.Max(1, _player.statLifeMax2);
             int maximumMana = Math.Max(0, _player.statManaMax2);
@@ -234,6 +253,18 @@ namespace OriaAI.Content.Agents
             }
 
             _playerPhysicalVelocity = _player.velocity;
+            if (_buffSyncTimer++ >= 60)
+            {
+                _buffSyncTimer = 0;
+                for (int i = 0; i < _player.buffType.Length; i++)
+                {
+                    if (_player.buffType[i] > 0 && _player.buffTime[i] > 0)
+                    {
+                        MarkStateDirty();
+                        break;
+                    }
+                }
+            }
             _collideX = Math.Abs(_playerIntentVelocity.X) > 0.05f &&
                 Math.Abs(_player.velocity.X) < 0.1f;
             Vector2 feetProbe = _player.position + new Vector2(2f, _player.height);
@@ -368,7 +399,7 @@ namespace OriaAI.Content.Agents
         {
             if (Main.netMode == NetmodeID.MultiplayerClient)
             {
-                _player.SetAgentControls(Vector2.Zero, false);
+                _player.SetAgentControls(Vector2.Zero, false, false, false, false);
                 return;
             }
 
@@ -376,6 +407,9 @@ namespace OriaAI.Content.Agents
             {
                 _playerIntentVelocity = Vector2.Zero;
                 _playerJumpRequested = false;
+                _playerDownRequested = false;
+                _playerUpRequested = false;
+                _playerUseItemRequested = false;
                 _playerPhysicalVelocity = Vector2.Zero;
                 TickRecovery();
                 return;
@@ -389,11 +423,25 @@ namespace OriaAI.Content.Agents
             {
                 _playerIntentVelocity = Vector2.Zero;
                 _playerJumpRequested = false;
+                _playerDownRequested = false;
+                _playerUpRequested = false;
+                _playerUseItemRequested = false;
                 _playerPhysicalVelocity = Vector2.Zero;
-                _player.SetAgentControls(Vector2.Zero, false);
+                _player.SetAgentControls(Vector2.Zero, false, false, false, false);
                 return;
             }
 
+            _playerDownRequested = false;
+            _playerUpRequested = false;
+            _playerUseItemRequested = false;
+            if (_doorActionTimer > 0) _doorActionTimer--;
+            if (_buffPotionTimer > 0) _buffPotionTimer--;
+            if (_mountRetryTimer > 0) _mountRetryTimer--;
+            if (_grappleCooldown > 0) _grappleCooldown--;
+
+            UpdateAgentBuffTimers();
+            TryUseBuffPotion();
+            TryMountForTravel();
             RecordExploration();
             CollectNearbyResourceDrops();
             if (_chestLootTimer > 0)
@@ -420,7 +468,316 @@ namespace OriaAI.Content.Agents
             _playerJumpRequested = false;
             RunExplorationBrain();
             _player.SynchronizeCharacter(_character);
-            _player.SetAgentControls(_playerIntentVelocity, _playerJumpRequested);
+            _player.SetAgentControls(
+                _playerIntentVelocity,
+                _playerJumpRequested,
+                _playerDownRequested,
+                _playerUpRequested,
+                _playerUseItemRequested);
+        }
+
+        private void UpdateAgentBuffTimers()
+        {
+            for (int i = 0; i < _player.buffType.Length && i < _player.buffTime.Length; i++)
+            {
+                int buffType = _player.buffType[i];
+                if (buffType <= 0 || _player.buffTime[i] <= 0)
+                    continue;
+
+                bool doesNotDecrease = buffType < BuffID.Sets.TimeLeftDoesNotDecrease.Length &&
+                    BuffID.Sets.TimeLeftDoesNotDecrease[buffType];
+                if (doesNotDecrease)
+                    continue;
+
+                _player.buffTime[i]--;
+                if (_player.buffTime[i] <= 0)
+                    _player.ClearBuff(i);
+            }
+        }
+
+        private void TryUseBuffPotion()
+        {
+            if (_buffPotionTimer > 0 || _isKnockedOut)
+                return;
+
+            _buffPotionTimer = 180;
+            for (int slot = 0; slot < AgentCharacter.InventorySlotCount; slot++)
+            {
+                AgentItemStack stored = _character.GetInventorySlot(slot);
+                if (stored.IsEmpty || stored.ItemType <= ItemID.None ||
+                    stored.ItemType >= ItemLoader.ItemCount)
+                    continue;
+
+                Item sample = ContentSamples.ItemsByType[stored.ItemType];
+                if (sample == null || !sample.consumable || sample.buffType <= 0 ||
+                    sample.buffTime < 60 || sample.healLife > 0 || sample.healMana > 0 ||
+                    sample.buffType >= Main.debuff.Length || Main.debuff[sample.buffType] ||
+                    Array.IndexOf(_player.buffType, sample.buffType) >= 0)
+                    continue;
+
+                if (slot != 0)
+                    _character.MoveInventorySlot(slot, 0);
+
+                _player.SynchronizeCharacter(_character);
+                Item heldItem = _player.inventory[0];
+                if (heldItem == null || heldItem.IsAir || heldItem.type != stored.ItemType)
+                    continue;
+
+                if (ItemLoader.UseItem(heldItem, _player) == false)
+                    continue;
+
+                if (Array.IndexOf(_player.buffType, sample.buffType) < 0)
+                    _player.AddBuff(sample.buffType, sample.buffTime, quiet: true);
+
+                if (ItemLoader.ConsumeItem(heldItem, _player))
+                    _character.RemoveItem(stored.ItemType, 1);
+
+                _player.SynchronizeCharacter(_character);
+                MarkStateDirty();
+                break;
+            }
+        }
+
+        private void TryMountForTravel()
+        {
+            if (_mountRetryTimer > 0 || _player.mount.Active || IsUnderground ||
+                _player.wet || _player.dead)
+                return;
+
+            _mountRetryTimer = 300;
+            for (int slot = 0; slot < AgentCharacter.InventorySlotCount && slot < _player.inventory.Length; slot++)
+            {
+                Item item = _player.inventory[slot];
+                if (item == null || item.IsAir || item.stack <= 0 || item.mountType < 0 ||
+                    item.mountType >= MountID.Count || MountID.Sets.Cart[item.mountType])
+                    continue;
+
+                _player.mount.SetMount(item.mountType, _player);
+                if (_player.mount.Active)
+                {
+                    MarkStateDirty();
+                    return;
+                }
+            }
+        }
+
+        private bool EnsureHotbarItem(int itemType)
+        {
+            int slot = _character.FindInventorySlot(itemType);
+            if (slot < 0)
+                return false;
+
+            if (slot > 0)
+                _character.MoveInventorySlot(slot, 0);
+            return true;
+        }
+
+        private bool IsStandingOnPlatform()
+        {
+            int tileY = Math.Max(1, Math.Min(Main.maxTilesY - 2,
+                (int)((_player.position.Y + _player.height + 1f) / 16f)));
+            int left = Math.Max(1, Math.Min(Main.maxTilesX - 2, (int)(_player.position.X / 16f)));
+            int right = Math.Max(1, Math.Min(Main.maxTilesX - 2, (int)((_player.position.X + _player.width - 1f) / 16f)));
+
+            for (int x = left; x <= right; x++)
+            {
+                Tile tile = Framing.GetTileSafely(x, tileY);
+                if (tile.HasTile && tile.TileType < TileID.Sets.Platforms.Length &&
+                    TileID.Sets.Platforms[tile.TileType])
+                    return true;
+            }
+
+            return false;
+        }
+
+        private bool IsNearRope()
+        {
+            if (Main.tileRope == null)
+                return false;
+
+            int centerX = (int)(_player.Center.X / 16f);
+            int topY = Math.Max(1, (int)(_player.position.Y / 16f) - 1);
+            int bottomY = Math.Min(Main.maxTilesY - 2,
+                (int)((_player.position.Y + _player.height) / 16f) + 1);
+
+            for (int x = Math.Max(1, centerX - 1); x <= Math.Min(Main.maxTilesX - 2, centerX + 1); x++)
+            {
+                for (int y = topY; y <= bottomY; y++)
+                {
+                    Tile tile = Framing.GetTileSafely(x, y);
+                    if (tile.HasTile && tile.TileType < Main.tileRope.Length &&
+                        Main.tileRope[tile.TileType])
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool TryOpenDoor(int direction)
+        {
+            if (_doorActionTimer > 0)
+                return false;
+
+            int frontX = direction > 0
+                ? (int)((_player.position.X + _player.width + 2f) / 16f)
+                : (int)((_player.position.X - 2f) / 16f);
+            int topY = (int)(_player.position.Y / 16f);
+            int feetY = (int)((_player.position.Y + _player.height) / 16f);
+
+            for (int y = Math.Max(1, topY - 1); y <= Math.Min(Main.maxTilesY - 2, feetY); y++)
+            {
+                int x = frontX;
+                if (x < 1 || x >= Main.maxTilesX - 1)
+                    continue;
+
+                Tile tile = Framing.GetTileSafely(x, y);
+                if (!tile.HasTile || !TileLoader.IsClosedDoor(tile))
+                    continue;
+
+                ushort closedType = tile.TileType;
+                WorldGen.OpenDoor(x, y, direction);
+                Tile opened = Framing.GetTileSafely(x, y);
+                if (opened.HasTile && opened.TileType == closedType)
+                {
+                    WorldGen.OpenDoor(x, y, -direction);
+                    opened = Framing.GetTileSafely(x, y);
+                }
+
+                if (opened.HasTile && opened.TileType == closedType)
+                    continue;
+
+                _doorActionTimer = 24;
+                MarkStateDirty();
+                if (Main.netMode == NetmodeID.Server)
+                    NetMessage.SendData(MessageID.DoorUse, number: 0, number2: x, number3: y, number4: direction);
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TryLaunchGrapple(int direction, int targetDeltaY)
+        {
+            if (_grappleCooldown > 0 || _player.mount.Active)
+                return false;
+
+            foreach (Projectile activeProjectile in Main.projectile)
+            {
+                if (!activeProjectile.active || activeProjectile.owner != _player.whoAmI ||
+                    activeProjectile.type < 0 || activeProjectile.type >= Main.projHook.Length)
+                    continue;
+
+                if (Main.projHook[activeProjectile.type])
+                    return false;
+            }
+
+            Item hookItem = null;
+            for (int i = 0; i < AgentCharacter.InventorySlotCount && i < _player.inventory.Length; i++)
+            {
+                Item candidate = _player.inventory[i];
+                if (candidate == null || candidate.IsAir || candidate.stack <= 0 ||
+                    candidate.shoot <= ProjectileID.None || candidate.shoot >= Main.projHook.Length ||
+                    !Main.projHook[candidate.shoot])
+                    continue;
+
+                hookItem = candidate;
+                break;
+            }
+
+            if (hookItem == null)
+                return false;
+
+            Vector2 origin = _player.MountedCenter;
+            float targetOffsetY = targetDeltaY < -5 ? -260f : (targetDeltaY > 5 ? 220f : -120f);
+            Vector2 target = origin + new Vector2((direction < 0 ? -1f : 1f) * 300f, targetOffsetY);
+            Vector2 aim = target - origin;
+            if (aim.LengthSquared() < 1f)
+                return false;
+
+            Vector2 velocity = Vector2.Normalize(aim) * Math.Max(6f, hookItem.shootSpeed);
+            int projectileIndex = Projectile.NewProjectile(
+                _player.GetSource_FromThis(),
+                origin,
+                velocity,
+                hookItem.shoot,
+                0,
+                hookItem.knockBack,
+                _player.whoAmI);
+
+            if (projectileIndex < 0 || projectileIndex >= Main.maxProjectiles)
+                return false;
+
+            Projectile hook = Main.projectile[projectileIndex];
+            hook.friendly = true;
+            hook.hostile = false;
+            hook.netUpdate = true;
+            _grappleCooldown = 90;
+            MarkStateDirty();
+            return true;
+        }
+
+        private void SavePlayerBuffs(TagCompound tag)
+        {
+            var values = new List<int>();
+            for (int i = 0; i < _player.buffType.Length && i < _player.buffTime.Length; i++)
+            {
+                if (_player.buffType[i] <= 0 || _player.buffTime[i] <= 0)
+                    continue;
+
+                values.Add(_player.buffType[i]);
+                values.Add(_player.buffTime[i]);
+            }
+
+            tag["playerBuffs"] = values;
+        }
+
+        private void LoadPlayerBuffs(TagCompound tag)
+        {
+            Array.Clear(_player.buffType, 0, _player.buffType.Length);
+            Array.Clear(_player.buffTime, 0, _player.buffTime.Length);
+            if (!tag.ContainsKey("playerBuffs"))
+                return;
+
+            IList<int> values = tag.GetList<int>("playerBuffs");
+            for (int i = 0; i + 1 < values.Count; i += 2)
+            {
+                int buffType = values[i];
+                int buffTime = values[i + 1];
+                if (buffType <= 0 || buffType >= BuffLoader.BuffCount || buffTime <= 0)
+                    continue;
+
+                _player.AddBuff(buffType, buffTime, quiet: true);
+            }
+        }
+
+        private void WritePlayerBuffs(BinaryWriter writer)
+        {
+            int count = Math.Min(byte.MaxValue, Math.Min(_player.buffType.Length, _player.buffTime.Length));
+            writer.Write((byte)count);
+            for (int i = 0; i < count; i++)
+            {
+                writer.Write(_player.buffType[i]);
+                writer.Write(_player.buffTime[i]);
+            }
+        }
+
+        private void ReadPlayerBuffs(BinaryReader reader)
+        {
+            Array.Clear(_player.buffType, 0, _player.buffType.Length);
+            Array.Clear(_player.buffTime, 0, _player.buffTime.Length);
+            int count = reader.ReadByte();
+            for (int i = 0; i < count; i++)
+            {
+                int buffType = reader.ReadInt32();
+                int buffTime = reader.ReadInt32();
+                if (i >= _player.buffType.Length || i >= _player.buffTime.Length ||
+                    buffType < 0 || buffType >= BuffLoader.BuffCount || buffTime <= 0)
+                    continue;
+
+                _player.buffType[i] = buffType;
+                _player.buffTime[i] = buffTime;
+            }
         }
 
         private static bool IsResourceItem(int itemType)
@@ -665,6 +1022,10 @@ namespace OriaAI.Content.Agents
                 _mineRequiredTicks = Math.Max(12, baseMiningTicks * 35 / pickaxePower);
             }
 
+            EnsureHotbarItem(_character.BestPickaxeItemType);
+            _playerUseItemRequested = true;
+            _player.tileTargetX = targetX;
+            _player.tileTargetY = targetY;
             _mineProgress++;
             _playerIntentVelocity = Vector2.Zero;
             _stuckTimer = 0;
@@ -1008,9 +1369,10 @@ namespace OriaAI.Content.Agents
                 MarkStateDirty();
         }
 
-        private int GetGlobalNavigationDirection(out bool shouldJump)
+        private int GetGlobalNavigationDirection(out bool shouldJump, out bool shouldDrop)
         {
             shouldJump = false;
+            shouldDrop = false;
             if (_plannedTargetX < 0 || _plannedTargetY < 0)
                 return 0;
 
@@ -1052,6 +1414,8 @@ namespace OriaAI.Content.Agents
             int deltaY = next.Y - currentY;
             if (deltaY < -3)
                 shouldJump = true;
+            if (deltaY > 3 && IsStandingOnPlatform())
+                shouldDrop = true;
             if (deltaX != 0)
                 return Math.Sign(deltaX);
 
@@ -1103,6 +1467,9 @@ namespace OriaAI.Content.Agents
                     int weaponType = _character.GetBestWeaponItemType(preferRanged: true);
                     if (weaponType <= ItemID.None || weaponType >= ItemLoader.ItemCount)
                         return;
+
+            EnsureHotbarItem(weaponType);
+            _playerUseItemRequested = true;
         
                     Item weapon = ContentSamples.ItemsByType[weaponType];
                     if (weapon == null || weapon.damage <= 0)
@@ -1160,6 +1527,7 @@ namespace OriaAI.Content.Agents
                 ? (_player.direction == 0 ? 1 : _player.direction)
                 : Math.Sign(_ai[1]);
             bool routeJump = false;
+            bool routeDrop = false;
 
             if (_resourceSearchDirection != 0)
             {
@@ -1191,7 +1559,7 @@ namespace OriaAI.Content.Agents
                     _plannedTargetX >= 0 && _plannedTargetY >= 0;
                 if (hasGlobalTarget)
                 {
-                    int routeDirection = GetGlobalNavigationDirection(out routeJump);
+                    int routeDirection = GetGlobalNavigationDirection(out routeJump, out routeDrop);
                     if (routeDirection != 0)
                         direction = routeDirection;
                     _ai[0] = 0f;
@@ -1245,9 +1613,32 @@ namespace OriaAI.Content.Agents
                 if (routeJump)
                 {
                     _playerJumpRequested = true;
+                    if (!_player.mount.Active && (_player.wingTime <= 0f || _player.wings <= 0))
+                        TryLaunchGrapple(direction, _plannedTargetY - currentY);
                 }
+
+                if (routeDrop && IsStandingOnPlatform())
+                {
+                    _playerDownRequested = true;
+                    _playerJumpRequested = true;
+                }
+
+                bool nearRope = IsNearRope();
+                int currentY = (int)((_player.position.Y + _player.height) / 16f);
+                if (nearRope && _plannedTargetY >= 0)
+                {
+                    if (_plannedTargetY < currentY - 2)
+                        _playerUpRequested = true;
+                    else if (_plannedTargetY > currentY + 2)
+                        _playerDownRequested = true;
+                }
+
                 bool wallAhead = HasWallAhead(direction);
-                if (wallAhead && IsUnderground && TryMineAhead(direction))
+                if (wallAhead && TryOpenDoor(direction))
+                {
+                    _playerIntentVelocity = Vector2.Zero;
+                }
+                else if (wallAhead && IsUnderground && TryMineAhead(direction))
                 {
                     mining = true;
                 }
@@ -1268,8 +1659,12 @@ namespace OriaAI.Content.Agents
             }
 
             _player.direction = direction;
-                        _ai[1] = direction;
-            _playerIntentVelocity = new Vector2(mining ? 0f : direction * WalkSpeed, 0f);
+            _ai[1] = direction;
+            if (mining)
+                _playerUseItemRequested = true;
+            if (routeJump && !_collideY && (_player.wingTime > 0f || _player.rocketTime > 0))
+                _playerJumpRequested = true;
+            _playerIntentVelocity = new Vector2(mining || _doorActionTimer > 0 ? 0f : direction * WalkSpeed, 0f);
         }
 
         private int CountKnownRegionsAhead(int direction)
@@ -1331,7 +1726,7 @@ namespace OriaAI.Content.Agents
 
         public TagCompound Save()
         {
-            return new TagCompound
+            var tag = new TagCompound
             {
                 ["agentCharacter"] = _character.Save(),
                 ["agentName"] = _character.Name ?? "Explorer",
@@ -1344,6 +1739,7 @@ namespace OriaAI.Content.Agents
                 ["oresMined"] = _oresMined,
                 ["bossAttackTimer"] = _bossAttackTimer,
                 ["bossNavigationRefresh"] = _bossNavigationRefresh,
+                ["grappleCooldown"] = _grappleCooldown,
                 ["knockedOut"] = _isKnockedOut,
                 ["recoveryTimer"] = _recoveryTimer,
                 ["playerX"] = _player.position.X,
@@ -1352,6 +1748,8 @@ namespace OriaAI.Content.Agents
                 ["velocityY"] = _player.velocity.Y,
                 ["playerMana"] = _player.statMana
             };
+            SavePlayerBuffs(tag);
+            return tag;
         }
 
         public void Load(TagCompound tag)
@@ -1390,6 +1788,7 @@ namespace OriaAI.Content.Agents
             }
 
             _player.name = _character.Name;
+            LoadPlayerBuffs(tag);
             if (tag.ContainsKey("direction"))
                 _player.direction = tag.GetInt("direction") < 0 ? -1 : 1;
             if (tag.ContainsKey("decisionTimer"))
@@ -1404,6 +1803,7 @@ namespace OriaAI.Content.Agents
             _oresMined = tag.ContainsKey("oresMined") ? Math.Max(0, tag.GetInt("oresMined")) : 0;
             _bossAttackTimer = tag.ContainsKey("bossAttackTimer") ? Math.Max(0, tag.GetInt("bossAttackTimer")) : 0;
             _bossNavigationRefresh = tag.ContainsKey("bossNavigationRefresh") ? Math.Max(0, tag.GetInt("bossNavigationRefresh")) : 0;
+            _grappleCooldown = tag.ContainsKey("grappleCooldown") ? Math.Max(0, tag.GetInt("grappleCooldown")) : 0;
             _isKnockedOut = tag.ContainsKey("knockedOut") && tag.GetBool("knockedOut");
             _recoveryTimer = tag.ContainsKey("recoveryTimer") ? Math.Max(0, tag.GetInt("recoveryTimer")) : 0;
             _player.position = new Vector2(
@@ -1417,6 +1817,9 @@ namespace OriaAI.Content.Agents
             _playerPhysicalVelocity = _player.velocity;
             _playerIntentVelocity = Vector2.Zero;
             _playerJumpRequested = false;
+            _playerDownRequested = false;
+            _playerUpRequested = false;
+            _playerUseItemRequested = false;
             _lastKnownPlayerLife = _character.Life;
             _player.active = !_isKnockedOut;
             _player.dead = false;
@@ -1449,6 +1852,8 @@ namespace OriaAI.Content.Agents
             writer.Write(_ai[1]);
             writer.Write(_ai[2]);
             writer.Write(_ai[3]);
+            writer.Write(_grappleCooldown);
+            WritePlayerBuffs(writer);
         }
 
         public void ReadNetState(BinaryReader reader)
@@ -1475,6 +1880,8 @@ namespace OriaAI.Content.Agents
             _ai[1] = reader.ReadSingle();
             _ai[2] = reader.ReadSingle();
             _ai[3] = reader.ReadSingle();
+            _grappleCooldown = Math.Max(0, reader.ReadInt32());
+            ReadPlayerBuffs(reader);
             _player.name = _character.Name;
             _player.active = !_isKnockedOut;
             _player.dead = false;

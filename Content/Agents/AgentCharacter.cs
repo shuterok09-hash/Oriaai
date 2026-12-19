@@ -148,6 +148,65 @@ namespace OriaAI.Content.Agents
             return slot >= 0 && slot < _equipment.Length ? _equipment[slot] : default;
         }
 
+        public bool SetInventorySlot(int slot, int itemType, int stack, byte prefix = 0)
+        {
+            if (slot < 0 || slot >= _inventory.Length)
+                return false;
+
+            AgentItemStack next = itemType > ItemID.None && stack > 0
+                ? new AgentItemStack(itemType, Math.Min(MaximumStack, stack), prefix)
+                : default;
+            if (_inventory[slot].ItemType == next.ItemType &&
+                _inventory[slot].Stack == next.Stack &&
+                _inventory[slot].Prefix == next.Prefix)
+                return false;
+
+            _inventory[slot] = next;
+            return true;
+        }
+
+        public bool SetEquipmentSlot(int slot, int itemType, int stack, byte prefix = 0)
+        {
+            if (slot < 0 || slot >= _equipment.Length)
+                return false;
+
+            AgentItemStack next = itemType > ItemID.None && stack > 0
+                ? new AgentItemStack(itemType, Math.Min(MaximumStack, stack), prefix)
+                : default;
+            if (_equipment[slot].ItemType == next.ItemType &&
+                _equipment[slot].Stack == next.Stack &&
+                _equipment[slot].Prefix == next.Prefix)
+                return false;
+
+            _equipment[slot] = next;
+            return true;
+        }
+
+        public int FindInventorySlot(int itemType)
+        {
+            if (itemType <= ItemID.None)
+                return -1;
+
+            for (int i = 0; i < _inventory.Length; i++)
+                if (!_inventory[i].IsEmpty && _inventory[i].ItemType == itemType)
+                    return i;
+
+            return -1;
+        }
+
+        public bool MoveInventorySlot(int source, int destination)
+        {
+            if (source < 0 || source >= _inventory.Length ||
+                destination < 0 || destination >= _inventory.Length ||
+                source == destination)
+                return false;
+
+            AgentItemStack item = _inventory[source];
+            _inventory[source] = _inventory[destination];
+            _inventory[destination] = item;
+            return true;
+        }
+
         public int InventoryItemCount
         {
             get

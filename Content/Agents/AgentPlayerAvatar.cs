@@ -68,11 +68,54 @@ namespace OriaAI.Content.Agents
             SynchronizeVisibleEquipment(character);
         }
 
-        public void SetAgentControls(Vector2 movementIntent, bool jumpRequested)
+        public void SetAgentControls(
+            Vector2 movementIntent,
+            bool jumpRequested,
+            bool downRequested = false,
+            bool upRequested = false,
+            bool useItemRequested = false)
         {
             controlLeft = movementIntent.X < -0.05f;
             controlRight = movementIntent.X > 0.05f;
             controlJump = jumpRequested;
+            controlDown = downRequested;
+            controlUp = upRequested;
+            controlUseItem = useItemRequested;
+        }
+
+        /// <summary>
+        /// Copies runtime Player inventory and functional equipment changes back
+        /// into the durable per-agent character model after Player.Update.
+        /// </summary>
+        public bool CaptureCharacterState(AgentCharacter character)
+        {
+            if (character == null)
+                return false;
+
+            bool changed = false;
+            int inventorySlots = Math.Min(AgentCharacter.InventorySlotCount, inventory.Length);
+            for (int slot = 0; slot < inventorySlots; slot++)
+            {
+                Item item = inventory[slot];
+                changed |= character.SetInventorySlot(
+                    slot,
+                    item == null || item.IsAir ? ItemID.None : item.type,
+                    item == null || item.IsAir ? 0 : item.stack,
+                    item == null || item.IsAir ? (byte)0 : (byte)item.prefix);
+            }
+
+            int equipmentSlots = Math.Min(10, Math.Min(AgentCharacter.EquipmentSlotCount, armor.Length));
+            for (int slot = 0; slot < equipmentSlots; slot++)
+            {
+                Item item = armor[slot];
+                changed |= character.SetEquipmentSlot(
+                    slot,
+                    item == null || item.IsAir ? ItemID.None : item.type,
+                    item == null || item.IsAir ? 0 : item.stack,
+                    item == null || item.IsAir ? (byte)0 : (byte)item.prefix);
+            }
+
+            return changed;
         }
 
         public TagCompound SaveAgentData() => Brain.Save();

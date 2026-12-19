@@ -99,7 +99,22 @@ $checks = @(
     @{ Name = 'personal loot collection'; Text = $loot; Pattern = 'LootNearbyChests\(AgentCharacter character, Player player' },
     @{ Name = 'locked chest protection'; Text = $loot; Pattern = 'Chest\.IsLocked' },
     @{ Name = 'manager UI uses Player agents'; Text = $ui; Pattern = 'AgentPlayerWorldSystem\.Agents' },
-    @{ Name = 'manager UI has no NPC-shell dependency'; Text = $ui; Pattern = 'WorldExplorer|Main\.npc'; Negative = $true }
+    @{ Name = 'manager UI has no NPC-shell dependency'; Text = $ui; Pattern = 'WorldExplorer|Main\.npc'; Negative = $true },
+    @{ Name = 'Player inventory changes persist into agent model'; Text = $avatar; Pattern = 'CaptureCharacterState' },
+    @{ Name = 'functional Player equipment persists into agent model'; Text = $character; Pattern = 'SetEquipmentSlot' },
+    @{ Name = 'inventory hotbar selection uses personal slots'; Text = $character; Pattern = 'MoveInventorySlot' },
+    @{ Name = 'native Player down/up/use action controls'; Text = $avatar; Pattern = 'controlDown = downRequested' },
+    @{ Name = 'Player intent drives item use'; Text = $brain; Pattern = '_playerUseItemRequested' },
+    @{ Name = 'platform drop-through navigation'; Text = $brain; Pattern = 'IsStandingOnPlatform|shouldDrop' },
+    @{ Name = 'rope traversal decisions'; Text = $brain; Pattern = 'IsNearRope|_playerUpRequested' },
+    @{ Name = 'server-authoritative door interaction'; Text = $brain; Pattern = 'WorldGen\\.OpenDoor' },
+    @{ Name = 'server-authoritative grapple launch'; Text = $brain; Pattern = 'TryLaunchGrapple|Main\\.projHook' },
+    @{ Name = 'surface mount usage'; Text = $brain; Pattern = 'mount\\.SetMount' },
+    @{ Name = 'standard wing and rocket flight input'; Text = $brain; Pattern = 'wingTime|rocketTime' },
+    @{ Name = 'buff timers advance for synthetic Player agents'; Text = $brain; Pattern = 'UpdateAgentBuffTimers' },
+    @{ Name = 'personal buff consumables'; Text = $brain; Pattern = 'TryUseBuffPotion' },
+    @{ Name = 'Player buffs persist to world saves'; Text = $brain; Pattern = 'SavePlayerBuffs|LoadPlayerBuffs' },
+    @{ Name = 'Player buffs synchronize over multiplayer'; Text = $brain; Pattern = 'WritePlayerBuffs|ReadPlayerBuffs' }
 )
 
 foreach ($check in $checks) {
