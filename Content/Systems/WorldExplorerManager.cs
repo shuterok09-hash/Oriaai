@@ -121,10 +121,14 @@ namespace OriaAI.Content.Systems
             return created;
         }
 
-        public static int Clear()
+        public static int Clear(Player recipient)
         {
             if (Main.netMode == NetmodeID.MultiplayerClient)
                 return 0;
+
+            // Clearing explorers must not delete the resources they have mined.
+            if (recipient != null && recipient.active)
+                DepositToPlayer(recipient);
 
             int removed = 0;
             for (int i = 0; i < Main.maxNPCs; i++)

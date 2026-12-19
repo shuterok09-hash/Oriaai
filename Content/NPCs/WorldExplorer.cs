@@ -12,9 +12,9 @@ using Terraria.ModLoader.IO;
 namespace OriaAI.Content.NPCs
 {
     /// <summary>
-    /// Autonomous explorer with a persistent field stock.
-    /// It can collect nearby dropped building materials and common ores,
-    /// but it does not yet mine tiles or craft items by itself.
+    /// Autonomous explorer that surveys cave entrances, descends through safe
+    /// openings, tunnels through basic stone/dirt, mines common ore tiles and
+    /// stores the resulting world drops in a persistent field stock.
     /// </summary>
     public sealed class WorldExplorer : ModNPC
     {
@@ -27,6 +27,14 @@ namespace OriaAI.Content.NPCs
         private const float ResourceSearchRange = 480f;
         private const float ResourceSearchVerticalRange = 150f;
         private const int ResourceSearchInterval = 12;
+        private const int CaveTargetSearchInterval = 45;
+        private const int OreTargetSearchInterval = 45;
+        private const int CaveSearchRangeX = 28;
+        private const int CaveSearchRangeY = 16;
+        private const int MaxSafeDropDepth = 36;
+        private const int DirtMiningTicks = 36;
+        private const int StoneMiningTicks = 58;
+        private const int OreMiningTicks = 66;
 
         private static readonly int[] ResourceItemTypes =
         {
@@ -53,11 +61,26 @@ namespace OriaAI.Content.NPCs
         private int _stuckTimer;
         private int _resourceSearchTimer;
         private int _resourceSearchDirection;
+        private int _caveSearchTimer;
+        private int _caveTargetDirection;
+        private int _oreSearchTimer;
+        private int _oreTargetDirection;
+        private int _mineTargetX = -1;
+        private int _mineTargetY = -1;
+        private int _mineProgress;
+        private int _mineRequiredTicks;
+        private int _tilesMined;
+        private int _oresMined;
 
         public int TerrainTypesDiscovered => _knownTerrainTypes.Count;
         public int VisitedRegions => _visitedRegions.Count;
         public int DistanceTravelledTiles => (int)(_distanceTravelled / 16f);
         public int DirectionChanges => (int)NPC.ai[2];
+        public int TilesMined => _tilesMined;
+        public int OresMined => _oresMined;
+        public int DepthTiles => Math.Max(0, (int)(NPC.Center.Y / 16f - Main.worldSurface));
+        public bool IsUnderground => NPC.Center.Y / 16f > Main.worldSurface + 8.0;
+        public string CurrentActivity => _mineProgress > 0 ? "Mining" : (IsUnderground ? "Cave exploring" : "Surface scouting");
 
         public int CarriedResourceTotal
         {
@@ -96,6 +119,7 @@ namespace OriaAI.Content.NPCs
             NPC.value = 0f;
             NPC.npcSlots = 0f;
             NPC.netAlways = true;
+            NPC.lavaImmune = true;
         }
 
         // A saved explorer is kept in the world rather than despawning at a distance.
@@ -129,6 +153,250 @@ namespace OriaAI.Content.NPCs
             return false;
         }
 
+
+        private static int GetOreItemForTile(ushort tileType)
+        {
+            if (tileType == TileID.Copper) return ItemID.CopperOre;
+            if (tileType == TileID.Tin) return ItemID.TinOre;
+            if (tileType == TileID.Iron) return ItemID.IronOre;
+            if (tileType == TileID.Lead) return ItemID.LeadOre;
+            if (tileType == TileID.Silver) return ItemID.SilverOre;
+            if (tileType == TileID.Tungsten) return ItemID.TungstenOre;
+            if (tileType == TileID.Gold) return ItemID.GoldOre;
+            if (tileType == TileID.Platinum) return ItemID.PlatinumOre;
+            return 0;
+        }
+
+        private static bool IsMineableTunnelTile(ushort tileType)
+        {
+            return tileType == TileID.Dirt || tileType == TileID.Stone;
+        }
+
+        private static bool IsSolidSupportTile(int tileX, int tileY)
+        {
+            if (tileX < 1 || tileX >= Main.maxTilesX - 1 || tileY < 1 || tileY >= Main.maxTilesY - 1)
+                return false;
+
+            Tile tile = Framing.GetTileSafely(tileX, tileY);
+            return tile.HasTile && (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]);
+        }
+
+        private bool HasSafeDropAhead(int direction)
+        {
+            int centerTileX = (int)(NPC.Center.X / 16f) + direction;
+            int feetTileY = (int)((NPC.position.Y + NPC.height + 1f) / 16f);
+            return HasSafeDropAt(centerTileX, feetTileY);
+        }
+
+        private bool HasSafeDropAt(int centerTileX, int feetTileY)
+        {
+            if (centerTileX < 3 || centerTileX >= Main.maxTilesX - 3)
+                return false;
+
+            for (int drop = 4; drop <= MaxSafeDropDepth; drop++)
+            {
+                int landingY = feetTileY + drop;
+                if (landingY >= Main.maxTilesY - 2 || !IsSolidSupportTile(centerTileX, landingY))
+                    continue;
+
+                bool shaftIsClear = true;
+                for (int y = feetTileY; y < landingY && shaftIsClear; y++)
+                {
+                    for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
+                    {
+                        Tile tile = Framing.GetTileSafely(x, y);
+                        if (tile.HasTile && (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]))
+                        {
+                            shaftIsClear = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (shaftIsClear)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private int FindNearbyCaveOpeningDirection()
+        {
+            if (IsUnderground)
+                return 0;
+
+            int originX = (int)(NPC.Center.X / 16f);
+            int feetY = (int)((NPC.position.Y + NPC.height + 1f) / 16f);
+
+            for (int distance = 5; distance <= CaveSearchRangeX; distance += 2)
+            {
+                if (HasSafeDropAt(originX + distance, feetY))
+                    return 1;
+
+                if (HasSafeDropAt(originX - distance, feetY))
+                    return -1;
+            }
+
+            return 0;
+        }
+
+        private void UpdateCaveTarget()
+        {
+            if (_caveSearchTimer > 0)
+            {
+                _caveSearchTimer--;
+                return;
+            }
+
+            _caveSearchTimer = CaveTargetSearchInterval;
+            _caveTargetDirection = FindNearbyCaveOpeningDirection();
+        }
+
+        private int FindNearbyOreDirection()
+        {
+            if (!IsUnderground)
+                return 0;
+
+            int centerX = (int)(NPC.Center.X / 16f);
+            int centerY = (int)(NPC.Center.Y / 16f);
+            int minX = Math.Max(5, centerX - CaveSearchRangeX);
+            int maxX = Math.Min(Main.maxTilesX - 5, centerX + CaveSearchRangeX);
+            int minY = Math.Max(5, centerY - CaveSearchRangeY);
+            int maxY = Math.Min(Main.maxTilesY - 5, centerY + CaveSearchRangeY);
+            int bestScore = int.MaxValue;
+            int bestDirection = 0;
+
+            for (int x = minX; x <= maxX; x++)
+            {
+                if (x == centerX)
+                    continue;
+
+                for (int y = minY; y <= maxY; y++)
+                {
+                    Tile tile = Framing.GetTileSafely(x, y);
+                    if (!tile.HasTile || GetOreItemForTile(tile.TileType) == 0)
+                        continue;
+
+                    int score = Math.Abs(x - centerX) + Math.Abs(y - centerY) * 2;
+                    if (score >= bestScore)
+                        continue;
+
+                    bestScore = score;
+                    bestDirection = x > centerX ? 1 : -1;
+                }
+            }
+
+            return bestDirection;
+        }
+
+        private void UpdateOreTarget()
+        {
+            if (_oreSearchTimer > 0)
+            {
+                _oreSearchTimer--;
+                return;
+            }
+
+            _oreSearchTimer = OreTargetSearchInterval;
+            _oreTargetDirection = FindNearbyOreDirection();
+        }
+
+        private bool TryMineAhead(int direction)
+        {
+            int frontX = direction > 0
+                ? (int)((NPC.position.X + NPC.width + 1f) / 16f)
+                : (int)((NPC.position.X - 1f) / 16f);
+            int topY = (int)(NPC.position.Y / 16f);
+            int targetX = frontX;
+            int targetY = -1;
+            int oreItem = 0;
+
+            // Prefer an ore tile in the explorer's body-height column. Otherwise
+            // clear only ordinary dirt/stone; furniture, chests and crafted tiles
+            // are never selected for mining.
+            int[] rowOrder = { topY + 1, topY, topY + 2 };
+            foreach (int y in rowOrder)
+            {
+                if (targetX < 1 || targetX >= Main.maxTilesX - 1 || y < 1 || y >= Main.maxTilesY - 1)
+                    continue;
+
+                Tile tile = Framing.GetTileSafely(targetX, y);
+                if (!tile.HasTile)
+                    continue;
+
+                int foundOre = GetOreItemForTile(tile.TileType);
+                if (foundOre > 0)
+                {
+                    targetY = y;
+                    oreItem = foundOre;
+                    break;
+                }
+
+                if (targetY < 0 && IsMineableTunnelTile(tile.TileType))
+                    targetY = y;
+            }
+
+            if (targetY < 0)
+            {
+                _mineTargetX = -1;
+                _mineTargetY = -1;
+                _mineProgress = 0;
+                _mineRequiredTicks = 0;
+                return false;
+            }
+
+            Tile target = Framing.GetTileSafely(targetX, targetY);
+            if (!target.HasTile)
+                return false;
+
+            int currentOreItem = GetOreItemForTile(target.TileType);
+            if (currentOreItem == 0 && !IsMineableTunnelTile(target.TileType))
+                return false;
+
+            if (_mineTargetX != targetX || _mineTargetY != targetY)
+            {
+                _mineTargetX = targetX;
+                _mineTargetY = targetY;
+                _mineProgress = 0;
+                _mineRequiredTicks = currentOreItem > 0
+                    ? OreMiningTicks
+                    : (target.TileType == TileID.Dirt ? DirtMiningTicks : StoneMiningTicks);
+            }
+
+            _mineProgress++;
+            NPC.velocity.X = 0f;
+            _stuckTimer = 0;
+
+            if (_mineProgress >= _mineRequiredTicks)
+            {
+                // AI runs only on the server or in single player. KillTile creates
+                // the vanilla tile drop; the resulting item is collected by the
+                // same persistent inventory system as naturally dropped resources.
+                WorldGen.KillTile(targetX, targetY, fail: false, effectOnly: false, noItem: false);
+                Tile afterMining = Framing.GetTileSafely(targetX, targetY);
+
+                if (!afterMining.HasTile)
+                {
+                    _tilesMined++;
+                    if (currentOreItem > 0)
+                        _oresMined++;
+
+                    if (Main.netMode == NetmodeID.Server)
+                        NetMessage.SendTileSquare(-1, Math.Max(0, targetX - 1), Math.Max(0, targetY - 1), 3, 3);
+
+                    _resourceSearchTimer = 0;
+                    NPC.netUpdate = true;
+                }
+
+                _mineTargetX = -1;
+                _mineTargetY = -1;
+                _mineProgress = 0;
+                _mineRequiredTicks = 0;
+            }
+
+            return true;
+        }
+
         private void CollectNearbyResourceDrops()
         {
             Rectangle hitbox = NPC.Hitbox;
@@ -142,9 +410,17 @@ namespace OriaAI.Content.NPCs
                     continue;
 
                 int current = _carriedResources.TryGetValue(item.type, out int stored) ? stored : 0;
-                _carriedResources[item.type] = Math.Min(9999, current + item.stack);
+                int capacity = 9999 - current;
+                if (capacity <= 0)
+                    continue;
 
-                item.active = false;
+                int collected = Math.Min(capacity, item.stack);
+                _carriedResources[item.type] = current + collected;
+                item.stack -= collected;
+
+                if (item.stack <= 0)
+                    item.active = false;
+
                 NetMessage.SendData(MessageID.SyncItem, number: item.whoAmI);
                 NPC.netUpdate = true;
             }
@@ -264,6 +540,9 @@ namespace OriaAI.Content.NPCs
                 writer.Write(resource.Key);
                 writer.Write(resource.Value);
             }
+
+            writer.Write(_tilesMined);
+            writer.Write(_oresMined);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -278,6 +557,9 @@ namespace OriaAI.Content.NPCs
                 if (IsResourceItem(itemType) && amount > 0)
                     _carriedResources[itemType] = Math.Min(9999, amount);
             }
+
+            _tilesMined = Math.Max(0, reader.ReadInt32());
+            _oresMined = Math.Max(0, reader.ReadInt32());
         }
 
         private void RecordExploration()
@@ -316,6 +598,8 @@ namespace OriaAI.Content.NPCs
         private void RunExplorationBrain()
         {
             UpdateResourceTarget();
+            UpdateCaveTarget();
+            UpdateOreTarget();
 
             int direction = NPC.ai[1] == 0f
                 ? (NPC.direction == 0 ? 1 : NPC.direction)
@@ -323,8 +607,19 @@ namespace OriaAI.Content.NPCs
 
             if (_resourceSearchDirection != 0)
             {
-                // Prefer a nearby loose material drop over continuing a random patrol.
+                // Loose materials are collected first so ore and block drops do not
+                // remain behind after a successful mining run.
                 direction = _resourceSearchDirection;
+                NPC.ai[0] = 0f;
+            }
+            else if (_oreTargetDirection != 0)
+            {
+                direction = _oreTargetDirection;
+                NPC.ai[0] = 0f;
+            }
+            else if (!IsUnderground && _caveTargetDirection != 0)
+            {
+                direction = _caveTargetDirection;
                 NPC.ai[0] = 0f;
             }
             else
@@ -352,23 +647,42 @@ namespace OriaAI.Content.NPCs
             else
                 _stuckTimer = 0;
 
+            bool mining = false;
             if (_stuckTimer >= 45)
             {
-                direction *= -1;
-                NPC.velocity.Y = -JumpSpeed;
-                _stuckTimer = 0;
-                NPC.ai[0] = 0f;
-                NPC.netUpdate = true;
-            }
-            else if (grounded)
-            {
-                if (!HasGroundAhead(direction))
+                if (grounded && IsUnderground && TryMineAhead(direction))
+                {
+                    mining = true;
+                    _stuckTimer = 0;
+                }
+                else
                 {
                     direction *= -1;
+                    NPC.velocity.Y = -JumpSpeed;
+                    _stuckTimer = 0;
                     NPC.ai[0] = 0f;
                     NPC.netUpdate = true;
                 }
-                else if (HasWallAhead(direction))
+            }
+            else if (grounded)
+            {
+                bool wallAhead = HasWallAhead(direction);
+                if (wallAhead && IsUnderground && TryMineAhead(direction))
+                {
+                    mining = true;
+                }
+                else if (!HasGroundAhead(direction))
+                {
+                    // Do not turn away from a real cave shaft. The NPC falls under
+                    // Terraria's normal gravity/collision and lands in the cave.
+                    if (!HasSafeDropAhead(direction))
+                    {
+                        direction *= -1;
+                        NPC.ai[0] = 0f;
+                        NPC.netUpdate = true;
+                    }
+                }
+                else if (wallAhead)
                 {
                     NPC.velocity.Y = -JumpSpeed;
                 }
@@ -377,7 +691,7 @@ namespace OriaAI.Content.NPCs
             NPC.direction = direction;
             NPC.spriteDirection = direction;
             NPC.ai[1] = direction;
-            NPC.velocity.X = direction * WalkSpeed;
+            NPC.velocity.X = mining ? 0f : direction * WalkSpeed;
         }
 
         private int CountKnownRegionsAhead(int direction)
@@ -466,6 +780,8 @@ namespace OriaAI.Content.NPCs
             tag["routeChanges"] = (int)NPC.ai[2];
             tag["nextDecision"] = (int)NPC.ai[3];
             tag["distanceTravelled"] = _distanceTravelled;
+            tag["tilesMined"] = _tilesMined;
+            tag["oresMined"] = _oresMined;
             tag["knownTerrainTypes"] = string.Join(",", _knownTerrainTypes);
             tag["visitedRegions"] = string.Join(",", _visitedRegions);
 
@@ -501,6 +817,12 @@ namespace OriaAI.Content.NPCs
 
             if (tag.ContainsKey("distanceTravelled"))
                 _distanceTravelled = tag.GetFloat("distanceTravelled");
+
+            if (tag.ContainsKey("tilesMined"))
+                _tilesMined = Math.Max(0, tag.GetInt("tilesMined"));
+
+            if (tag.ContainsKey("oresMined"))
+                _oresMined = Math.Max(0, tag.GetInt("oresMined"));
 
             if (tag.ContainsKey("agentName"))
                 NPC.GivenName = tag.GetString("agentName");

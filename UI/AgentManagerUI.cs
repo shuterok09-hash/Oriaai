@@ -41,7 +41,7 @@ namespace OriaAI.UI
             title.Top.Set(8f, 0f);
             _panel.Append(title);
 
-            var subtitle = new UIText("Explorers collect loose wood, stone and ore drops", 0.78f)
+            var subtitle = new UIText("Cave seeking  /  real ore mining  /  resource hauling", 0.78f)
             {
                 HAlign = 0.5f,
                 TextColor = new Color(160, 184, 210)
@@ -64,7 +64,7 @@ namespace OriaAI.UI
             AddButton("Create 3 explorers", 282f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
             AddButton("Pause / resume explorers", 324f, () => global::OriaAI.OriaAI.RequestTogglePause());
             AddButton("Deposit carried materials to my inventory", 366f, () => global::OriaAI.OriaAI.RequestDeposit(Main.LocalPlayer));
-            AddButton("Remove all explorers", 408f, () => global::OriaAI.OriaAI.RequestClear());
+            AddButton("Remove all explorers (return cargo)", 408f, () => global::OriaAI.OriaAI.RequestClear(Main.LocalPlayer));
             AddButton("Close", 450f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
 
             Refresh();
@@ -111,8 +111,8 @@ namespace OriaAI.UI
 
                 shown++;
                 string name = string.IsNullOrWhiteSpace(npc.GivenName) ? $"Explorer {shown}" : npc.GivenName;
-                report.AppendLine($"{name}: {explorer.DistanceTravelledTiles} tiles · {explorer.VisitedRegions} areas");
-                report.AppendLine($"  Bag: {explorer.GetStoredResourceSummary()}");
+                report.AppendLine(name + ": " + explorer.CurrentActivity + " · depth " + explorer.DepthTiles + " · " + explorer.DistanceTravelledTiles + " tiles");
+                report.AppendLine("  Mined: " + explorer.TilesMined + " blocks / " + explorer.OresMined + " ore · Bag: " + explorer.GetStoredResourceSummary());
             }
 
             if (shown == 0)

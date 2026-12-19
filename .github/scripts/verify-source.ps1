@@ -46,6 +46,13 @@ $checks = @(
     @{ Name = 'player deposit packet'; Text = $root; Pattern = 'DepositResourcesPacket' },
     @{ Name = 'player deposit action'; Text = $manager; Pattern = 'DepositToPlayer' },
     @{ Name = 'deposit manager button'; Text = $ui; Pattern = 'Deposit carried materials' },
+    @{ Name = 'cave entrance detection'; Text = $npc; Pattern = 'FindNearbyCaveOpeningDirection' },
+    @{ Name = 'safe cave descent'; Text = $npc; Pattern = 'HasSafeDropAt' },
+    @{ Name = 'ore target search'; Text = $npc; Pattern = 'FindNearbyOreDirection' },
+    @{ Name = 'real tile mining'; Text = $npc; Pattern = 'WorldGen\.KillTile' },
+    @{ Name = 'mined tile network sync'; Text = $npc; Pattern = 'SendTileSquare' },
+    @{ Name = 'persistent mining counters'; Text = $npc; Pattern = 'tilesMined' },
+    @{ Name = 'cargo preserved when removing explorers'; Text = $manager; Pattern = 'DepositToPlayer\(recipient\)' },
     @{ Name = 'pause manager button'; Text = $ui; Pattern = 'Pause / resume explorers' },
     @{ Name = 'manager keybind'; Text = $player; Pattern = 'OpenManagerKeybind' },
     @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all explorers' }

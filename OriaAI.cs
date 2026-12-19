@@ -50,7 +50,7 @@ namespace OriaAI
             WorldExplorerManager.Spawn(player, count);
         }
 
-        public static void RequestClear()
+        public static void RequestClear(Player player)
         {
             if (Main.netMode == NetmodeID.MultiplayerClient)
             {
@@ -60,7 +60,7 @@ namespace OriaAI
                 return;
             }
 
-            WorldExplorerManager.Clear();
+            WorldExplorerManager.Clear(player);
         }
 
         public static void RequestTogglePause()
@@ -142,7 +142,7 @@ namespace OriaAI
                     break;
 
                 case ClearAgentsPacket:
-                    WorldExplorerManager.Clear();
+                    WorldExplorerManager.Clear(Main.player[whoAmI]);
                     break;
 
                 case TogglePausePacket:
