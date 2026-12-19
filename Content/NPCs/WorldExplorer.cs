@@ -115,8 +115,8 @@ namespace OriaAI.Content.NPCs
                 ? "Global route · " + (_navigationRoute.Count - _navigationIndex) + " waypoints"
                 : "Global target · " + _plannedTargetX + "," + _plannedTargetY)
             : "Local exploration";
-        public string SurvivalStatus => "Gear " + _character.EquippedDefense +
-            " defence · torches " + _character.TorchCount +
+        public string SurvivalStatus => "Gear " + _character.GetEquipmentSummary() +
+            " (" + _character.EquippedDefense + " defence) · torches " + _character.TorchCount +
             " · healing " + _character.HealingPotionCount +
             " · chests " + _character.SearchedChestCount;
 

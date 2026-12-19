@@ -83,6 +83,7 @@ $checks = @(
     @{ Name = 'player drop protection'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'playerExclusionDistance' },
     @{ Name = 'personal chest loot'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'LootNearbyChests' },
     @{ Name = 'locked and player-open chest protection'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'Chest\.IsLocked' },
+    @{ Name = 'chests near real players remain untouched'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'chestPlayerExclusionDistance' },
     @{ Name = 'multiplayer chest slot synchronization'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'SyncChestItem' },
     @{ Name = 'per-agent searched chest memory'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = '_searchedChestKeys' },
     @{ Name = 'equipment improvement decisions'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'TryAutoEquipBest' },

@@ -163,7 +163,6 @@ namespace OriaAI.Content.Agents
                 if (dx * dx + dy * dy > rangeSquared)
                     continue;
 
-                bool hasUsefulItem = false;
                 bool inventoryBlocked = false;
                 bool chestChanged = false;
 
@@ -174,7 +173,6 @@ namespace OriaAI.Content.Agents
                         !IsUsefulItemType(item.type))
                         continue;
 
-                    hasUsefulItem = true;
                     int originalStack = item.stack;
                     int accepted = character.TryAddItem(item.type, originalStack, (byte)item.prefix);
                     if (accepted <= 0)
@@ -224,10 +222,16 @@ namespace OriaAI.Content.Agents
             if (Chest.IsLocked(chest.x, chest.y))
                 return false;
 
-            // Never mutate a container that a human player currently has open.
+            // Keep a small personal space around players: nearby chests are left for them.
+            const float chestPlayerExclusionDistance = 10f * 16f;
+            float exclusionSquared = chestPlayerExclusionDistance * chestPlayerExclusionDistance;
+            Vector2 chestCenter = new Vector2(chest.x * 16f + 16f, chest.y * 16f + 16f);
             foreach (Player player in Main.player)
             {
-                if (player != null && player.active && player.chest == chestIndex)
+                if (player == null || !player.active || player.dead)
+                    continue;
+                if (player.chest == chestIndex ||
+                    Vector2.DistanceSquared(player.Center, chestCenter) <= exclusionSquared)
                     return false;
             }
 
