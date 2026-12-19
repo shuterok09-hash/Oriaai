@@ -269,7 +269,7 @@ namespace OriaAI.Content.NPCs
             _playerAvatar.statManaMax = Math.Max(0, _character.MaxMana);
             _playerAvatar.statManaMax2 = _playerAvatar.statManaMax;
             _playerAvatar.statMana = Math.Max(0, Math.Min(_playerAvatar.statManaMax, _character.Mana));
-            _playerAvatar.statDefense = 0;
+            _playerAvatar.statDefense = Player.DefenseStat.Default;
             _playerAvatar.statDefense += Math.Max(0, _character.EquippedDefense);
             _playerAvatar.dead = _isKnockedOut;
         }

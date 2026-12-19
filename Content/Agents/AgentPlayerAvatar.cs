@@ -45,7 +45,6 @@ namespace OriaAI.Content.Agents
             width = 20;
             height = 42;
             direction = actor.direction == 0 ? 1 : actor.direction;
-            spriteDirection = actor.spriteDirection == 0 ? direction : actor.spriteDirection;
             gravDir = 1f;
             velocity = actor.velocity;
             position = new Vector2(
@@ -63,7 +62,7 @@ namespace OriaAI.Content.Agents
             statManaMax2 = statManaMax;
             statMana = Math.Max(0, Math.Min(statManaMax, character.Mana));
 
-            statDefense = 0;
+            statDefense = Player.DefenseStat.Default;
             statDefense += Math.Max(0, character.EquippedDefense);
 
             SynchronizeVisibleEquipment(character);
