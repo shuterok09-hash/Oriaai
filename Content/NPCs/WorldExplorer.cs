@@ -95,6 +95,7 @@ namespace OriaAI.Content.NPCs
         private int _torchPlacementTimer;
         private int _craftingTimer;
         private int _bossAttackTimer;
+        private int _bossNavigationRefresh;
         private int _chestLootTimer;
 
         public AgentCharacter Character => _character;
@@ -557,8 +558,11 @@ namespace OriaAI.Content.NPCs
 
             int targetX = (int)(boss.Center.X / 16f);
             int targetY = (int)(boss.Center.Y / 16f);
+            if (_bossNavigationRefresh > 0)
+                _bossNavigationRefresh--;
+
             if (_plannedGoalType != AgentGoalType.DefeatBoss ||
-                _plannedTargetX != targetX || _plannedTargetY != targetY)
+                _plannedGoalItemType != boss.type || _bossNavigationRefresh <= 0)
             {
                 _plannedGoalType = AgentGoalType.DefeatBoss;
                 _plannedGoalItemType = boss.type;
@@ -566,6 +570,7 @@ namespace OriaAI.Content.NPCs
                 _plannedTargetY = targetY;
                 _navigationTargetX = -1;
                 _navigationRefreshTimer = 0;
+                _bossNavigationRefresh = 45;
                 _goalPlanSummary = "Engaging " + Lang.GetNPCNameValue(boss.type) + ".";
                 _character.SetGoal(AgentGoalType.DefeatBoss, boss.type, targetX, targetY);
                 NPC.netUpdate = true;
@@ -588,10 +593,9 @@ namespace OriaAI.Content.NPCs
 
             if (weapon.shoot > ProjectileID.None)
             {
-                if (!_character.TryConsumeAmmoForWeapon(weaponType, out int projectileType, out int bonusDamage))
-                    return;
-
                 if (distance > 1200f)
+                    return;
+                if (!_character.TryConsumeAmmoForWeapon(weaponType, out int projectileType, out int bonusDamage))
                     return;
 
                 Vector2 velocity = distance > 0.1f

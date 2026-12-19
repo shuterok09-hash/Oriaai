@@ -52,7 +52,19 @@ namespace OriaAI.Content.Agents
                 sample.ammo > 0 ||
                 sample.healLife > 0 ||
                 sample.buffType > 0 ||
-                sample.createTile == TileID.Torches;
+                sample.createTile == TileID.Torches ||
+                sample.createTile == TileID.WorkBenches ||
+                sample.createTile == TileID.Furnaces ||
+                sample.createTile == TileID.Anvils ||
+                sample.createTile == TileID.Hellforge ||
+                sample.createTile == TileID.MythrilAnvil ||
+                sample.createTile == TileID.TinkerersWorkbench ||
+                sample.createTile == TileID.ImbuingStation ||
+                sample.createTile == TileID.Sawmill ||
+                sample.createTile == TileID.Loom ||
+                sample.createTile == TileID.CookingPots ||
+                sample.createTile == TileID.CrystalBall ||
+                sample.createTile == TileID.LunarCraftingStation;
         }
 
         public static bool CanCollectWorldDrop(Item item)

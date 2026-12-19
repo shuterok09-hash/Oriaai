@@ -106,6 +106,15 @@ namespace OriaAI.Content.Agents
             }
             else if (!NPC.downedMoonlord)
             {
+                if (!AllLunarPillarsDefeated())
+                {
+                    return new AgentBossPlan
+                    {
+                        Goal = AgentGoalType.ExploreWorld,
+                        Summary = "Lunar event: search for and defeat the Solar, Vortex, Nebula and Stardust pillars before summoning Moon Lord."
+                    };
+                }
+
                 bossType = NPCID.MoonLordCore;
                 summonItem = ItemID.CelestialSigil;
             }
@@ -210,7 +219,11 @@ namespace OriaAI.Content.Agents
             for (int i = 0; i < Main.maxNPCs; i++)
             {
                 NPC npc = Main.npc[i];
-                if (!npc.active || !npc.boss || npc.life <= 0)
+                bool lunarPillar = npc.type == NPCID.LunarTowerSolar ||
+                    npc.type == NPCID.LunarTowerVortex ||
+                    npc.type == NPCID.LunarTowerNebula ||
+                    npc.type == NPCID.LunarTowerStardust;
+                if (!npc.active || (!npc.boss && !lunarPillar) || npc.life <= 0)
                     continue;
 
                 long dx = (int)(npc.Center.X / 16f) - fromTileX;
@@ -244,12 +257,20 @@ namespace OriaAI.Content.Agents
                 return false;
             if (bossType == NPCID.WallofFlesh && !NPC.AnyNPCs(NPCID.Guide))
                 return false;
-            if (bossType == NPCID.MoonLordCore &&
-                (NPC.AnyNPCs(NPCID.LunarTowerSolar) || NPC.AnyNPCs(NPCID.LunarTowerVortex) ||
-                 NPC.AnyNPCs(NPCID.LunarTowerNebula) || NPC.AnyNPCs(NPCID.LunarTowerStardust)))
+            if (bossType == NPCID.MoonLordCore && !AllLunarPillarsDefeated())
                 return false;
 
             return FindNearbyPlayer(tileX, tileY) >= 0;
+        }
+
+        private static bool AllLunarPillarsDefeated()
+        {
+            return NPC.downedTowerSolar && NPC.downedTowerVortex &&
+                NPC.downedTowerNebula && NPC.downedTowerStardust &&
+                !NPC.AnyNPCs(NPCID.LunarTowerSolar) &&
+                !NPC.AnyNPCs(NPCID.LunarTowerVortex) &&
+                !NPC.AnyNPCs(NPCID.LunarTowerNebula) &&
+                !NPC.AnyNPCs(NPCID.LunarTowerStardust);
         }
 
         private static int FindNearbyPlayer(int tileX, int tileY)
