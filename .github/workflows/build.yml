@@ -229,8 +229,7 @@ jobs:
             '-config', $configFile,
             '-tmlsavedirectory', $testSave,
             '-modpath', (Join-Path $testSave 'Mods'),
-            '-nosteam',
-            '-showserverconsole'
+            '-nosteam'
           )) {
             [void]$psi.ArgumentList.Add($argument)
           }
@@ -252,9 +251,7 @@ jobs:
             $stderrTask = $server.StandardError.ReadLineAsync()
             Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
 
-            $commandSent = $false
-            $serverStarted = $false
-            $deadline = (Get-Date).AddMinutes(4)
+            $deadline = (Get-Date).AddMinutes(2)
             while ((Get-Date) -lt $deadline) {
               if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
                 $line = $stdoutTask.GetAwaiter().GetResult()
@@ -267,7 +264,6 @@ jobs:
                   if ($line -match 'ORIAAI_|Server started|Exception|ERROR|Error|Loading world') {
                     Write-Host $line
                   }
-                  if ($line -match 'Server started') { $serverStarted = $true }
                   $stdoutTask = $server.StandardOutput.ReadLineAsync()
                 }
               }
@@ -286,18 +282,6 @@ jobs:
                   if ($line -match 'Server started') { $serverStarted = $true }
                   $stderrTask = $server.StandardError.ReadLineAsync()
                 }
-              }
-
-              if ($serverStarted -and -not $commandSent -and
-                  -not (Test-Path $resultFile)) {
-                $alreadyStarting = (Test-Path $progressFile) -and
-                  ((Get-Content $progressFile -Raw) -match 'ORIAAI_GAMETEST_STARTED')
-                if (-not $alreadyStarting) {
-                  $server.StandardInput.WriteLine('oriaai-test')
-                  $server.StandardInput.Flush()
-                  Write-Host 'Sent oriaai-test after the dedicated server became ready.'
-                }
-                $commandSent = $true
               }
 
               if (Test-Path $resultFile) {
@@ -334,6 +318,22 @@ jobs:
           if (Test-Path $progressFile) {
             Write-Host '--- OriaAI gameplay test progress ---'
             Get-Content $progressFile | ForEach-Object { Write-Host $_ }
+          }
+
+          # tModLoader writes its server log relative to its working directory,
+          # separate from the redirected process console streams.
+          $tmlLogDir = Join-Path $env:TML_INSTALL_DIR 'tModLoader-Logs'
+          if (Test-Path $tmlLogDir) {
+            Write-Host '--- tModLoader server log files ---'
+            $serverLogs = Get-ChildItem -Path $tmlLogDir -File -Filter 'server*.log' |
+              Sort-Object LastWriteTime -Descending
+            foreach ($serverLog in $serverLogs | Select-Object -First 2) {
+              Write-Host "### $($serverLog.FullName)"
+              Get-Content $serverLog.FullName -Tail 160 | ForEach-Object { Write-Host $_ }
+            }
+          }
+          else {
+            Write-Host "tModLoader log directory not found: $tmlLogDir"
           }
 
           if ($testStatus -notmatch 'ORIAAI_GAMETEST_DONE: PASS') {
