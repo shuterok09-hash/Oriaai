@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
@@ -8,11 +9,8 @@ using Terraria.ModLoader.IO;
 namespace OriaAI.Content.NPCs
 {
     /// <summary>
-    /// First playable OriaAI agent.
-    ///
-    /// This is deliberately an exploration-only prototype: it patrols safe,
-    /// walkable terrain, turns around at ledges, and hops over small obstacles.
-    /// It does not use external AI services or player controls.
+    /// First autonomous inhabitant of the world.
+    /// The behaviour is intentionally algorithmic: no external AI or cloud service.
     /// </summary>
     public sealed class WorldExplorer : ModNPC
     {
@@ -21,12 +19,23 @@ namespace OriaAI.Content.NPCs
         private const int MinDecisionTime = 180;
         private const int MaxDecisionTime = 420;
 
-        // Reuse Terraria's Guide sprite so the first prototype needs no binary assets.
+        private readonly HashSet<int> _knownTerrainTypes = new HashSet<int>();
+        private Vector2 _lastPosition;
+        private bool _hasLastPosition;
+        private float _distanceTravelled;
+        private int _memoryScanTimer;
+
+        public int TerrainTypesDiscovered => _knownTerrainTypes.Count;
+        public int DistanceTravelledTiles => (int)(_distanceTravelled / 16f);
+        public int DirectionChanges => (int)NPC.ai[2];
+
+        // Reuse a built-in sprite so the mod has no binary art dependency.
         public override string Texture => $"Terraria/Images/NPC_{NPCID.Guide}";
 
         public override void SetStaticDefaults()
         {
             Main.npcFrameCount[Type] = Main.npcFrameCount[NPCID.Guide];
+            NPCID.Sets.SpawnsWithCustomName[Type] = true;
         }
 
         public override void SetDefaults()
@@ -45,35 +54,59 @@ namespace OriaAI.Content.NPCs
             NPC.value = 0f;
             NPC.npcSlots = 0f;
             NPC.netAlways = true;
-            NPC.ShowNameOnHover = true;
         }
 
-        /// <summary>Persist this explorer as part of the world save.</summary>
+        // A saved explorer is kept in the world rather than despawning at a distance.
         public override bool NeedSaving() => true;
-
-        /// <summary>Do not let distance from the player despawn a saved explorer.</summary>
         public override bool CheckActive() => false;
 
         public override void AI()
         {
-            // The server owns agent decisions. Clients receive the NPC state through tModLoader sync.
             if (Main.netMode == NetmodeID.MultiplayerClient)
                 return;
 
+            RecordExploration();
             RunExplorationBrain();
+        }
+
+        private void RecordExploration()
+        {
+            if (_hasLastPosition)
+                _distanceTravelled += Vector2.Distance(NPC.Center, _lastPosition);
+
+            _lastPosition = NPC.Center;
+            _hasLastPosition = true;
+
+            _memoryScanTimer++;
+            if (_memoryScanTimer < 24)
+                return;
+
+            _memoryScanTimer = 0;
+
+            int tileX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(NPC.Center.X / 16f)));
+            int tileY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((NPC.position.Y + NPC.height + 4f) / 16f)));
+
+            // Remember the surface material underfoot and nearby ground.
+            for (int offset = -2; offset <= 2; offset += 2)
+            {
+                int sampleX = Math.Max(0, Math.Min(Main.maxTilesX - 1, tileX + offset));
+                Tile tile = Framing.GetTileSafely(sampleX, tileY);
+                if (tile.HasTile)
+                    _knownTerrainTypes.Add(tile.TileType);
+            }
         }
 
         private void RunExplorationBrain()
         {
-            int direction = NPC.ai[1] == 0f ? (NPC.direction == 0 ? 1 : NPC.direction) : Math.Sign(NPC.ai[1]);
+            int direction = NPC.ai[1] == 0f
+                ? (NPC.direction == 0 ? 1 : NPC.direction)
+                : Math.Sign(NPC.ai[1]);
 
             if (NPC.ai[3] <= 0f)
                 NPC.ai[3] = Main.rand.Next(MinDecisionTime, MaxDecisionTime);
 
             NPC.ai[0]++;
 
-            // Periodically choose a new direction so the explorer does not patrol
-            // in one direction forever when the terrain is flat.
             if (NPC.ai[0] >= NPC.ai[3])
             {
                 NPC.ai[0] = 0f;
@@ -83,26 +116,25 @@ namespace OriaAI.Content.NPCs
                 NPC.netUpdate = true;
             }
 
-            // Use an actual tile probe as well as the previous frame's collision
-            // flag. This avoids treating the apex of a jump as standing on ground.
             Vector2 feetProbe = NPC.position + new Vector2(2f, NPC.height);
             bool grounded = NPC.collideY || Collision.SolidCollision(feetProbe, NPC.width - 4, 4);
 
             if (grounded)
             {
-                // Stay on walkable ground instead of stepping into an open drop.
                 if (!HasGroundAhead(direction))
                 {
                     direction *= -1;
                     NPC.ai[0] = 0f;
                     NPC.netUpdate = true;
                 }
-                // Hop forward when a wall or collision blocks the current route.
                 else if (HasWallAhead(direction) || NPC.collideX)
                 {
                     NPC.velocity.Y = -JumpSpeed;
                 }
             }
+
+            if (NPC.collideX && !grounded)
+                NPC.velocity.Y = Math.Min(NPC.velocity.Y, -1.5f);
 
             NPC.direction = direction;
             NPC.spriteDirection = direction;
@@ -156,8 +188,13 @@ namespace OriaAI.Content.NPCs
         {
             tag["direction"] = NPC.direction;
             tag["decisionTimer"] = (int)NPC.ai[0];
-            tag["walkSegments"] = (int)NPC.ai[2];
+            tag["routeChanges"] = (int)NPC.ai[2];
             tag["nextDecision"] = (int)NPC.ai[3];
+            tag["distanceTravelled"] = _distanceTravelled;
+            tag["knownTerrainTypes"] = string.Join(",", _knownTerrainTypes);
+
+            if (!string.IsNullOrWhiteSpace(NPC.GivenName))
+                tag["agentName"] = NPC.GivenName;
         }
 
         public override void LoadData(TagCompound tag)
@@ -168,14 +205,31 @@ namespace OriaAI.Content.NPCs
             if (tag.ContainsKey("decisionTimer"))
                 NPC.ai[0] = tag.GetInt("decisionTimer");
 
-            if (tag.ContainsKey("walkSegments"))
-                NPC.ai[2] = tag.GetInt("walkSegments");
+            if (tag.ContainsKey("routeChanges"))
+                NPC.ai[2] = tag.GetInt("routeChanges");
 
             if (tag.ContainsKey("nextDecision"))
                 NPC.ai[3] = tag.GetInt("nextDecision");
 
+            if (tag.ContainsKey("distanceTravelled"))
+                _distanceTravelled = tag.GetFloat("distanceTravelled");
+
+            if (tag.ContainsKey("agentName"))
+                NPC.GivenName = tag.GetString("agentName");
+
+            if (tag.ContainsKey("knownTerrainTypes"))
+            {
+                string saved = tag.GetString("knownTerrainTypes");
+                foreach (string value in saved.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (int.TryParse(value, out int tileType))
+                        _knownTerrainTypes.Add(tileType);
+                }
+            }
+
             NPC.direction = NPC.ai[1] < 0f ? -1 : 1;
             NPC.spriteDirection = NPC.direction;
+            _hasLastPosition = false;
         }
     }
 }

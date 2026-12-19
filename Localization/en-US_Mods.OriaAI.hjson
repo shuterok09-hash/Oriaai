@@ -1,5 +1,8 @@
 Mods: {
   OriaAI: {
+    Keybinds: {
+      OpenManager: Open OriaAI manager
+    }
     NPCs: {
       WorldExplorer: {
         DisplayName: Explorer

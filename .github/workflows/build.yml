@@ -18,16 +18,20 @@ jobs:
   build:
     name: Compile tModLoader mod
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up .NET 8
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
+
+      - name: Verify project structure and controls
+        shell: pwsh
+        run: ./.github/scripts/verify-source.ps1
 
       - name: Download SteamCMD
         shell: pwsh
@@ -88,7 +92,7 @@ jobs:
           "Built artifact: $modFile ($size bytes)" | Out-Host
 
       - name: Upload compiled mod
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: OriaAI-tModLoader-stable
           path: ${{ runner.temp }}/tml-save/Mods/OriaAI.tmod

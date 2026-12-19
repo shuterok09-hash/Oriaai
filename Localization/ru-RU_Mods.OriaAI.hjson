@@ -1,5 +1,8 @@
 Mods: {
   OriaAI: {
+    Keybinds: {
+      OpenManager: Открыть панель OriaAI
+    }
     NPCs: {
       WorldExplorer: {
         DisplayName: Исследователь
