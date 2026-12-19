@@ -27,7 +27,13 @@ namespace OriaAI.Content.Agents
             isDisplayDollOrInanimate = false;
         }
 
-        public void Synchronize(AgentCharacter character, NPC actor, bool knockedOut)
+        public void Synchronize(
+            AgentCharacter character,
+            NPC actor,
+            bool knockedOut,
+            Vector2? physicalVelocity = null,
+            Vector2? movementIntent = null,
+            bool jumpRequested = false)
         {
             if (character == null || actor == null)
                 return;
@@ -42,11 +48,11 @@ namespace OriaAI.Content.Agents
             team = 0;
             name = string.IsNullOrWhiteSpace(character.Name) ? "Explorer" : character.Name;
 
-            width = 20;
-            height = 42;
+            width = actor.width;
+            height = actor.height;
             direction = actor.direction == 0 ? 1 : actor.direction;
             gravDir = 1f;
-            velocity = actor.velocity;
+            velocity = physicalVelocity ?? actor.velocity;
             position = new Vector2(
                 actor.position.X + (actor.width - width) * 0.5f,
                 actor.position.Y + actor.height - height);
@@ -62,10 +68,49 @@ namespace OriaAI.Content.Agents
             statManaMax2 = statManaMax;
             statMana = Math.Max(0, Math.Min(statManaMax, character.Mana));
 
-            statDefense = Player.DefenseStat.Default;
-            statDefense += Math.Max(0, character.EquippedDefense);
-
+            // The regular Player.Update path recalculates defense and accessory
+            // modifiers from the actual equipment slots. Do not write statDefense
+            // here: ResetEffects/UpdateEquips own that calculation.
+            SynchronizeInventory(character);
             SynchronizeVisibleEquipment(character);
+
+            if (movementIntent.HasValue)
+                SetAgentControls(movementIntent.Value, jumpRequested);
+        }
+
+        public void SetAgentControls(Vector2 movementIntent, bool jumpRequested)
+        {
+            controlLeft = movementIntent.X < -0.05f;
+            controlRight = movementIntent.X > 0.05f;
+            controlJump = jumpRequested;
+        }
+
+        private void SynchronizeInventory(AgentCharacter character)
+        {
+            int slotsToCopy = Math.Min(AgentCharacter.InventorySlotCount, inventory.Length);
+            for (int slot = 0; slot < slotsToCopy; slot++)
+            {
+                AgentItemStack stored = character.GetInventorySlot(slot);
+                Item current = inventory[slot];
+
+                if (stored.IsEmpty || stored.ItemType <= 0 || stored.ItemType >= ItemLoader.ItemCount)
+                {
+                    if (current == null)
+                        inventory[slot] = new Item();
+                    else if (!current.IsAir)
+                        current.TurnToAir();
+                    continue;
+                }
+
+                bool matches = current != null &&
+                    !current.IsAir &&
+                    current.type == stored.ItemType &&
+                    current.stack == stored.Stack &&
+                    current.prefix == stored.Prefix;
+
+                if (!matches)
+                    inventory[slot] = new Item(stored.ItemType, stored.Stack, stored.Prefix);
+            }
         }
 
         private void SynchronizeVisibleEquipment(AgentCharacter character)

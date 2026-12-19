@@ -3,9 +3,10 @@
 ## Implemented
 
 - Separate persistent `AgentCharacter` model with unique ID, personal inventory/equipment, life/mana, goal state, progression stage and individual discovery memory.
-- A per-agent `AgentPlayerAvatar : Terraria.Player` used for native player-model rendering and temporary Player-array participation in NPC/projectile targeting phases.
-- Native `Main.PlayerRenderer.DrawPlayer` rendering with synced armor/accessory draw slots and stable individual appearance derived from the character ID.
-- Temporary `Main.player` slot masking that restores original slot references after the NPC/projectile update phases; active human player slots are skipped.
+- A per-agent `AgentPlayerAvatar : Terraria.Player` used for native player-model rendering and temporary Player-array participation.
+- Native `Main.PlayerRenderer.DrawPlayer` rendering with synced inventory, armor/accessory draw slots and stable individual appearance derived from the character ID.
+- Temporary `Main.player` slot masking during `PreUpdatePlayers`/ `PostUpdatePlayers`; Terraria's regular update loop consequently calls `Player.Update(slot)` for the agent, and the original player slot is restored afterwards.
+- The NPC remains a persistent/network shell; the Player avatar supplies real player collision, gravity, movement physics, liquid exposure, buff ticking and standard equipment/accessory update logic. The existing goal planner sends simple left/right/jump controller input to it.
 - Vanilla/modded item catalogue built from tModLoader loaded content samples, including tool powers, equipment stats, item categories and placement types.
 - Recipe catalogue built from the live tModLoader recipe registry, with outputs, stacks, ingredients, recipe groups, crafting stations and conditions count.
 - Boss progression catalogue with current-world defeated flags.
@@ -24,20 +25,20 @@
 
 ## Current limitations
 
-- The autonomous actor and movement/physics brain are still a `WorldExplorer : ModNPC`. A separate `AgentPlayerAvatar : Player` now supplies the native Terraria player model, synced life/mana/defence and armor/accessory draw slots, and is temporarily exposed in an unused `Main.player` slot during NPC/projectile phases so vanilla target selection can see it. This is a compatibility bridge, not yet a full Player controller.
+- The persistent world/network shell is still a `WorldExplorer : ModNPC`, but physical movement is now performed by its `AgentPlayerAvatar : Player`. The avatar is inserted into an unused `Main.player` slot around the normal Player update phase, so the engine invokes its regular `Player.Update(slot)` method. The system copies the resulting position, velocity and collision flags back to the NPC shell, then temporarily exposes the avatar again during NPC/projectile phases for vanilla Player-target selection.
 - The item/recipe catalogue drives live crafting from the agent's personal inventory. Some modded tile items with custom placement logic, TileEntity stations, and recipe conditions that require a real Player may still need dedicated handling.
 - Navigation uses bounded A* over coarse 4x4-tile open-space cells. It does not yet fully model multi-level jumping, platforms, ropes, grapples, liquids or all hazard avoidance.
 - Biome identification is based on observed tile markers at region granularity, not exact vanilla biome simulation or wall/liquid/NPC influence.
 - Chest access is restricted to unlocked containers away from active players; the NPC transfers useful contents directly into its personal inventory rather than opening a player-style chest UI.
-- The Player avatar is drawn through Terraria's native player renderer and receives armor/accessory objects for the corresponding draw layers. However, the avatar's full `Player.Update` lifecycle is not yet executed: functional accessory effects, buff ticking, set bonuses, player item-use, hooks, wings/flight, swimming, mounts, ropes, doors and player-style interactions remain incomplete. Physical locomotion still comes from the NPC actor.
+- The standard 50-slot personal inventory and the equipped armor/accessory entries represented by the character model are synchronized into Player.inventory/Player.armor. Since the regular `Player.Update` path runs, standard functional equipment modifiers, buff/debuff timers, ordinary gravity/collision and liquid handling are processed by Terraria. The planner currently only drives left/right and jump controls; hooks/ropes, wings/flight, mounts, opening doors, controlled item-use, fishing and other player actions still need dedicated AI behaviours. Buff state is currently held by the runtime Player object and is not yet fully serialized to AgentCharacter.
 - Damage from vanilla NPC targeting/projectile phases can be forwarded through the temporary Player avatar to the agent's persistent health, while the NPC actor remains the movement and recovery proxy. The temporary Main.player masking and multiplayer damage routing require runtime validation, especially with other mods that also patch player slots.
 - GitHub Actions compiles and packages the mod but does not boot a Terraria client.
 
 ## Remaining stages and acceptance criteria
 
-1. Finish a complete Player lifecycle: controlled `Player.Update`-equivalent phases, equipment effects, buff/debuff timers, life/mana regeneration, food, immunity and player-only hooks.
-2. Move locomotion off the NPC proxy: collision, jump state, platforms, ropes/grapples, wings/flight, liquids, drowning, swimming, mounts, doors, fall damage and hazard avoidance.
-3. Apply the functional inventory/equipment model: personal Player inventory and hotbar, all armor/accessory and vanity slots, functional accessories/set bonuses/dyes/prefixes, modded extra accessory slots and correct save/network sync.
+1. Extend Player action selection: platform fall-through, grapple/rope use, wings/flight, mounts, door/open interaction, item-use, fishing and other environment actions. The core Player.Update loop, ordinary physics, collisions, liquids, standard accessory updates and buff ticking already run.
+2. Persist/synchronize complete Player state: active buffs/debuffs, immunity/cooldowns, food, equipment dyes/vanity, all standard functional and vanity slots and modded extra accessory slots.
+3. Harden navigation/survival planning: hazard awareness, liquid/temperature environment, fall strategy and recovery decisions.
 4. Expand objective planning beyond pickaxe gates: armor set choices, weapons/class loadouts, accessories, potion/buff preparation, exploration, events, town NPC dependencies and adaptive boss prerequisites.
 5. Harden crafting integration for modded recipes: Player-dependent conditions, custom item-use placement, TileEntity stations, mod-specific stations and safe OnCraft/ConsumeIngredient contexts.
 6. Finish autonomous boss progression, lunar tower phases and Moon Lord; validate every encounter in-world rather than only checking the plan source.
@@ -45,7 +46,7 @@
 8. Harden multi-agent and multiplayer operation: temporary Player-slot masking, ownership/authority, damage sync, projectile ownership and compatibility with other mods.
 9. Add client/server runtime test scenarios and long unattended play tests through endgame.
 
-The current implementation uses an NPC actor plus Player avatar bridge. It is intentionally not described as a completed Player controller until the real player update/movement/equipment loops and in-game acceptance tests pass.
+The current implementation uses a persistent NPC/network shell plus a Player subclass that participates in the actual vanilla Player.Update loop and native renderer. The avatar is updated by Terraria, but high-level AI still only issues basic directional/jump input; complete player action planning, state persistence and in-game acceptance tests remain outstanding.
 
 
 ## Stages 4+5

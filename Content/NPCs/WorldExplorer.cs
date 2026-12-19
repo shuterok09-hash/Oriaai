@@ -64,6 +64,9 @@ namespace OriaAI.Content.NPCs
 
         private AgentCharacter _character = new AgentCharacter();
         private readonly AgentPlayerAvatar _playerAvatar = new AgentPlayerAvatar();
+        private Vector2 _playerPhysicalVelocity;
+        private Vector2 _playerIntentVelocity;
+        private bool _playerJumpRequested;
         private Vector2 _lastPosition;
         private bool _hasLastPosition;
         private float _distanceTravelled;
@@ -106,6 +109,9 @@ namespace OriaAI.Content.NPCs
 
         public AgentCharacter Character => _character;
         public AgentPlayerAvatar PlayerAvatar => _playerAvatar;
+        public Vector2 PlayerPhysicalVelocity => _playerPhysicalVelocity;
+        public Vector2 PlayerIntentVelocity => _playerIntentVelocity;
+        public bool PlayerJumpRequested => _playerJumpRequested;
         public bool IsKnockedOut => _isKnockedOut;
         public int InventoryItemCount => _character.InventoryItemCount;
         public int TerrainTypesDiscovered => _character.KnownTileTypeCount;
@@ -171,8 +177,8 @@ namespace OriaAI.Content.NPCs
 
         public override void SetDefaults()
         {
-            NPC.width = 18;
-            NPC.height = 40;
+            NPC.width = 20;
+            NPC.height = 42;
             NPC.damage = 0;
             NPC.defense = 0;
             NPC.lifeMax = 100;
@@ -180,8 +186,9 @@ namespace OriaAI.Content.NPCs
             NPC.dontTakeDamage = false;
             NPC.knockBackResist = 0.35f;
             NPC.aiStyle = -1;
-            NPC.noGravity = false;
-            NPC.noTileCollide = false;
+            // The NPC is a persistent/network shell. Player.Update owns physical movement.
+            NPC.noGravity = true;
+            NPC.noTileCollide = true;
             NPC.value = 0f;
             NPC.npcSlots = 0f;
             NPC.netAlways = true;
@@ -190,6 +197,9 @@ namespace OriaAI.Content.NPCs
             _recoveryTimer = 0;
             _lastKnownNpcLife = -1;
             _naturalRegenTimer = 0;
+            _playerPhysicalVelocity = Vector2.Zero;
+            _playerIntentVelocity = Vector2.Zero;
+            _playerJumpRequested = false;
         }
 
         // A saved explorer is kept in the world rather than despawning at a distance.
@@ -218,6 +228,9 @@ namespace OriaAI.Content.NPCs
             _goalPlanSummary = "Agent is downed. Recovering before continuing its own plan.";
             _playerAvatar.dead = true;
             _playerAvatar.statLife = 0;
+            _playerPhysicalVelocity = Vector2.Zero;
+            _playerIntentVelocity = Vector2.Zero;
+            _playerJumpRequested = false;
             NPC.netUpdate = true;
         }
 
@@ -226,36 +239,54 @@ namespace OriaAI.Content.NPCs
             if (Main.netMode == NetmodeID.MultiplayerClient || avatar == null || _isKnockedOut)
                 return;
 
-            int maximumLife = Math.Max(1, _character.MaxLife);
+            int maximumLife = Math.Max(1, avatar.statLifeMax2);
+            int maximumMana = Math.Max(0, avatar.statManaMax2);
+            _character.MaxLife = maximumLife;
+            _character.MaxMana = maximumMana;
+
             if (avatar.dead || avatar.statLife <= 0)
             {
                 BeginKnockout();
                 return;
             }
 
-            int playerLife = Math.Max(0, Math.Min(maximumLife, avatar.statLife));
-            int npcLife = Math.Max(0, Math.Min(maximumLife, NPC.life));
-            int sharedLife = Math.Min(playerLife, npcLife);
-            if (sharedLife <= 0)
-            {
-                BeginKnockout();
-                return;
-            }
+            int playerLife = Math.Max(1, Math.Min(maximumLife, avatar.statLife));
+            if (playerLife < _character.Life)
+                _character.RecordDamage(_character.Life - playerLife);
+            else if (playerLife > _character.Life)
+                _character.Life = playerLife;
 
-            if (sharedLife < _character.Life)
-                _character.RecordDamage(_character.Life - sharedLife);
-            else if (sharedLife > _character.Life)
-                _character.Life = sharedLife;
-
-            bool npcHealthChanged = NPC.life != sharedLife;
+            _character.Mana = Math.Max(0, Math.Min(maximumMana, avatar.statMana));
+            bool npcHealthChanged = NPC.life != playerLife || NPC.lifeMax != maximumLife;
             NPC.lifeMax = maximumLife;
-            NPC.life = sharedLife;
+            NPC.life = playerLife;
             NPC.defense = Math.Max(0, _character.EquippedDefense);
-            _lastKnownNpcLife = sharedLife;
-            avatar.statLife = sharedLife;
-            avatar.statLifeMax = maximumLife;
-            avatar.statLifeMax2 = maximumLife;
+            _lastKnownNpcLife = playerLife;
+            avatar.statLife = playerLife;
             if (npcHealthChanged)
+                NPC.netUpdate = true;
+        }
+
+        public void CapturePlayerAvatarMovement(AgentPlayerAvatar avatar)
+        {
+            if (avatar == null || _isKnockedOut)
+                return;
+
+            Vector2 newNpcPosition = new Vector2(
+                avatar.position.X + (avatar.width - NPC.width) * 0.5f,
+                avatar.position.Y + avatar.height - NPC.height);
+            bool moved = Vector2.DistanceSquared(NPC.position, newNpcPosition) > 0.5f;
+
+            NPC.position = newNpcPosition;
+            NPC.velocity = avatar.velocity;
+            NPC.direction = avatar.direction == 0 ? 1 : avatar.direction;
+            NPC.spriteDirection = NPC.direction;
+            NPC.collideX = avatar.collideX;
+            NPC.collideY = avatar.collideY;
+            NPC.rotation = avatar.fullRotation;
+            _playerPhysicalVelocity = avatar.velocity;
+
+            if (moved && Main.netMode != NetmodeID.MultiplayerClient)
                 NPC.netUpdate = true;
         }
 
@@ -269,8 +300,6 @@ namespace OriaAI.Content.NPCs
             _playerAvatar.statManaMax = Math.Max(0, _character.MaxMana);
             _playerAvatar.statManaMax2 = _playerAvatar.statManaMax;
             _playerAvatar.statMana = Math.Max(0, Math.Min(_playerAvatar.statManaMax, _character.Mana));
-            _playerAvatar.statDefense = Player.DefenseStat.Default;
-            _playerAvatar.statDefense += Math.Max(0, _character.EquippedDefense);
             _playerAvatar.dead = _isKnockedOut;
         }
 
@@ -377,6 +406,9 @@ namespace OriaAI.Content.NPCs
             CapturePlayerAvatarState(_playerAvatar);
             if (_isKnockedOut)
             {
+                _playerIntentVelocity = Vector2.Zero;
+                _playerJumpRequested = false;
+                _playerPhysicalVelocity = Vector2.Zero;
                 UpdateKnockoutRecovery();
                 SynchronizePlayerVitalsFromCharacter();
                 return;
@@ -385,6 +417,9 @@ namespace OriaAI.Content.NPCs
             SyncCharacterVitalsFromNpc();
             if (WorldExplorerManager.IsPaused)
             {
+                _playerIntentVelocity = Vector2.Zero;
+                _playerJumpRequested = false;
+                _playerPhysicalVelocity = Vector2.Zero;
                 NPC.velocity = Vector2.Zero;
                 return;
             }
@@ -411,7 +446,18 @@ namespace OriaAI.Content.NPCs
             UpdateAutonomousPlan();
             UpdateCraftingBrain();
             UpdateBossCombat();
+            _playerJumpRequested = false;
             RunExplorationBrain();
+
+            // The brain chooses the next action. The regular Player.Update loop
+            // consumes this intent and owns the actual position/collision physics.
+            Vector2 nextIntent = new Vector2(NPC.velocity.X, 0f);
+            if (Math.Abs(nextIntent.X - _playerIntentVelocity.X) > 0.05f ||
+                _playerJumpRequested != _playerAvatar.controlJump)
+                NPC.netUpdate = true;
+
+            _playerIntentVelocity = nextIntent;
+            NPC.velocity = Vector2.Zero;
         }
 
         private static bool IsResourceItem(int itemType)
@@ -1001,6 +1047,11 @@ namespace OriaAI.Content.NPCs
             writer.Write(_plannedGoalItemType);
             writer.Write(_isKnockedOut);
             writer.Write(_recoveryTimer);
+            writer.Write(_playerPhysicalVelocity.X);
+            writer.Write(_playerPhysicalVelocity.Y);
+            writer.Write(_playerIntentVelocity.X);
+            writer.Write(_playerIntentVelocity.Y);
+            writer.Write(_playerJumpRequested);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -1015,6 +1066,9 @@ namespace OriaAI.Content.NPCs
             _plannedGoalItemType = reader.ReadInt32();
             _isKnockedOut = reader.ReadBoolean();
             _recoveryTimer = Math.Max(0, reader.ReadInt32());
+            _playerPhysicalVelocity = new Vector2(reader.ReadSingle(), reader.ReadSingle());
+            _playerIntentVelocity = new Vector2(reader.ReadSingle(), reader.ReadSingle());
+            _playerJumpRequested = reader.ReadBoolean();
             NPC.dontTakeDamage = _isKnockedOut;
             if (_isKnockedOut)
             {
@@ -1273,6 +1327,7 @@ namespace OriaAI.Content.NPCs
                 {
                     direction *= -1;
                     NPC.velocity.Y = -JumpSpeed;
+                    _playerJumpRequested = true;
                     _stuckTimer = 0;
                     NPC.ai[0] = 0f;
                     NPC.netUpdate = true;
@@ -1281,7 +1336,10 @@ namespace OriaAI.Content.NPCs
             else if (grounded)
             {
                 if (routeJump)
+                {
                     NPC.velocity.Y = -JumpSpeed;
+                    _playerJumpRequested = true;
+                }
                 bool wallAhead = HasWallAhead(direction);
                 if (wallAhead && IsUnderground && TryMineAhead(direction))
                 {
@@ -1301,6 +1359,7 @@ namespace OriaAI.Content.NPCs
                 else if (wallAhead)
                 {
                     NPC.velocity.Y = -JumpSpeed;
+                    _playerJumpRequested = true;
                 }
             }
 
@@ -1485,6 +1544,9 @@ namespace OriaAI.Content.NPCs
             NPC.direction = NPC.ai[1] < 0f ? -1 : 1;
             NPC.spriteDirection = NPC.direction;
             _hasLastPosition = false;
+            _playerPhysicalVelocity = Vector2.Zero;
+            _playerIntentVelocity = Vector2.Zero;
+            _playerJumpRequested = false;
             _playerAvatar.Synchronize(_character, NPC, _isKnockedOut);
         }
     }

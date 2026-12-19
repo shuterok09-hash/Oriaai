@@ -23,13 +23,44 @@ namespace OriaAI.Content.Systems
             public WorldExplorer Explorer;
         }
 
+        private static readonly List<MaskedPlayer> PlayerPlayers = new List<MaskedPlayer>();
         private static readonly List<MaskedPlayer> NpcPlayers = new List<MaskedPlayer>();
         private static readonly List<MaskedPlayer> ProjectilePlayers = new List<MaskedPlayer>();
 
         public override void PreUpdateEntities()
         {
+            RestorePlayers(PlayerPlayers);
             RestorePlayers(NpcPlayers);
             RestorePlayers(ProjectilePlayers);
+        }
+
+        public override void PreUpdatePlayers()
+        {
+            // Terraria automatically invokes Player.Update for each active entry
+            // in Main.player. Insert the avatar only for that normal update phase.
+            MaskActiveAgents(PlayerPlayers, runPlayerUpdate: true);
+        }
+
+        public override void PostUpdatePlayers()
+        {
+            try
+            {
+                CaptureAgentPlayerState(PlayerPlayers);
+                if (Main.netMode != NetmodeID.MultiplayerClient)
+                {
+                    foreach (MaskedPlayer entry in PlayerPlayers)
+                        entry.Explorer?.CapturePlayerAvatarMovement(entry.Avatar);
+                }
+                else
+                {
+                    foreach (MaskedPlayer entry in PlayerPlayers)
+                        entry.Explorer?.CapturePlayerAvatarMovement(entry.Avatar);
+                }
+            }
+            finally
+            {
+                RestorePlayers(PlayerPlayers);
+            }
         }
 
         public override void PreUpdateNPCs()
@@ -68,23 +99,26 @@ namespace OriaAI.Content.Systems
 
         public override void PostUpdateEverything()
         {
+            RestorePlayers(PlayerPlayers);
             RestorePlayers(NpcPlayers);
             RestorePlayers(ProjectilePlayers);
         }
 
         public override void OnWorldUnload()
         {
+            RestorePlayers(PlayerPlayers);
             RestorePlayers(NpcPlayers);
             RestorePlayers(ProjectilePlayers);
         }
 
         public override void Unload()
         {
+            RestorePlayers(PlayerPlayers);
             RestorePlayers(NpcPlayers);
             RestorePlayers(ProjectilePlayers);
         }
 
-        private static void MaskActiveAgents(List<MaskedPlayer> destination)
+        private static void MaskActiveAgents(List<MaskedPlayer> destination, bool runPlayerUpdate = false)
         {
             RestorePlayers(destination);
             if (Main.player == null || Main.npc == null)
@@ -98,7 +132,7 @@ namespace OriaAI.Content.Systems
                     continue;
 
                 AgentPlayerAvatar avatar = explorer.PlayerAvatar;
-                if (avatar == null)
+                if (avatar == null || explorer.IsKnockedOut)
                     continue;
 
                 int slot = FindUnusedPlayerSlot(reserved);
@@ -108,7 +142,13 @@ namespace OriaAI.Content.Systems
                 Player original = Main.player[slot];
                 int previousWhoAmI = avatar.whoAmI;
 
-                avatar.Synchronize(explorer.Character, npc, explorer.IsKnockedOut);
+                avatar.Synchronize(
+                    explorer.Character,
+                    npc,
+                    explorer.IsKnockedOut,
+                    explorer.PlayerPhysicalVelocity,
+                    runPlayerUpdate ? explorer.PlayerIntentVelocity : (Vector2?)null,
+                    runPlayerUpdate && explorer.PlayerJumpRequested);
                 avatar.whoAmI = slot;
                 Main.player[slot] = avatar;
                 reserved.Add(slot);
@@ -126,7 +166,7 @@ namespace OriaAI.Content.Systems
 
         private static int FindUnusedPlayerSlot(HashSet<int> reserved)
         {
-            int limit = Main.player == null ? 0 : Main.player.Length;
+            int limit = Main.player == null ? 0 : Math.Min(Main.maxPlayers, Main.player.Length);
             for (int slot = limit - 1; slot >= 0; slot--)
             {
                 if (reserved.Contains(slot))
