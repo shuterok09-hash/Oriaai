@@ -260,7 +260,7 @@ namespace OriaAI.Content.Agents
             if (bossType == NPCID.MoonLordCore && !AllLunarPillarsDefeated())
                 return false;
 
-            return FindNearbyPlayer(tileX, tileY) >= 0;
+            return FindActivePlayer(tileX, tileY) >= 0;
         }
 
         private static bool AllLunarPillarsDefeated()
@@ -273,10 +273,10 @@ namespace OriaAI.Content.Agents
                 !NPC.AnyNPCs(NPCID.LunarTowerStardust);
         }
 
-        private static int FindNearbyPlayer(int tileX, int tileY)
+        private static int FindActivePlayer(int tileX, int tileY)
         {
             int bestPlayer = -1;
-            float bestDistance = 120f * 16f;
+            float bestDistance = float.MaxValue;
             Vector2 position = new Vector2(tileX * 16f, tileY * 16f);
 
             for (int i = 0; i < Main.maxPlayers; i++)
@@ -301,7 +301,7 @@ namespace OriaAI.Content.Agents
             if (character.CountItem(summonItem) <= 0)
                 return false;
 
-            int playerIndex = FindNearbyPlayer(tileX, tileY);
+            int playerIndex = FindActivePlayer(tileX, tileY);
             if (playerIndex < 0)
                 return false;
 
@@ -325,7 +325,7 @@ namespace OriaAI.Content.Agents
             if (bossType == NPCID.Plantera)
                 return TryActivateNearbyPlanteraBulb(tileX, tileY);
 
-            int playerIndex = FindNearbyPlayer(tileX, tileY);
+            int playerIndex = FindActivePlayer(tileX, tileY);
             if (playerIndex < 0)
                 return false;
 
@@ -341,7 +341,7 @@ namespace OriaAI.Content.Agents
 
             long dx = bulb.X - fromTileX;
             long dy = bulb.Y - fromTileY;
-            if (dx * dx + dy * dy > 36L || FindNearbyPlayer(fromTileX, fromTileY) < 0)
+            if (dx * dx + dy * dy > 36L)
                 return false;
 
             Tile tile = Framing.GetTileSafely(bulb.X, bulb.Y);

@@ -50,6 +50,38 @@ namespace OriaAI.Content.Agents
             {
                 AgentCraftResult craft = AgentCraftingSystem.TryCraftDependencyStep(
                     character, targetTool, fromTileX, fromTileY);
+                if (craft.Kind == AgentCraftResultKind.MissingMaterials &&
+                    craft.MissingItemType > ItemID.None)
+                {
+                    int stationTargetX = -1;
+                    int stationTargetY = -1;
+                    if (WorldKnowledgeSystem.TryFindNearestOre(
+                        craft.MissingItemType, fromTileX, fromTileY, out WorldResourceLocation stationOre))
+                    {
+                        stationTargetX = stationOre.X;
+                        stationTargetY = stationOre.Y;
+                    }
+                    else if (WorldKnowledgeSystem.TryFindNearestChestWithItem(
+                        craft.MissingItemType, fromTileX, fromTileY, out int stationChestX, out int stationChestY))
+                    {
+                        stationTargetX = stationChestX;
+                        stationTargetY = stationChestY;
+                    }
+
+                    return new AgentGoalPlan
+                    {
+                        Goal = AgentGoalType.GatherResource,
+                        GoalItemType = craft.MissingItemType,
+                        GatherAmount = Math.Max(1, craft.MissingAmount),
+                        TargetX = stationTargetX,
+                        TargetY = stationTargetY,
+                        Summary = "Crafting-station preparation: gather " +
+                            Math.Max(1, craft.MissingAmount) + " " +
+                            Lang.GetItemNameValue(craft.MissingItemType) +
+                            " using the agent's personal inventory."
+                    };
+                }
+
                 if (craft.Kind == AgentCraftResultKind.Crafted)
                 {
                     character.TryAutoEquipBest();

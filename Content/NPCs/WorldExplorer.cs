@@ -97,6 +97,10 @@ namespace OriaAI.Content.NPCs
         private int _bossAttackTimer;
         private int _bossNavigationRefresh;
         private int _chestLootTimer;
+        private bool _isKnockedOut;
+        private int _recoveryTimer;
+        private int _lastKnownNpcLife = -1;
+        private int _naturalRegenTimer;
 
         public AgentCharacter Character => _character;
         public int InventoryItemCount => _character.InventoryItemCount;
@@ -119,7 +123,10 @@ namespace OriaAI.Content.NPCs
                 ? "Global route · " + (_navigationRoute.Count - _navigationIndex) + " waypoints"
                 : "Global target · " + _plannedTargetX + "," + _plannedTargetY)
             : "Local exploration";
-        public string SurvivalStatus => "Gear " + _character.GetEquipmentSummary() +
+        public string SurvivalStatus => (_isKnockedOut
+            ? "Downed · recovery " + Math.Max(0, _recoveryTimer / 60) + "s"
+            : "Life " + _character.Life + "/" + _character.MaxLife) +
+            " · gear " + _character.GetEquipmentSummary() +
             " (" + _character.EquippedDefense + " defence) · torches " + _character.TorchCount +
             " · healing " + _character.HealingPotionCount +
             " · chests " + _character.SearchedChestCount;
@@ -127,6 +134,14 @@ namespace OriaAI.Content.NPCs
         public void InitializeCharacter(string name)
         {
             _character = new AgentCharacter(name);
+            _isKnockedOut = false;
+            _recoveryTimer = 0;
+            NPC.lifeMax = Math.Max(1, _character.MaxLife);
+            NPC.life = Math.Max(1, _character.Life);
+            NPC.defense = _character.EquippedDefense;
+            NPC.dontTakeDamage = false;
+            NPC.lavaImmune = false;
+            _lastKnownNpcLife = NPC.life;
             NPC.GivenName = _character.Name;
             NPC.netUpdate = true;
         }
@@ -148,26 +163,149 @@ namespace OriaAI.Content.NPCs
             NPC.defense = 0;
             NPC.lifeMax = 100;
             NPC.friendly = true;
-            NPC.dontTakeDamage = true;
-            NPC.knockBackResist = 0f;
+            NPC.dontTakeDamage = false;
+            NPC.knockBackResist = 0.35f;
             NPC.aiStyle = -1;
             NPC.noGravity = false;
             NPC.noTileCollide = false;
             NPC.value = 0f;
             NPC.npcSlots = 0f;
             NPC.netAlways = true;
-            NPC.lavaImmune = true;
+            NPC.lavaImmune = false;
+            _isKnockedOut = false;
+            _recoveryTimer = 0;
+            _lastKnownNpcLife = -1;
+            _naturalRegenTimer = 0;
         }
 
         // A saved explorer is kept in the world rather than despawning at a distance.
         public override bool NeedSaving() => true;
         public override bool CheckActive() => false;
 
+        public override bool CheckDead()
+        {
+            if (_isKnockedOut)
+                return false;
+
+            _isKnockedOut = true;
+            _recoveryTimer = 360;
+            _character.Life = 0;
+            _character.SetGoal(AgentGoalType.Recover);
+            NPC.life = 1;
+            NPC.dontTakeDamage = true;
+            NPC.velocity = Vector2.Zero;
+            _lastKnownNpcLife = 1;
+            _goalPlanSummary = "Agent is downed. Recovering before continuing its own plan.";
+            NPC.netUpdate = true;
+            return false;
+        }
+
+        private void SyncCharacterVitalsFromNpc()
+        {
+            int maximumLife = Math.Max(1, _character.MaxLife);
+            NPC.lifeMax = maximumLife;
+            NPC.defense = Math.Max(0, _character.EquippedDefense);
+            if (_lastKnownNpcLife < 0)
+                _lastKnownNpcLife = NPC.life;
+
+            int currentLife = Math.Max(0, Math.Min(maximumLife, NPC.life));
+            if (currentLife < _lastKnownNpcLife)
+                _character.RecordDamage(_lastKnownNpcLife - currentLife);
+            else if (currentLife > _lastKnownNpcLife)
+                _character.Life = currentLife;
+
+            _character.Life = Math.Max(1, Math.Min(maximumLife, currentLife));
+            _lastKnownNpcLife = currentLife;
+        }
+
+        private void ApplyCharacterVitalsToNpc()
+        {
+            int maximumLife = Math.Max(1, _character.MaxLife);
+            _character.Life = Math.Max(1, Math.Min(maximumLife, _character.Life));
+            NPC.lifeMax = maximumLife;
+            NPC.defense = Math.Max(0, _character.EquippedDefense);
+            NPC.life = _character.Life;
+            _lastKnownNpcLife = NPC.life;
+        }
+
+        private void UpdateKnockoutRecovery()
+        {
+            NPC.velocity = Vector2.Zero;
+            NPC.dontTakeDamage = true;
+            if (_recoveryTimer > 0)
+                _recoveryTimer--;
+            if (_recoveryTimer > 0)
+                return;
+
+            NPC.position = FindSafeRespawnPosition();
+            _character.Life = Math.Max(1, _character.MaxLife / 2);
+            NPC.lifeMax = Math.Max(1, _character.MaxLife);
+            NPC.life = _character.Life;
+            NPC.defense = Math.Max(0, _character.EquippedDefense);
+            NPC.dontTakeDamage = false;
+            NPC.velocity = Vector2.Zero;
+            _lastKnownNpcLife = NPC.life;
+            _isKnockedOut = false;
+            _character.SetGoal(AgentGoalType.ExploreWorld);
+            _goalPlanSummary = "Recovered at world spawn with half health; personal inventory and progression preserved.";
+            _plannerTimer = 0;
+            _navigationRoute.Clear();
+            _navigationIndex = 0;
+            _navigationTargetX = -1;
+            _navigationRefreshTimer = 0;
+            NPC.netUpdate = true;
+        }
+
+        private Vector2 FindSafeRespawnPosition()
+        {
+            int spawnX = Math.Max(4, Math.Min(Main.maxTilesX - 5, Main.spawnTileX));
+            int spawnY = Math.Max(5, Math.Min(Main.maxTilesY - 5, Main.spawnTileY));
+            for (int radius = 0; radius <= 12; radius++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    if (radius > 0 && Math.Abs(dx) != radius)
+                        continue;
+                    for (int dy = -3; dy <= 3; dy++)
+                    {
+                        int x = spawnX + dx;
+                        int y = spawnY + dy;
+                        if (x < 3 || x >= Main.maxTilesX - 3 || y < 4 || y >= Main.maxTilesY - 4)
+                            continue;
+
+                        Vector2 candidate = new Vector2(
+                            x * 16f + 8f - NPC.width * 0.5f,
+                            y * 16f - NPC.height);
+                        if (Collision.SolidCollision(candidate, NPC.width, NPC.height))
+                            continue;
+
+                        Tile support = Framing.GetTileSafely(x, y + 1);
+                        if (!support.HasTile ||
+                            (!Main.tileSolid[support.TileType] && !Main.tileSolidTop[support.TileType]))
+                            continue;
+
+                        return candidate;
+                    }
+                }
+            }
+
+            return new Vector2(
+                spawnX * 16f + 8f - NPC.width * 0.5f,
+                Math.Max(4, spawnY - 4) * 16f);
+        }
+
         public override void AI()
         {
             if (Main.netMode == NetmodeID.MultiplayerClient)
                 return;
 
+            if (_isKnockedOut)
+            {
+                UpdateKnockoutRecovery();
+                return;
+            }
+
+            SyncCharacterVitalsFromNpc();
             if (WorldExplorerManager.IsPaused)
             {
                 NPC.velocity = Vector2.Zero;
@@ -192,6 +330,7 @@ namespace OriaAI.Content.NPCs
                 }
             }
             UpdateSurvival();
+            ApplyCharacterVitalsToNpc();
             UpdateAutonomousPlan();
             UpdateCraftingBrain();
             UpdateBossCombat();
@@ -526,12 +665,19 @@ namespace OriaAI.Content.NPCs
             AgentCraftResult result = AgentCraftingSystem.TryCraftDependencyStep(
                 _character, _plannedGoalItemType, tileX, tileY);
 
-            if (result.Kind == AgentCraftResultKind.Crafted)
+            if (result.Kind == AgentCraftResultKind.Crafted || result.Kind == AgentCraftResultKind.StationPlaced)
             {
-                _character.TryAutoEquipBest();
+                if (result.Kind == AgentCraftResultKind.Crafted)
+                    _character.TryAutoEquipBest();
                 _goalPlanSummary = result.Summary;
                 _plannerTimer = 0;
                 _navigationRoute.Clear();
+                NPC.netUpdate = true;
+            }
+            else if (result.Kind == AgentCraftResultKind.MissingMaterials)
+            {
+                _goalPlanSummary = result.Summary ?? "Gather materials for a required crafting station.";
+                _plannerTimer = 0;
                 NPC.netUpdate = true;
             }
             else if (result.Kind == AgentCraftResultKind.NeedsStation &&
@@ -645,6 +791,20 @@ namespace OriaAI.Content.NPCs
             {
                 _torchPlacementTimer = 360;
                 TryPlacePersonalTorch();
+            }
+
+            if (_character.Life < _character.MaxLife)
+            {
+                _naturalRegenTimer++;
+                if (_naturalRegenTimer >= 1800)
+                {
+                    _character.Life = Math.Min(_character.MaxLife, _character.Life + 1);
+                    _naturalRegenTimer = 0;
+                }
+            }
+            else
+            {
+                _naturalRegenTimer = 0;
             }
         }
 
@@ -762,6 +922,8 @@ namespace OriaAI.Content.NPCs
             writer.Write(_plannedTargetY);
             writer.Write((byte)_plannedGoalType);
             writer.Write(_plannedGoalItemType);
+            writer.Write(_isKnockedOut);
+            writer.Write(_recoveryTimer);
         }
 
         public override void ReceiveExtraAI(BinaryReader reader)
@@ -774,6 +936,18 @@ namespace OriaAI.Content.NPCs
             _plannedTargetY = reader.ReadInt32();
             _plannedGoalType = (AgentGoalType)reader.ReadByte();
             _plannedGoalItemType = reader.ReadInt32();
+            _isKnockedOut = reader.ReadBoolean();
+            _recoveryTimer = Math.Max(0, reader.ReadInt32());
+            NPC.dontTakeDamage = _isKnockedOut;
+            if (_isKnockedOut)
+            {
+                _character.Life = 0;
+                NPC.life = 1;
+            }
+            else
+            {
+                _lastKnownNpcLife = NPC.life;
+            }
         }
 
         private void RecordExploration()
@@ -1147,6 +1321,8 @@ namespace OriaAI.Content.NPCs
             tag["distanceTravelled"] = _distanceTravelled;
             tag["tilesMined"] = _tilesMined;
             tag["oresMined"] = _oresMined;
+            tag["knockedOut"] = _isKnockedOut;
+            tag["recoveryTimer"] = _recoveryTimer;
             tag["agentCharacter"] = _character.Save();
             tag["agentName"] = _character.Name ?? NPC.GivenName ?? "Explorer";
         }
@@ -1213,6 +1389,21 @@ namespace OriaAI.Content.NPCs
                 }
             }
 
+            _isKnockedOut = tag.ContainsKey("knockedOut") && tag.GetBool("knockedOut");
+            _recoveryTimer = tag.ContainsKey("recoveryTimer") ? Math.Max(0, tag.GetInt("recoveryTimer")) : 0;
+            NPC.dontTakeDamage = _isKnockedOut;
+            NPC.lifeMax = Math.Max(1, _character.MaxLife);
+            if (_isKnockedOut)
+            {
+                _character.Life = 0;
+                NPC.life = 1;
+            }
+            else
+            {
+                NPC.life = Math.Max(1, Math.Min(NPC.lifeMax, _character.Life));
+            }
+            NPC.defense = Math.Max(0, _character.EquippedDefense);
+            _lastKnownNpcLife = NPC.life;
             NPC.GivenName = _character.Name;
             NPC.direction = NPC.ai[1] < 0f ? -1 : 1;
             NPC.spriteDirection = NPC.direction;

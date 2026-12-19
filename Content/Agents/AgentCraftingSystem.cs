@@ -8,7 +8,7 @@ using OriaAI.Content.Systems;
 
 namespace OriaAI.Content.Agents
 {
-    public enum AgentCraftResultKind { NothingAvailable, Crafted, NeedsStation, MissingMaterials, InventoryFull }
+    public enum AgentCraftResultKind { NothingAvailable, Crafted, StationPlaced, NeedsStation, MissingMaterials, InventoryFull }
 
     public sealed class AgentCraftResult
     {
@@ -31,6 +31,8 @@ namespace OriaAI.Content.Agents
     public static class AgentCraftingSystem
     {
         private const int MaximumDepth = 7;
+        private static readonly Dictionary<int, List<int>> StationItemsByTile = new Dictionary<int, List<int>>();
+        private static bool _stationItemIndexBuilt;
 
         private sealed class IngredientUse
         {
@@ -149,6 +151,46 @@ namespace OriaAI.Content.Agents
                 int missingStation = FindMissingStation(info, tileX, tileY);
                 if (missingStation >= 0)
                 {
+                    if (TryPlaceRequiredStation(character, missingStation, tileX, tileY))
+                    {
+                        recursion.Remove(targetType);
+                        return new AgentCraftResult
+                        {
+                            Kind = AgentCraftResultKind.StationPlaced,
+                            StationTileType = missingStation,
+                            Summary = "Placed a required crafting station from the agent's own inventory."
+                        };
+                    }
+
+                    int stationItemType = FindStationItemType(character, missingStation);
+                    if (stationItemType > ItemID.None && character.CountItem(stationItemType) <= 0)
+                    {
+                        AgentCraftResult stationCraft = TryCraft(
+                            character, stationItemType, 1, tileX, tileY, depth + 1, recursion);
+                        if (stationCraft.Kind == AgentCraftResultKind.Crafted)
+                        {
+                            if (TryPlaceRequiredStation(character, missingStation, tileX, tileY))
+                            {
+                                recursion.Remove(targetType);
+                                return new AgentCraftResult
+                                {
+                                    Kind = AgentCraftResultKind.StationPlaced,
+                                    StationTileType = missingStation,
+                                    Summary = "Crafted and placed " + Lang.GetItemNameValue(stationItemType) +
+                                        " using the agent's own materials."
+                                };
+                            }
+                        }
+                        else if (stationCraft.Kind == AgentCraftResultKind.MissingMaterials)
+                        {
+                            missingResult = stationCraft;
+                        }
+                        else if (stationCraft.Kind == AgentCraftResultKind.NeedsStation)
+                        {
+                            stationResult = stationCraft;
+                        }
+                    }
+
                     if (WorldKnowledgeSystem.TryFindNearestCraftingStation(
                         missingStation, tileX, tileY, out WorldPointOfInterest station))
                     {
@@ -185,7 +227,7 @@ namespace OriaAI.Content.Agents
             }
 
             recursion.Remove(targetType);
-            return stationResult ?? missingResult ?? new AgentCraftResult
+            return missingResult ?? stationResult ?? new AgentCraftResult
             {
                 Kind = AgentCraftResultKind.NothingAvailable,
                 Summary = "No usable recipe is currently ready for " + Lang.GetItemNameValue(targetType) + "."
@@ -218,6 +260,130 @@ namespace OriaAI.Content.Agents
             }
 
             return bestType;
+        }
+
+        private static int FindStationItemType(AgentCharacter character, int stationTileType)
+        {
+            BuildStationItemIndex();
+            if (!StationItemsByTile.TryGetValue(stationTileType, out List<int> candidates))
+                return ItemID.None;
+
+            foreach (int itemType in candidates)
+                if (character.CountItem(itemType) > 0)
+                    return itemType;
+
+            foreach (int itemType in candidates)
+            {
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample != null && !sample.consumable &&
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(itemType).Count > 0)
+                    return itemType;
+            }
+
+            return ItemID.None;
+        }
+
+        private static void BuildStationItemIndex()
+        {
+            if (_stationItemIndexBuilt)
+                return;
+
+            StationItemsByTile.Clear();
+            for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+            {
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample == null || sample.createTile < 0)
+                    continue;
+
+                AddStationItem(sample.createTile, itemType);
+                ModTile modTile = TileLoader.GetTile((ushort)sample.createTile);
+                if (modTile?.AdjTiles == null)
+                    continue;
+                foreach (int adjacentTile in modTile.AdjTiles)
+                    AddStationItem(adjacentTile, itemType);
+            }
+
+            _stationItemIndexBuilt = true;
+        }
+
+        private static void AddStationItem(int tileType, int itemType)
+        {
+            if (tileType < 0)
+                return;
+            if (!StationItemsByTile.TryGetValue(tileType, out List<int> items))
+            {
+                items = new List<int>();
+                StationItemsByTile[tileType] = items;
+            }
+            if (!items.Contains(itemType))
+                items.Add(itemType);
+        }
+
+        private static bool TryPlaceRequiredStation(
+            AgentCharacter character, int stationTileType, int centerX, int centerY)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+                return false;
+
+            int stationItemType = FindStationItemType(character, stationTileType);
+            if (stationItemType <= ItemID.None || character.CountItem(stationItemType) <= 0)
+                return false;
+
+            Item sample = ContentSamples.ItemsByType[stationItemType];
+            if (sample == null || sample.createTile < 0)
+                return false;
+
+            int tileType = sample.createTile;
+            for (int radius = 0; radius <= 6; radius++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    if (radius > 0 && Math.Abs(dx) != radius)
+                        continue;
+                    for (int dy = -4; dy <= 4; dy++)
+                    {
+                        int x = centerX + dx;
+                        int y = centerY + dy;
+                        if (x < 2 || y < 3 || x >= Main.maxTilesX - 3 || y >= Main.maxTilesY - 3)
+                            continue;
+                        if (Framing.GetTileSafely(x, y).HasTile)
+                            continue;
+
+                        Tile support = Framing.GetTileSafely(x, y + 1);
+                        if (!support.HasTile ||
+                            (!Main.tileSolid[support.TileType] && !Main.tileSolidTop[support.TileType]))
+                            continue;
+                        if (!WorldGen.PlaceObject(x, y, tileType, mute: true, style: sample.placeStyle))
+                            continue;
+
+                        bool foundPlacedStation = false;
+                        for (int checkX = x - 3; checkX <= x + 3 && !foundPlacedStation; checkX++)
+                        {
+                            for (int checkY = y - 3; checkY <= y + 3; checkY++)
+                            {
+                                if (checkX < 1 || checkY < 1 ||
+                                    checkX >= Main.maxTilesX - 1 || checkY >= Main.maxTilesY - 1)
+                                    continue;
+                                Tile placed = Framing.GetTileSafely(checkX, checkY);
+                                if (placed.HasTile && placed.TileType == tileType)
+                                {
+                                    foundPlacedStation = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (!foundPlacedStation || character.RemoveItem(stationItemType, 1) != 1)
+                            continue;
+
+                        WorldKnowledgeSystem.MarkTileDirty(x, y);
+                        if (Main.netMode == NetmodeID.Server)
+                            NetMessage.SendTileSquare(-1, Math.Max(0, x - 3), Math.Max(0, y - 3), 7, 7);
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private static int FindMissingStation(RecipeKnowledge recipe, int tileX, int tileY)

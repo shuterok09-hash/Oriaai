@@ -21,20 +21,20 @@
 
 ## Current limitations
 
-- The visible agent is still a friendly NPC. It is not yet a full Terraria Player controller with genuine movement, combat, crafting and all interactions.
-- The item/recipe catalogue is a knowledge layer; the current planner chooses tool targets and missing ingredients but crafting is not yet executed.
+- The visible agent is still an NPC, not a full Terraria Player controller. Its inventory, equipment, health, crafting and recovery are simulated independently, but vanilla boss targeting and some player-only interactions still depend on real Player entities.
+- The item/recipe catalogue drives live crafting from the agent's personal inventory. Some modded tile items with custom placement logic, TileEntity stations, and recipe conditions that require a real Player may still need dedicated handling.
 - Navigation uses bounded A* over coarse 4x4-tile open-space cells. It does not yet fully model multi-level jumping, platforms, ropes, grapples, liquids or all hazard avoidance.
 - Biome identification is based on observed tile markers at region granularity, not exact vanilla biome simulation or wall/liquid/NPC influence.
 - Chest access is restricted to unlocked containers away from active players; the NPC transfers useful contents directly into its personal inventory rather than opening a player-style chest UI.
-- Automatic equipment selection updates the agent's personal equipment model; the visible NPC does not yet receive all combat statistics and equipment effects of a real Terraria Player.
-- Potion stock/cooldown and torch placement are implemented, but the current friendly NPC is invulnerable and does not yet receive a complete damage/hazard simulation.
+- Automatic equipment selection updates the agent's personal equipment model; its defence value is now applied to incoming NPC damage, but accessory bonuses and many Player-only effects are still not simulated.
+- The agent now takes world damage, applies equipment defence, is exposed to lava, uses healing items against its live NPC health, and enters a timed recovery/respawn state after a lethal hit. This remains an NPC-based simulation, not full Player damage/hazard behavior.
 - GitHub Actions compiles and packages the mod but does not boot a Terraria client.
 
 ## Next stages
 
 1. Implement actual recipe execution, material consumption, crafting stations and crafting result delivery to the agent's personal inventory.
 2. Expand equipment planning to full armor sets, accessory synergies, modifiers and real in-game stat application.
-3. Implement a full Terraria Player-like controller with combat, damage, buffs, movement tools, hazard handling and boss strategies.
+3. Replace more NPC-only behavior with Player-like controls and complete accessory/buff/hazard simulation; vanilla boss AI still uses Player targets.
 4. Complete autonomous solo progression through Pre-Hardmode, Hardmode and Moon Lord.
 5. Run long-duration single-player and multiplayer runtime tests, including save/load, multiple independent agents and server-authoritative collection.
 
@@ -53,6 +53,6 @@ Agents classify useful vanilla and modded drops from loaded item samples, collec
 
 Agents now execute live tModLoader recipes against their own personal inventory, including ingredient-group alternatives, recipe conditions, required stations, ingredient quantity callbacks and OnCraft hooks. Crafting never calls Recipe.Create against Main.LocalPlayer. Crafting stations are indexed globally and upgrade chains can navigate to a required station. Better crafted gear is auto-equipped.
 
-The progression planner gates pickaxe upgrades around Skeletron, Wall of Flesh, the mechanical bosses and Plantera, then selects Golem, Cultist and Moon Lord as later milestones. Agents target active bosses and attack using their own equipped weapon and personal ammunition. Summoning items are consumed from the agent's own inventory and NPC.SpawnOnPlayer is used only when an active player is nearby so vanilla server synchronization remains authoritative.
+The progression planner gates pickaxe upgrades around Skeletron, Wall of Flesh, the mechanical bosses and Plantera, then selects Golem, Cultist and Moon Lord as later milestones. Agents target active bosses and attack using their own equipped weapon and personal ammunition. Summoning items are consumed from the agent's own inventory. The previous 120-tile player proximity gate is removed; the vanilla spawn API uses an active player anywhere in the world. Vanilla bosses still target real Player entities, so this is not yet a truly independent Player entity.
 
 Limitations: NPCs are still not real Terraria Player entities and are currently invulnerable. Boss spawning is a best-effort vanilla encounter handoff; complex arena conditions, Plantera bulb behavior, multi-part bosses, the Lunar Pillars and Moon Lord need runtime validation in a live world. This build proves compilation and source structure, not an end-to-end boss clear.

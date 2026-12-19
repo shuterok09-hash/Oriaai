@@ -110,6 +110,15 @@ $checks = @(
     @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all agents' }
 )
 
+    @{ Name = 'damageable agent with equipment defence'; Text = $npc; Pattern = 'NPC\.dontTakeDamage = false' },
+    @{ Name = 'agent lethal-hit recovery state'; Text = $npc; Pattern = 'override bool CheckDead\(\)' },
+    @{ Name = 'recovery preserves personal character'; Text = $npc; Pattern = 'FindSafeRespawnPosition' },
+    @{ Name = 'hazard exposure enabled'; Text = $npc; Pattern = 'NPC\.lavaImmune = false' },
+    @{ Name = 'health synchronized with live NPC'; Text = $npc; Pattern = 'SyncCharacterVitalsFromNpc' },
+    @{ Name = 'required station placement from private inventory'; Text = (Get-Content 'Content/Agents/AgentCraftingSystem.cs' -Raw); Pattern = 'TryPlaceRequiredStation' },
+    @{ Name = 'station object uses tModLoader placement'; Text = (Get-Content 'Content/Agents/AgentCraftingSystem.cs' -Raw); Pattern = 'WorldGen\.PlaceObject' },
+    @{ Name = 'station recipe dependencies are planned'; Text = (Get-Content 'Content/Agents/AgentGoalPlanner.cs' -Raw); Pattern = 'Crafting-station preparation' },
+    @{ Name = 'boss summoning not restricted by player proximity'; Text = (Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw); Pattern = 'float\.MaxValue' },
 foreach ($check in $checks) {
     $matched = $check.Text -match $check.Pattern
     if (($check.ContainsKey('Negative') -and $check.Negative -and $matched) -or
