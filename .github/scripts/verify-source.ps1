@@ -109,7 +109,7 @@ $checks = @(
     @{ Name = 'Player intent drives item use'; Text = $brain; Pattern = '_playerUseItemRequested' },
     @{ Name = 'platform drop-through navigation'; Text = $brain; Pattern = 'IsStandingOnPlatform|shouldDrop' },
     @{ Name = 'rope traversal decisions'; Text = $brain; Pattern = 'IsNearRope|_playerUpRequested' },
-    @{ Name = 'rope traversal intent works without grounded state'; Text = $brain; Pattern = 'GetRopeTraversalDirection\\(currentY\\)' },
+    @{ Name = 'rope traversal intent works without grounded state'; Text = $brain; Pattern = 'GetRopeTraversalDirection\(currentY\)' },
     @{ Name = 'server-authoritative door interaction'; Text = $brain; Pattern = 'WorldGen\.OpenDoor' },
     @{ Name = 'server-authoritative grapple launch'; Text = $brain; Pattern = 'TryLaunchGrapple|Main\.projHook' },
     @{ Name = 'surface mount usage'; Text = $brain; Pattern = 'mount\.SetMount' },
