@@ -30,6 +30,20 @@ namespace OriaAI.Content.Agents
         private static string _resultFilePath;
         private static string _progressFilePath;
 
+        public override void PostWorldLoad()
+        {
+            // This executes after the saved world and mod world data are loaded,
+            // on the dedicated server's world-loading thread. Do not depend on
+            // an interactive console or a connected client to begin CI tests.
+            if (Main.dedServ &&
+                string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
+            {
+                _startupAttempted = true;
+                Console.WriteLine("ORIAAI_GAMETEST_POST_WORLD_LOAD");
+                Start();
+            }
+        }
+
         public static void StartFromConsole()
         {
             if (Main.netMode != NetmodeID.Server)
@@ -86,6 +100,9 @@ namespace OriaAI.Content.Agents
                 _startCenter = _avatar.Center;
                 _running = true;
                 Console.WriteLine("ORIAAI_GAMETEST_STARTED");
+
+                TestNativePlayerUpdateSimulation();
+                Finish();
             }
             catch (Exception exception)
             {
@@ -111,46 +128,31 @@ namespace OriaAI.Content.Agents
             if (_consoleStartRequested)
             {
                 _consoleStartRequested = false;
-                if (!_running)
+                if (!_running && !_startupAttempted)
                 {
                     _startupAttempted = true;
                     Start();
                 }
             }
+        }
 
-            // Fallback for CI environments where the server console input
-            // thread is unavailable. This hook executes on the game thread.
-            if (!_startupAttempted && Main.netMode == NetmodeID.Server &&
-                string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
+        private static void TestNativePlayerUpdateSimulation()
+        {
+            for (int tick = 0; tick < MovementTestTicks; tick++)
             {
-                _startupAttempted = true;
-                Start();
+                _avatar.Brain.UpdateAI();
+                _avatar.Update(_avatar.whoAmI);
+                _avatar.Brain.PostPlayerUpdate();
             }
 
-            if (!_running)
-                return;
+            bool moved = Vector2.Distance(_startCenter, _avatar.Center) > 8f;
+            Require(moved, "native Player.Update movement");
 
-            _ticks++;
-            if (_ticks < MovementTestTicks)
-                return;
-
-            try
-            {
-                bool moved = Vector2.Distance(_startCenter, _avatar.Center) > 8f;
-                Require(moved, "native Player.Update movement");
-
-                bool slotStillOwned = _avatar.whoAmI >= 0 &&
-                    _avatar.whoAmI < Main.player.Length &&
-                    ReferenceEquals(Main.player[_avatar.whoAmI], _avatar) &&
-                    _avatar.active;
-                Require(slotStillOwned, "Player slot remains registered during simulation");
-            }
-            catch (Exception exception)
-            {
-                Fail("movement simulation", exception.Message);
-            }
-
-            Finish();
+            bool slotStillOwned = _avatar.whoAmI >= 0 &&
+                _avatar.whoAmI < Main.player.Length &&
+                ReferenceEquals(Main.player[_avatar.whoAmI], _avatar) &&
+                _avatar.active;
+            Require(slotStillOwned, "Player slot remains registered during simulation");
         }
 
         private static void TestPlayerControlMapping()

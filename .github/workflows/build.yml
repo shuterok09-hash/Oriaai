@@ -211,7 +211,6 @@ jobs:
           $stderrTask = $null
           $stdoutTail = [System.Collections.Generic.List[string]]::new()
           $stderrTail = [System.Collections.Generic.List[string]]::new()
-          $commandSent = $false
           $testStatus = $null
 
           try {
@@ -223,7 +222,7 @@ jobs:
             $stderrTask = $server.StandardError.ReadLineAsync()
             Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
 
-            $deadline = (Get-Date).AddMinutes(6)
+            $deadline = (Get-Date).AddMinutes(3)
             while ((Get-Date) -lt $deadline) {
               if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
                 $line = $stdoutTask.GetAwaiter().GetResult()
@@ -233,24 +232,9 @@ jobs:
                 else {
                   [void]$stdoutTail.Add($line)
                   if ($stdoutTail.Count -gt 100) { $stdoutTail.RemoveAt(0) }
-                  if ($line -match 'Server started|ORIAAI_|Exception|ERROR|Error|Generating|Loading world|Saving world') {
+                  if ($line -match 'ORIAAI_|Server started|Exception|ERROR|Error|Loading world') {
                     Write-Host $line
                   }
-
-                  if (-not $commandSent -and $line -match 'Server started') {
-                    $commandSent = $true
-                    $alreadyStarting = (Test-Path $progressFile) -and
-                      ((Get-Content $progressFile -Raw) -match 'ORIAAI_GAMETEST_STARTED')
-                    if (-not $alreadyStarting -and -not (Test-Path $resultFile)) {
-                      $server.StandardInput.WriteLine('oriaai-test')
-                      $server.StandardInput.Flush()
-                      Write-Host 'Queued dedicated-server console command: oriaai-test'
-                    }
-                    else {
-                      Write-Host 'Gameplay test already started by the in-game fallback hook.'
-                    }
-                  }
-
                   $stdoutTask = $server.StandardOutput.ReadLineAsync()
                 }
               }
@@ -263,7 +247,7 @@ jobs:
                 else {
                   [void]$stderrTail.Add($line)
                   if ($stderrTail.Count -gt 100) { $stderrTail.RemoveAt(0) }
-                  if ($line -match 'Server started|ORIAAI_|Exception|ERROR|Error|Generating|Loading world|Saving world') {
+                  if ($line -match 'ORIAAI_|Server started|Exception|ERROR|Error|Loading world') {
                     Write-Host $line
                   }
                   $stderrTask = $server.StandardError.ReadLineAsync()
@@ -289,22 +273,10 @@ jobs:
           }
           finally {
             if (-not $server.HasExited) {
-              try {
-                $server.StandardInput.WriteLine('exit')
-                $server.StandardInput.Flush()
-              }
-              catch {
-                Write-Host 'Dedicated server console did not accept the clean shutdown command.'
-              }
-
-              if (-not $server.WaitForExit(30000)) {
-                $server.Kill($true)
-              }
-            }
-
-            if (-not $server.HasExited) {
               $server.Kill($true)
+              $server.WaitForExit(10000) | Out-Null
             }
+
             $server.Dispose()
           }
 
@@ -316,10 +288,6 @@ jobs:
           if (Test-Path $progressFile) {
             Write-Host '--- OriaAI gameplay test progress ---'
             Get-Content $progressFile | ForEach-Object { Write-Host $_ }
-          }
-
-          if (-not $commandSent) {
-            throw 'Dedicated server did not announce readiness; oriaai-test was not sent.'
           }
 
           if ($testStatus -notmatch 'ORIAAI_GAMETEST_DONE: PASS') {
