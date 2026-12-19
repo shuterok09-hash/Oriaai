@@ -1,4 +1,5 @@
 using System;
+using Microsoft.Xna.Framework;
 using OriaAI.Content.NPCs;
 using Terraria;
 using Terraria.ID;
@@ -37,7 +38,8 @@ namespace OriaAI.Commands
                     break;
 
                 case "list":
-                    caller.Reply($"OriaAI explorers in this world: {CountExplorers()} / {MaxExplorers}.");
+                case "status":
+                    ListExplorers(caller);
                     break;
 
                 case "clear":
@@ -108,6 +110,26 @@ namespace OriaAI.Commands
             caller.Reply($"Created {created} explorer(s). Use /oriaai list to see the count.");
         }
 
+        private static void ListExplorers(CommandCaller caller)
+        {
+            int found = 0;
+
+            for (int i = 0; i < Main.maxNPCs; i++)
+            {
+                NPC npc = Main.npc[i];
+                if (!npc.active || npc.ModNPC is not WorldExplorer)
+                    continue;
+
+                found++;
+                int tileX = (int)(npc.Center.X / 16f);
+                int tileY = (int)(npc.Center.Y / 16f);
+                int steps = (int)npc.ai[2];
+                caller.Reply($"Explorer #{found}: tile {tileX}, {tileY}; route changes: {steps}.");
+            }
+
+            caller.Reply($"Total: {found} / {MaxExplorers} explorers.");
+        }
+
         private static void ClearExplorers(CommandCaller caller)
         {
             int removed = 0;
@@ -148,7 +170,7 @@ namespace OriaAI.Commands
         {
             caller.Reply("OriaAI commands:");
             caller.Reply("/oriaai spawn [count] - create 1 to 8 explorers.");
-            caller.Reply("/oriaai list - show how many explorers are in the world.");
+            caller.Reply("/oriaai list - show explorer positions and travel activity.");
             caller.Reply("/oriaai clear - remove all OriaAI explorers.");
         }
     }
