@@ -100,10 +100,22 @@ jobs:
           }
           "Built artifact: $modFile ($size bytes)" | Out-Host
 
-      - name: Upload compiled mod
+      - name: Prepare one-click install bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundleDir = Join-Path $env:RUNNER_TEMP 'OriaAI-Installer'
+          New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'tml-save/Mods/OriaAI.tmod') (Join-Path $bundleDir 'OriaAI.tmod')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'install-built-mod.bat') (Join-Path $bundleDir 'install-built-mod.bat')
+          if (-not (Test-Path (Join-Path $bundleDir 'OriaAI.tmod')) -or -not (Test-Path (Join-Path $bundleDir 'install-built-mod.bat'))) {
+            throw 'The ready-to-install bundle is missing required files.'
+          }
+
+      - name: Upload ready-to-install mod
         uses: actions/upload-artifact@v6
         with:
-          name: OriaAI-tModLoader-stable
-          path: ${{ runner.temp }}/tml-save/Mods/OriaAI.tmod
+          name: OriaAI-Installer
+          path: ${{ runner.temp }}/OriaAI-Installer/*
           if-no-files-found: error
           retention-days: 14

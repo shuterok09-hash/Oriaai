@@ -4,5 +4,5 @@ homepage = https://github.com/shuterok09-hash/Oriaai
 hideCode = false
 hideResources = false
 includeSource = true
-buildIgnore = *.csproj, *.user, obj\\*, bin\\*, .vs\\*, docs\\*, .github\\*, README.md, .gitignore, install.bat
+buildIgnore = *.csproj, *.user, obj\\*, bin\\*, .vs\\*, docs\\*, .github\\*, README.md, .gitignore, install.bat, install-built-mod.bat
 version = 0.1.0
