@@ -248,7 +248,7 @@ namespace OriaAI.Content.Knowledge
             AddBoss(NPCID.Golem, 13, true);
             AddBoss(NPCID.DukeFishron, 14, true);
             AddBoss(NPCID.HallowBoss, 15, true);
-            AddBoss(NPCID.LunaticCultist, 16, true);
+            AddBoss(NPCID.CultistBoss, 16, true);
             AddBoss(NPCID.MoonLordCore, 17, true);
             RefreshWorldProgress();
         }
@@ -263,11 +263,11 @@ namespace OriaAI.Content.Knowledge
             AddTownNpc(NPCID.DyeTrader, "Dyes and dye station");
             AddTownNpc(NPCID.ArmsDealer, "Ranged weapons and ammunition");
             AddTownNpc(NPCID.Dryad, "World status and purification");
-            AddTownNpc(NPCID.Tavernkeep, "Old One's Army and sentry equipment");
+            AddTownNpc(NPCID.DD2Bartender, "Old One's Army and sentry equipment");
             AddTownNpc(NPCID.Stylist, "Hair styles and appearance");
             AddTownNpc(NPCID.Painter, "Paints and paintings");
             AddTownNpc(NPCID.Golfer, "Golf equipment");
-            AddTownNpc(NPCID.Zoologist, "Bestiary rewards");
+            AddTownNpc(NPCID.BestiaryGirl, "Bestiary rewards");
             AddTownNpc(NPCID.Clothier, "Vanity items");
             AddTownNpc(NPCID.Mechanic, "Wiring and mechanisms");
             AddTownNpc(NPCID.GoblinTinkerer, "Reforging and accessory combination");
@@ -355,7 +355,7 @@ namespace OriaAI.Content.Knowledge
             if (npcType == NPCID.Golem) return NPC.downedGolemBoss;
             if (npcType == NPCID.DukeFishron) return NPC.downedFishron;
             if (npcType == NPCID.HallowBoss) return NPC.downedEmpressOfLight;
-            if (npcType == NPCID.LunaticCultist) return NPC.downedAncientCultist;
+            if (npcType == NPCID.CultistBoss) return NPC.downedAncientCultist;
             if (npcType == NPCID.MoonLordCore) return NPC.downedMoonlord;
             return false;
         }

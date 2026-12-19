@@ -294,8 +294,6 @@ namespace OriaAI.Content.Systems
                     flags |= WorldBiomeFlags.Granite;
                 if (type == TileID.Marble)
                     flags |= WorldBiomeFlags.Marble;
-                if (type == TileID.SpiderUnsafe)
-                    flags |= WorldBiomeFlags.SpiderNest;
                 if (type == TileID.Hive)
                     flags |= WorldBiomeFlags.Hive;
                 if (type == TileID.Ash || type == TileID.Hellstone)
