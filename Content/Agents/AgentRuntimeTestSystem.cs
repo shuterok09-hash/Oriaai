@@ -199,19 +199,41 @@ namespace OriaAI.Content.Agents
             Tile tile = Framing.GetTileSafely(x, y);
             bool originalHasTile = tile.HasTile;
             ushort originalType = tile.TileType;
+            FieldInfo targetField = typeof(AgentBrain).GetField(
+                "_plannedTargetY", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo groundedField = typeof(AgentBrain).GetField(
+                "_collideY", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (targetField == null || groundedField == null)
+                throw new MissingFieldException("AgentBrain rope traversal test fields");
 
+            int originalTarget = (int)targetField.GetValue(_avatar.Brain);
+            bool originalGrounded = (bool)groundedField.GetValue(_avatar.Brain);
             try
             {
                 tile.HasTile = true;
                 tile.TileType = TileID.Rope;
-                bool detected = InvokeBrain<bool>("IsNearRope");
-                Require(detected, "rope detection");
+                Require(InvokeBrain<bool>("IsNearRope"), "rope detection");
+
+                // Attached climbers are not grounded; vertical intent must
+                // still follow the planned target height.
+                int currentY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                groundedField.SetValue(_avatar.Brain, false);
+                targetField.SetValue(_avatar.Brain, currentY - 5);
+                Require(InvokeBrain<int>("GetRopeTraversalDirection", currentY) == -1,
+                    "rope traversal chooses upward direction while airborne");
+                targetField.SetValue(_avatar.Brain, currentY + 5);
+                Require(InvokeBrain<int>("GetRopeTraversalDirection", currentY) == 1,
+                    "rope traversal chooses downward direction while airborne");
+                targetField.SetValue(_avatar.Brain, currentY);
+                Require(InvokeBrain<int>("GetRopeTraversalDirection", currentY) == 0,
+                    "rope traversal stops at target height");
             }
             finally
             {
                 tile.HasTile = originalHasTile;
-                if (originalHasTile)
-                    tile.TileType = originalType;
+                tile.TileType = originalType;
+                targetField.SetValue(_avatar.Brain, originalTarget);
+                groundedField.SetValue(_avatar.Brain, originalGrounded);
             }
         }
 
