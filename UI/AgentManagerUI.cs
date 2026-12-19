@@ -100,6 +100,7 @@ namespace OriaAI.UI
             var report = new StringBuilder();
             report.AppendLine($"Simulation: {(WorldExplorerManager.IsPaused ? "PAUSED" : "RUNNING")}");
             report.AppendLine($"Autonomous agents: {WorldExplorerManager.Count} / {WorldExplorerManager.MaxExplorers}");
+            report.AppendLine($"Active Terraria Player slots: {AgentPlayerWorldSystem.ActivePlayerCount} · waiting for slot: {AgentPlayerWorldSystem.UnassignedAgentCount}");
             report.AppendLine($"Knowledge: {TerrariaKnowledgeCatalog.ItemCount} items · {TerrariaKnowledgeCatalog.RecipeCount} recipes");
             report.AppendLine($"NPC services: {TerrariaKnowledgeCatalog.TownNpcCount} · world events: {TerrariaKnowledgeCatalog.EventCount} · bosses {TerrariaKnowledgeCatalog.DefeatedBossCount}/{TerrariaKnowledgeCatalog.BossCount}");
             report.AppendLine(WorldKnowledgeSystem.MapStatus);

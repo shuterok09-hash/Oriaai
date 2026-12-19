@@ -8,7 +8,6 @@ using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace OriaAI.Content.NPCs
 {
@@ -149,7 +148,7 @@ namespace OriaAI.Content.NPCs
             NPC.lifeMax = Math.Max(1, _character.MaxLife);
             NPC.life = Math.Max(1, _character.Life);
             NPC.defense = _character.EquippedDefense;
-            NPC.dontTakeDamage = false;
+            NPC.dontTakeDamage = true;
             NPC.lavaImmune = false;
             _lastKnownNpcLife = NPC.life;
             NPC.GivenName = _character.Name;
@@ -159,15 +158,6 @@ namespace OriaAI.Content.NPCs
 
         // Fallback texture when the native Player renderer cannot obtain a free slot.
         public override string Texture => $"Terraria/Images/NPC_{NPCID.Guide}";
-
-        public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
-        {
-            if (Main.dedServ)
-                return true;
-
-            _playerAvatar.Synchronize(_character, NPC, _isKnockedOut);
-            return !AgentPlayerWorldSystem.DrawPlayerAvatar(_playerAvatar);
-        }
 
         public override void SetStaticDefaults()
         {
@@ -183,7 +173,8 @@ namespace OriaAI.Content.NPCs
             NPC.defense = 0;
             NPC.lifeMax = 100;
             NPC.friendly = true;
-            NPC.dontTakeDamage = false;
+            NPC.hide = true;
+            NPC.dontTakeDamage = true;
             NPC.knockBackResist = 0.35f;
             NPC.aiStyle = -1;
             // The NPC is a persistent/network shell. Player.Update owns physical movement.
@@ -349,7 +340,7 @@ namespace OriaAI.Content.NPCs
             NPC.lifeMax = Math.Max(1, _character.EffectiveMaxLife);
             NPC.life = _character.Life;
             NPC.defense = Math.Max(0, _character.EquippedDefense);
-            NPC.dontTakeDamage = false;
+            NPC.dontTakeDamage = true;
             NPC.velocity = Vector2.Zero;
             _lastKnownNpcLife = NPC.life;
             _isKnockedOut = false;
@@ -1072,7 +1063,7 @@ namespace OriaAI.Content.NPCs
             _playerPhysicalVelocity = new Vector2(reader.ReadSingle(), reader.ReadSingle());
             _playerIntentVelocity = new Vector2(reader.ReadSingle(), reader.ReadSingle());
             _playerJumpRequested = reader.ReadBoolean();
-            NPC.dontTakeDamage = _isKnockedOut;
+            NPC.dontTakeDamage = true;
             if (_isKnockedOut)
             {
                 _character.Life = 0;
@@ -1530,7 +1521,7 @@ namespace OriaAI.Content.NPCs
 
             _isKnockedOut = tag.ContainsKey("knockedOut") && tag.GetBool("knockedOut");
             _recoveryTimer = tag.ContainsKey("recoveryTimer") ? Math.Max(0, tag.GetInt("recoveryTimer")) : 0;
-            NPC.dontTakeDamage = _isKnockedOut;
+            NPC.dontTakeDamage = true;
             NPC.lifeMax = Math.Max(1, _character.MaxLife);
             if (_isKnockedOut)
             {
