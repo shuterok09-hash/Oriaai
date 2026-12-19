@@ -22,7 +22,6 @@ namespace OriaAI.Content.Agents
 
         private static AgentPlayerAvatar _avatar;
         private static Vector2 _startCenter;
-        private static int _ticks;
         private static int _failures;
         private static bool _running;
         private static bool _startupAttempted;
@@ -30,16 +29,31 @@ namespace OriaAI.Content.Agents
         private static string _resultFilePath;
         private static string _progressFilePath;
 
+        public override void Load()
+        {
+            _resultFilePath = Environment.GetEnvironmentVariable("ORIAAI_GAMETEST_RESULT_FILE");
+            _progressFilePath = Environment.GetEnvironmentVariable("ORIAAI_GAMETEST_PROGRESS_FILE");
+            WriteProgress("ORIAAI_GAMETEST_MOD_LOADED");
+            _modLoadReported = true;
+            Console.WriteLine("ORIAAI_GAMETEST_MOD_LOADED");
+        }
+
+        public override void OnWorldLoad()
+        {
+            // Diagnostic marker only: mod world data is loaded after this hook.
+            if (Main.netMode == NetmodeID.Server)
+                WriteProgress("ORIAAI_GAMETEST_ON_WORLD_LOAD");
+        }
+
         public override void PostWorldLoad()
         {
-            // This executes after the saved world and mod world data are loaded,
-            // on the dedicated server's world-loading thread. Do not depend on
-            // an interactive console or a connected client to begin CI tests.
-            if (Main.dedServ &&
+            // Dedicated-server world load callback, after the agent roster is restored.
+            if (Main.netMode == NetmodeID.Server &&
                 string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
             {
                 _startupAttempted = true;
                 Console.WriteLine("ORIAAI_GAMETEST_POST_WORLD_LOAD");
+                WriteProgress("ORIAAI_GAMETEST_POST_WORLD_LOAD");
                 Start();
             }
         }
@@ -68,7 +82,6 @@ namespace OriaAI.Content.Agents
                 return;
             }
             _avatar = null;
-            _ticks = 0;
             _failures = 0;
 
             try

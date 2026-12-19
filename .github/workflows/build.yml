@@ -200,7 +200,8 @@ jobs:
             '-server',
             '-config', $configFile,
             '-tmlsavedirectory', $testSave,
-            '-nosteam'
+            '-nosteam',
+            '-showserverconsole'
           )) {
             [void]$psi.ArgumentList.Add($argument)
           }
@@ -222,8 +223,16 @@ jobs:
             $stderrTask = $server.StandardError.ReadLineAsync()
             Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
 
-            $deadline = (Get-Date).AddMinutes(3)
+            $deadline = (Get-Date).AddMinutes(4)
             while ((Get-Date) -lt $deadline) {
+              if (-not $commandSent -and (Test-Path $progressFile) -and
+                  ((Get-Content $progressFile -Raw) -match 'ORIAAI_GAMETEST_MOD_LOADED')) {
+                $server.StandardInput.WriteLine('oriaai-test')
+                $server.StandardInput.Flush()
+                $commandSent = $true
+                Write-Host 'Sent oriaai-test after OriaAI mod initialization.'
+              }
+
               if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
                 $line = $stdoutTask.GetAwaiter().GetResult()
                 if ($null -eq $line) {
