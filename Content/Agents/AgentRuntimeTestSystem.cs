@@ -301,7 +301,7 @@ namespace OriaAI.Content.Agents
         private static void TestMountActivation()
         {
             int mountItemType = ItemID.None;
-            int itemLimit = Math.Min(ItemLoader.ItemCount, ContentSamples.ItemsByType.Length);
+            int itemLimit = ItemLoader.ItemCount;
             for (int itemType = 1; itemType < itemLimit; itemType++)
             {
                 Item sample = ContentSamples.ItemsByType[itemType];
