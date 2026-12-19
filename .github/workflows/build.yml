@@ -43,6 +43,18 @@ jobs:
           Invoke-WebRequest 'https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip' -OutFile $steamCmdZip
           Expand-Archive -Path $steamCmdZip -DestinationPath $steamCmdDir -Force
 
+      - name: Bootstrap SteamCMD self-update
+        shell: pwsh
+        run: |
+          $steamCmd = Join-Path $env:RUNNER_TEMP 'steamcmd/steamcmd.exe'
+          & $steamCmd +quit
+          $exitCode = $LASTEXITCODE
+          # A fresh SteamCMD install may restart itself to apply its first update.
+          # On that first bootstrap pass it can return 7; the next invocation is the real install.
+          if ($exitCode -ne 0 -and $exitCode -ne 7) {
+            throw "SteamCMD bootstrap failed (exit code $exitCode)."
+          }
+
       - name: Install current stable tModLoader
         shell: pwsh
         run: |
@@ -50,7 +62,7 @@ jobs:
           $steamCmd = Join-Path $env:RUNNER_TEMP 'steamcmd/steamcmd.exe'
           $installDir = Join-Path $env:RUNNER_TEMP 'tModLoader'
           New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-          & $steamCmd +force_install_dir $installDir +login anonymous +app_update 1281930 +quit
+          & $steamCmd +force_install_dir $installDir +login anonymous +app_update 1281930 validate +quit
           if ($LASTEXITCODE -ne 0) {
             throw "SteamCMD failed to install tModLoader (exit code $LASTEXITCODE)."
           }
