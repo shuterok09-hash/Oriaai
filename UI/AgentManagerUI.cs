@@ -27,7 +27,7 @@ namespace OriaAI.UI
                 HAlign = 0.5f,
                 VAlign = 0.5f,
                 Width = new StyleDimension(500f, 0f),
-                Height = new StyleDimension(565f, 0f),
+                Height = new StyleDimension(650f, 0f),
                 BackgroundColor = new Color(28, 38, 54, 238),
                 BorderColor = new Color(90, 120, 160, 255)
             };
@@ -58,14 +58,14 @@ namespace OriaAI.UI
             _status.Left.Set(18f, 0f);
             _status.Top.Set(72f, 0f);
             _status.Width.Set(-36f, 1f);
-            _status.Height.Set(275f, 0f);
+            _status.Height.Set(325f, 0f);
             _panel.Append(_status);
 
-            AddButton("Create 1 agent", 356f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
-            AddButton("Create 3 agents", 397f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
-            AddButton("Pause / resume agents", 438f, () => global::OriaAI.OriaAI.RequestTogglePause());
-            AddButton("Remove all agents", 479f, () => global::OriaAI.OriaAI.RequestClear(Main.LocalPlayer));
-            AddButton("Close", 520f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
+            AddButton("Create 1 agent", 420f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
+            AddButton("Create 3 agents", 461f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
+            AddButton("Pause / resume agents", 502f, () => global::OriaAI.OriaAI.RequestTogglePause());
+            AddButton("Remove all agents", 543f, () => global::OriaAI.OriaAI.RequestClear(Main.LocalPlayer));
+            AddButton("Close", 584f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
 
             Refresh();
         }
@@ -120,6 +120,8 @@ namespace OriaAI.UI
                 report.AppendLine("  Stage: " + character.ProgressionStage + " · HP " + character.Life + "/" + character.MaxLife + " · MP " + character.Mana + "/" + character.MaxMana);
                 report.AppendLine("  Inventory: " + character.InventoryItemCount + " items · " + character.GetInventorySummary());
                 report.AppendLine("  Pickaxe: " + explorer.PickaxeName + " (" + explorer.PickaxePower + "%) · regions: " + explorer.VisitedRegions);
+                report.AppendLine("  Plan: " + explorer.GoalPlanSummary);
+                report.AppendLine("  Navigation: " + explorer.NavigationStatus);
             }
 
             if (shown == 0)

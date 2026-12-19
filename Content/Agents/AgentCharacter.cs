@@ -340,7 +340,10 @@ namespace OriaAI.Content.Agents
                         ? "Gather " + Lang.GetItemNameValue(GoalItemType)
                         : "Gather resources";
                 case AgentGoalType.FindStructure: return "Find structure";
-                case AgentGoalType.CraftUpgrade: return "Craft an upgrade";
+                case AgentGoalType.CraftUpgrade:
+                    return GoalItemType > ItemID.None
+                        ? "Craft " + Lang.GetItemNameValue(GoalItemType)
+                        : "Craft an upgrade";
                 case AgentGoalType.PrepareForBoss: return "Prepare for boss";
                 case AgentGoalType.DefeatBoss: return "Defeat boss";
                 case AgentGoalType.Recover: return "Recover";

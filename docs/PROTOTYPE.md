@@ -31,3 +31,8 @@
 3. Implement safe collection, chest looting, crafting station use and equipment decisions.
 4. Complete autonomous solo progression through Moon Lord.
 5. Runtime tests, persistence, multiplayer and multi-agent simulation.
+
+
+## Stages 4+5
+
+Global navigation now computes bounded A* routes over sampled open-space cells (4×4 tiles), while the NPC retains Terraria gravity and local collision handling. Each agent independently chooses its next pickaxe upgrade and recursively evaluates live recipe ingredients, including RecipeGroup alternatives, against its own inventory and the global ore index. Crafting, boss combat, and full player controls remain later stages.
