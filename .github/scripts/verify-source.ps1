@@ -136,6 +136,7 @@ $checks = @(
     @{ Name = 'runtime test checks server door interaction'; Text = $runtimeTestSystem; Pattern = 'server-side door interaction' },
     @{ Name = 'runtime test checks buff potion consumption'; Text = $runtimeTestSystem; Pattern = 'personal buff potion is consumed' },
     @{ Name = 'runtime test checks mount activation'; Text = $runtimeTestSystem; Pattern = 'automatic surface mount activation' },
+    @{ Name = 'runtime test checks Player inventory capture'; Text = $runtimeTestSystem; Pattern = 'runtime Player inventory changes are captured by the agent' },
     @{ Name = 'runtime test checks agent world persistence'; Text = $runtimeTestSystem; Pattern = 'world roster contains registered agent' },
     @{ Name = 'runtime test removes its temporary agent'; Text = $playerWorld; Pattern = 'public static bool RemoveAgent' },
     @{ Name = 'runtime test restores world tiles after door test'; Text = $runtimeTestSystem; Pattern = 'RestoreTile|TileSnapshot' },
