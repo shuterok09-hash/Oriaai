@@ -11,6 +11,7 @@
 - Direction selection prefers the less-surveyed side when choosing a new route.
 - World save/load persistence for the explorers and world-level pause state.
 - Server-authoritative spawn, clear, and pause operations.
+- Pause state is sent to clients when they open the manager, and broadcast to all clients when it changes.
 - Client-side manager panel, opened with the configurable **O** keybind.
 - No chat commands are needed for normal control.
 - Limit of eight agents per world.

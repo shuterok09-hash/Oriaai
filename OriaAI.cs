@@ -16,6 +16,7 @@ namespace OriaAI
         private const byte ClearAgentsPacket = 2;
         private const byte TogglePausePacket = 3;
         private const byte PauseStatePacket = 4;
+        private const byte RequestPauseStatePacket = 5;
 
         public static ModKeybind OpenManagerKeybind { get; private set; }
 
@@ -74,12 +75,27 @@ namespace OriaAI
             WorldExplorerManager.TogglePaused();
         }
 
-        private void BroadcastPauseState()
+        public static void RequestPauseState()
+        {
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+                return;
+
+            ModPacket packet = ModContent.GetInstance<OriaAI>().GetPacket();
+            packet.Write(RequestPauseStatePacket);
+            packet.Send();
+        }
+
+        private void SendPauseState(int toClient = -1)
         {
             ModPacket packet = GetPacket();
             packet.Write(PauseStatePacket);
             packet.Write(WorldExplorerManager.IsPaused);
-            packet.Send();
+            packet.Send(toClient);
+        }
+
+        private void BroadcastPauseState()
+        {
+            SendPauseState();
         }
 
         public override void HandlePacket(BinaryReader reader, int whoAmI)
@@ -115,6 +131,10 @@ namespace OriaAI
                 case TogglePausePacket:
                     WorldExplorerManager.TogglePaused();
                     BroadcastPauseState();
+                    break;
+
+                case RequestPauseStatePacket:
+                    SendPauseState(whoAmI);
                     break;
             }
         }

@@ -39,6 +39,7 @@ $checks = @(
     @{ Name = 'stuck recovery'; Text = $npc; Pattern = '_stuckTimer' },
     @{ Name = 'world pause persistence'; Text = $world; Pattern = 'SaveWorldData' },
     @{ Name = 'pause packet'; Text = $root; Pattern = 'TogglePausePacket' },
+    @{ Name = 'pause state sync'; Text = $root; Pattern = 'RequestPauseStatePacket' },
     @{ Name = 'pause manager button'; Text = $ui; Pattern = 'Pause / resume explorers' },
     @{ Name = 'manager keybind'; Text = $player; Pattern = 'OpenManagerKeybind' },
     @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all explorers' }
