@@ -133,7 +133,7 @@ $checks = @(
     @{ Name = 'runtime test restores world tiles after door test'; Text = $runtimeTestSystem; Pattern = 'RestoreTile|TileSnapshot' },
     @{ Name = 'runtime test checks buff serialization'; Text = $runtimeTestSystem; Pattern = 'Player buff state save/load' },
     @{ Name = 'runtime test uses temporary generated world'; Text = $runtimeTestSystem; Pattern = 'WorldGen\\.PlaceDoor|Main\\.maxTilesX / 2' },
-    @{ Name = 'runtime test reports a machine-readable final result'; Text = $runtimeTestSystem; Pattern = 'ORIAAI_GAMETEST_DONE: PASS' },
+    @{ Name = 'runtime test reports a machine-readable final result'; Text = $runtimeTestSystem; Pattern = 'ORIAAI_GAMETEST_DONE: PASS' }
 )
 
 foreach ($check in $checks) {
