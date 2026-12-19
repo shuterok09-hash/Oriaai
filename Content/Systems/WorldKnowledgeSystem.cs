@@ -357,7 +357,7 @@ namespace OriaAI.Content.Systems
                 case TileID.Kegs:
                 case TileID.CrystalBall:
                 case TileID.Autohammer:
-                case TileID.AncientManipulator:
+                case TileID.LunarCraftingStation:
                 case TileID.Bookcases:
                 case TileID.DemonAltar:
                     return true;

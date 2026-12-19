@@ -95,7 +95,6 @@ namespace OriaAI.Content.NPCs
         private int _torchPlacementTimer;
         private int _craftingTimer;
         private int _bossAttackTimer;
-        private int _bossNavigationRefresh;
         private int _chestLootTimer;
 
         public AgentCharacter Character => _character;

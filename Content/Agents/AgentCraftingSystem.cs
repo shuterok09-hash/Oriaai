@@ -158,7 +158,7 @@ namespace OriaAI.Content.Agents
                             StationTileType = missingStation,
                             StationX = station.X,
                             StationY = station.Y,
-                            Summary = "Travel to " + Lang.GetTileName(missingStation).Value +
+                            Summary = "Travel to " + ("station #" + missingStation) +
                                 " at " + station.X + "," + station.Y + " to craft " +
                                 Lang.GetItemNameValue(targetType) + "."
                         };
@@ -169,7 +169,7 @@ namespace OriaAI.Content.Agents
                         {
                             Kind = AgentCraftResultKind.NeedsStation,
                             StationTileType = missingStation,
-                            Summary = "Find or build " + Lang.GetTileName(missingStation).Value +
+                            Summary = "Find or build " + ("station #" + missingStation) +
                                 " to craft " + Lang.GetItemNameValue(targetType) + "."
                         };
                     }
@@ -237,7 +237,7 @@ namespace OriaAI.Content.Agents
                         if (!tile.HasTile)
                             continue;
                         if (tile.TileType == stationType ||
-                            TileLoader.GetTile(tile.TileType)?.AdjTiles.Contains(stationType) == true)
+                            Array.IndexOf(TileLoader.GetTile(tile.TileType)?.AdjTiles ?? Array.Empty<int>(), stationType) >= 0)
                             return -1;
                     }
                 }
