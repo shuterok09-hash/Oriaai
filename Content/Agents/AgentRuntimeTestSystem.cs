@@ -93,6 +93,7 @@ namespace OriaAI.Content.Agents
                 TestDoorInteraction();
                 TestBuffLifecycle();
                 TestBuffPotionConsumption();
+                TestInventoryStateCapture();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
                 TestWorldSaveCollection();
@@ -197,22 +198,41 @@ namespace OriaAI.Content.Agents
         {
             int x = Math.Max(2, Math.Min(Main.maxTilesX - 3, (int)(_avatar.Center.X / 16f)));
             int y = Math.Max(2, Math.Min(Main.maxTilesY - 3, (int)(_avatar.position.Y / 16f)));
-            Tile tile = Framing.GetTileSafely(x, y);
-            bool originalHasTile = tile.HasTile;
-            ushort originalType = tile.TileType;
+            TileSnapshot originalTile = CaptureTile(x, y);
+            int originalTargetY = GetBrainField<int>("_plannedTargetY");
+            bool originalGrounded = GetBrainField<bool>("_collideY");
 
             try
             {
+                Tile tile = Framing.GetTileSafely(x, y);
                 tile.HasTile = true;
                 tile.TileType = TileID.Rope;
-                bool detected = InvokeBrain<bool>("IsNearRope");
-                Require(detected, "rope detection");
+                Require(InvokeBrain<bool>("IsNearRope"), "rope detection");
+
+                // A climber is not grounded. The vertical target must still
+                // produce an up/down intent while attached to the rope.
+                int currentY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                SetBrainField("_collideY", false);
+                SetBrainField("_plannedTargetY", currentY - 5);
+                Require(
+                    InvokeBrain<int>("GetRopeTraversalDirection", currentY) == -1,
+                    "rope traversal chooses upward direction while airborne");
+
+                SetBrainField("_plannedTargetY", currentY + 5);
+                Require(
+                    InvokeBrain<int>("GetRopeTraversalDirection", currentY) == 1,
+                    "rope traversal chooses downward direction while airborne");
+
+                SetBrainField("_plannedTargetY", currentY);
+                Require(
+                    InvokeBrain<int>("GetRopeTraversalDirection", currentY) == 0,
+                    "rope traversal stops at target height");
             }
             finally
             {
-                tile.HasTile = originalHasTile;
-                if (originalHasTile)
-                    tile.TileType = originalType;
+                RestoreTile(originalTile);
+                SetBrainField("_plannedTargetY", originalTargetY);
+                SetBrainField("_collideY", originalGrounded);
             }
         }
 
@@ -380,6 +400,28 @@ namespace OriaAI.Content.Agents
             _avatar.velocity = Vector2.Zero;
         }
 
+        private static void TestInventoryStateCapture()
+        {
+            Item original = _avatar.inventory[0] == null
+                ? new Item()
+                : _avatar.inventory[0].Clone();
+
+            try
+            {
+                _avatar.inventory[0] = new Item(ItemID.Wood, 7);
+                bool changed = _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                AgentItemStack captured = _avatar.Brain.Character.GetInventorySlot(0);
+                Require(
+                    changed && captured.ItemType == ItemID.Wood && captured.Stack == 7,
+                    "runtime Player inventory changes are captured by the agent");
+            }
+            finally
+            {
+                _avatar.inventory[0] = original;
+                _avatar.CaptureCharacterState(_avatar.Brain.Character);
+            }
+        }
+
         private static void TestSaveLoadRoundTrip()
         {
             TagCompound saved = _avatar.SaveAgentData();
@@ -407,6 +449,26 @@ namespace OriaAI.Content.Agents
             if (savedWorld.ContainsKey(WorldAgentsKey))
                 Require(savedWorld.GetList<TagCompound>(WorldAgentsKey).Count > 0,
                     "world roster contains registered agent");
+        }
+
+        private static T GetBrainField<T>(string fieldName)
+        {
+            FieldInfo field = typeof(AgentBrain).GetField(
+                fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+            if (field == null)
+                throw new MissingFieldException(typeof(AgentBrain).FullName, fieldName);
+
+            return (T)field.GetValue(_avatar.Brain);
+        }
+
+        private static void SetBrainField(string fieldName, object value)
+        {
+            FieldInfo field = typeof(AgentBrain).GetField(
+                fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+            if (field == null)
+                throw new MissingFieldException(typeof(AgentBrain).FullName, fieldName);
+
+            field.SetValue(_avatar.Brain, value);
         }
 
         private static T InvokeBrain<T>(string methodName, params object[] arguments)
