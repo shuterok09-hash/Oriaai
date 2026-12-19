@@ -122,6 +122,7 @@ jobs:
           $modFile = Join-Path $testSave 'Mods/OriaAI.tmod'
           $enabledFile = Join-Path $testSave 'Mods/enabled.json'
           $worldDir = Join-Path $testSave 'Worlds'
+          $worldFile = Join-Path $worldDir 'OriaAI-CI.wld'
           $configFile = Join-Path $env:RUNNER_TEMP 'oriaai-serverconfig.txt'
           $resultFile = Join-Path $env:RUNNER_TEMP 'oriaai-gametest-result.txt'
           $progressFile = Join-Path $env:RUNNER_TEMP 'oriaai-gametest-progress.txt'
@@ -145,6 +146,7 @@ jobs:
           # Use the official tModLoader serverconfig flow to create a fresh,
           # isolated world in the CI save directory.
           $serverConfig = @(
+            "world=$worldFile",
             "worldpath=$worldDir",
             'worldname=OriaAI-CI',
             'autocreate=1',
