@@ -82,28 +82,25 @@ namespace OriaAI.Content.NPCs
                 NPC.netUpdate = true;
             }
 
-            bool grounded = NPC.collideY || Math.Abs(NPC.velocity.Y) < 0.01f;
+            // Use an actual tile probe as well as the previous frame's collision
+            // flag. This avoids treating the apex of a jump as standing on ground.
+            Vector2 feetProbe = NPC.position + new Vector2(2f, NPC.height);
+            bool grounded = NPC.collideY || Collision.SolidCollision(feetProbe, NPC.width - 4, 4);
 
-            // If a wall is directly ahead, try a small hop.
-            if (grounded && HasWallAhead(direction))
+            if (grounded)
             {
-                NPC.velocity.Y = -JumpSpeed;
-            }
-            // Avoid walking off a ledge. Later navigation work will replace this
-            // local probe with route planning through caves and biomes.
-            else if (grounded && !HasGroundAhead(direction))
-            {
-                direction *= -1;
-                NPC.ai[0] = 0f;
-                NPC.netUpdate = true;
-            }
-
-            // Recover from a corner or an obstacle that could not be jumped.
-            if (NPC.collideX && grounded)
-            {
-                direction *= -1;
-                NPC.velocity.Y = -JumpSpeed;
-                NPC.netUpdate = true;
+                // Stay on walkable ground instead of stepping into an open drop.
+                if (!HasGroundAhead(direction))
+                {
+                    direction *= -1;
+                    NPC.ai[0] = 0f;
+                    NPC.netUpdate = true;
+                }
+                // Hop forward when a wall or collision blocks the current route.
+                else if (HasWallAhead(direction) || NPC.collideX)
+                {
+                    NPC.velocity.Y = -JumpSpeed;
+                }
             }
 
             NPC.direction = direction;
