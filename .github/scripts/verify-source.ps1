@@ -65,6 +65,7 @@ $crafting = Get-Content 'Content/Agents/AgentCraftingSystem.cs' -Raw
 $bosses = Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw
 $navigation = Get-Content 'Content/Systems/WorldNavigationSystem.cs' -Raw
 $runtimeTestSystem = Get-Content 'Content/Agents/AgentRuntimeTestSystem.cs' -Raw
+$runtimeTestCommand = Get-Content 'Content/Agents/AgentRuntimeTestCommand.cs' -Raw
 
 $checks = @(
     @{ Name = 'AI brain is a plain C# controller'; Text = $brain; Pattern = 'class AgentBrain' },
@@ -119,6 +120,8 @@ $checks = @(
     @{ Name = 'expired buff clears by buff ID'; Text = $brain; Pattern = '_player\.ClearBuff\(buffType\)' },
     @{ Name = 'door state synchronizes through tile updates'; Text = $brain; Pattern = 'NetMessage\.SendTileSquare' },
     @{ Name = 'headless runtime tests require explicit environment flag'; Text = $runtimeTestSystem; Pattern = 'ORIAAI_GAMETEST' },
+    @{ Name = 'dedicated server console gameplay test command'; Text = $runtimeTestCommand; Pattern = 'CommandType\.Console|oriaai-test' },
+    @{ Name = 'console command starts the shared gameplay test'; Text = $runtimeTestCommand; Pattern = 'AgentRuntimeTestSystem\.StartFromConsole' },
     @{ Name = 'headless runtime tests only run on dedicated server'; Text = $runtimeTestSystem; Pattern = 'Main\.netMode == NetmodeID\.Server' },
     @{ Name = 'runtime test verifies Player input mapping'; Text = $runtimeTestSystem; Pattern = 'native Player control mapping' },
     @{ Name = 'runtime test verifies Player input reset'; Text = $runtimeTestSystem; Pattern = 'native Player control reset' },

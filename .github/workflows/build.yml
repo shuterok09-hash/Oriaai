@@ -121,12 +121,14 @@ jobs:
           $testSave = Join-Path $env:RUNNER_TEMP 'tml-save'
           $modFile = Join-Path $testSave 'Mods/OriaAI.tmod'
           $enabledFile = Join-Path $testSave 'Mods/enabled.json'
-          $worldFile = Join-Path $testSave 'Worlds/OriaAI-CI.wld'
+          $worldDir = Join-Path $testSave 'Worlds'
+          $configFile = Join-Path $env:RUNNER_TEMP 'oriaai-serverconfig.txt'
           $resultFile = Join-Path $env:RUNNER_TEMP 'oriaai-gametest-result.txt'
+          $progressFile = Join-Path $env:RUNNER_TEMP 'oriaai-gametest-progress.txt'
           $tmlDll = Join-Path $env:TML_INSTALL_DIR 'tModLoader.dll'
 
-          New-Item -ItemType Directory -Force -Path (Split-Path $enabledFile), (Split-Path $worldFile) | Out-Null
-          Remove-Item $resultFile -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path (Split-Path $enabledFile), $worldDir | Out-Null
+          Remove-Item $resultFile, $progressFile -Force -ErrorAction SilentlyContinue
 
           foreach ($requiredPath in @($modFile, $tmlDll)) {
             if (-not (Test-Path $requiredPath)) {
@@ -140,66 +142,78 @@ jobs:
             [System.Text.UTF8Encoding]::new($false)
           )
 
+          # Use the official tModLoader serverconfig flow to create a fresh,
+          # isolated world in the CI save directory.
+          $serverConfig = @(
+            "worldpath=$worldDir",
+            'worldname=OriaAI-CI',
+            'autocreate=1',
+            'maxplayers=1',
+            'port=7777',
+            'noupnp=1',
+            'secure=0'
+          )
+          [System.IO.File]::WriteAllLines(
+            $configFile,
+            $serverConfig,
+            [System.Text.UTF8Encoding]::new($false)
+          )
+
           $psi = [System.Diagnostics.ProcessStartInfo]::new()
           $psi.FileName = 'dotnet'
           $psi.WorkingDirectory = $env:TML_INSTALL_DIR
           $psi.UseShellExecute = $false
           $psi.CreateNoWindow = $true
           $psi.RedirectStandardInput = $true
-          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
           $psi.Environment['ORIAAI_GAMETEST'] = '1'
           $psi.Environment['ORIAAI_GAMETEST_RESULT_FILE'] = $resultFile
+          $psi.Environment['ORIAAI_GAMETEST_PROGRESS_FILE'] = $progressFile
 
           foreach ($argument in @(
             $tmlDll,
             '-server',
+            '-config', $configFile,
             '-tmlsavedirectory', $testSave,
-            '-world', $worldFile,
-            '-autocreate', '1',
-            '-worldname', 'OriaAI-CI',
-            '-nosteam',
-            '-noupnp',
-            '-players', '1',
-            '-port', '7777'
+            '-nosteam'
           )) {
             [void]$psi.ArgumentList.Add($argument)
           }
 
           $server = [System.Diagnostics.Process]::new()
           $server.StartInfo = $psi
+          $stdoutTask = $null
+          $stderrTask = $null
+          $testStatus = $null
 
           try {
             if (-not $server.Start()) {
               throw 'tModLoader dedicated server process did not start.'
             }
+
+            $stdoutTask = $server.StandardOutput.ReadToEndAsync()
+            $stderrTask = $server.StandardError.ReadToEndAsync()
             Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
 
-            $deadline = (Get-Date).AddMinutes(10)
-            $testFinished = $false
+            $deadline = (Get-Date).AddMinutes(6)
             while ((Get-Date) -lt $deadline) {
               if (Test-Path $resultFile) {
-                $testFinished = $true
+                $testStatus = Get-Content $resultFile -Raw
                 break
               }
 
               if ($server.HasExited) {
+                $testStatus = 'SERVER_EXITED_WITHOUT_TEST_RESULT'
                 break
               }
 
               Start-Sleep -Seconds 1
             }
 
-            if (-not $testFinished) {
-              $status = if ($server.HasExited) { 'server exited before smoke tests finished' } else { 'smoke-test timeout' }
-              throw "Dedicated-server gameplay tests did not finish ($status). Check the server output above."
+            if ($null -eq $testStatus) {
+              $testStatus = 'TIMEOUT_WAITING_FOR_TEST_RESULT'
             }
-
-            $result = Get-Content $resultFile -Raw
-            if ($result -notmatch 'ORIAAI_GAMETEST_DONE: PASS') {
-              throw "Dedicated-server gameplay tests failed: $result"
-            }
-
-            Write-Host 'ORIAAI_GITHUB_GAMETESTS: PASS'
           }
           finally {
             if (-not $server.HasExited) {
@@ -208,15 +222,46 @@ jobs:
                 $server.StandardInput.Flush()
               }
               catch {
-                Write-Host 'Server console did not accept the clean shutdown command.'
+                Write-Host 'Dedicated server console did not accept the clean shutdown command.'
               }
 
               if (-not $server.WaitForExit(30000)) {
                 $server.Kill($true)
               }
             }
+
+            if (-not $server.HasExited) {
+              $server.Kill($true)
+            }
             $server.Dispose()
           }
+
+          if ($null -ne $stdoutTask) {
+            $serverOutput = $stdoutTask.GetAwaiter().GetResult()
+            if (-not [string]::IsNullOrWhiteSpace($serverOutput)) {
+              Write-Host '--- Dedicated server stdout (tail) ---'
+              $serverOutput -split "`r?`n" | Select-Object -Last 100 | ForEach-Object { Write-Host $_ }
+            }
+          }
+
+          if ($null -ne $stderrTask) {
+            $serverError = $stderrTask.GetAwaiter().GetResult()
+            if (-not [string]::IsNullOrWhiteSpace($serverError)) {
+              Write-Host '--- Dedicated server stderr (tail) ---'
+              $serverError -split "`r?`n" | Select-Object -Last 100 | ForEach-Object { Write-Host $_ }
+            }
+          }
+
+          if (Test-Path $progressFile) {
+            Write-Host '--- OriaAI gameplay test progress ---'
+            Get-Content $progressFile | ForEach-Object { Write-Host $_ }
+          }
+
+          if ($testStatus -notmatch 'ORIAAI_GAMETEST_DONE: PASS') {
+            throw "Dedicated-server gameplay tests failed: $testStatus"
+          }
+
+          Write-Host 'ORIAAI_GITHUB_GAMETESTS: PASS'
 
       - name: Upload ready-to-install mod
         uses: actions/upload-artifact@v6

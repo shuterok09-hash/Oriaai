@@ -26,6 +26,7 @@ namespace OriaAI.Content.Agents
         private static int _failures;
         private static bool _running;
         private static string _resultFilePath;
+        private static string _progressFilePath;
 
         public override void OnWorldLoad()
         {
@@ -34,9 +35,22 @@ namespace OriaAI.Content.Agents
                 Start();
         }
 
+        public static void StartFromConsole()
+        {
+            if (Main.netMode != NetmodeID.Server)
+            {
+                Console.WriteLine("ORIAAI_GAMETEST_FAIL: this command must run on a dedicated server.");
+                return;
+            }
+
+            Start();
+        }
+
         private static void Start()
         {
             _resultFilePath = Environment.GetEnvironmentVariable("ORIAAI_GAMETEST_RESULT_FILE");
+            _progressFilePath = Environment.GetEnvironmentVariable("ORIAAI_GAMETEST_PROGRESS_FILE");
+            WriteProgress("ORIAAI_GAMETEST_STARTED");
             if (_running)
             {
                 Console.WriteLine("ORIAAI_GAMETEST_FAIL: a test run is already active.");
@@ -382,7 +396,11 @@ namespace OriaAI.Content.Agents
         private static void Require(bool passed, string name)
         {
             if (passed)
-                Console.WriteLine("ORIAAI_GAMETEST_PASS: " + name);
+            {
+                string message = "ORIAAI_GAMETEST_PASS: " + name;
+                Console.WriteLine(message);
+                WriteProgress(message);
+            }
             else
                 Fail(name, "assertion returned false");
         }
@@ -390,7 +408,24 @@ namespace OriaAI.Content.Agents
         private static void Fail(string name, string detail)
         {
             _failures++;
-            Console.WriteLine("ORIAAI_GAMETEST_FAIL: " + name + " — " + detail);
+            string message = "ORIAAI_GAMETEST_FAIL: " + name + " — " + detail;
+            Console.WriteLine(message);
+            WriteProgress(message);
+        }
+
+        private static void WriteProgress(string line)
+        {
+            if (string.IsNullOrWhiteSpace(_progressFilePath))
+                return;
+
+            try
+            {
+                File.AppendAllText(_progressFilePath, line + Environment.NewLine);
+            }
+            catch (Exception exception)
+            {
+                Console.WriteLine("ORIAAI_GAMETEST_PROGRESS_FILE_FAIL: " + exception.Message);
+            }
         }
 
         private static void Finish()
@@ -417,6 +452,7 @@ namespace OriaAI.Content.Agents
             }
 
             Console.WriteLine(result);
+            WriteProgress(result);
             _avatar = null;
         }
     }
