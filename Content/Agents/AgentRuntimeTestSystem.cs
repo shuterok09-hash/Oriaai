@@ -28,7 +28,7 @@ namespace OriaAI.Content.Agents
         private static string _resultFilePath;
         private static string _progressFilePath;
 
-        public override void OnWorldLoad()
+        public override void PostWorldLoad()
         {
             if (Main.netMode == NetmodeID.Server &&
                 string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
