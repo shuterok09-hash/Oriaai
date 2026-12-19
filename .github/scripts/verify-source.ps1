@@ -82,6 +82,7 @@ $checks = @(
     @{ Name = 'dynamic useful item pickup'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'IsUsefulItemType' },
     @{ Name = 'player drop protection'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'playerExclusionDistance' },
     @{ Name = 'personal chest loot'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'LootNearbyChests' },
+    @{ Name = 'bounded periodic chest scan'; Text = (Get-Content 'Content/NPCs/WorldExplorer.cs' -Raw); Pattern = '_chestLootTimer = 12' },
     @{ Name = 'locked and player-open chest protection'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'Chest\.IsLocked' },
     @{ Name = 'chests near real players remain untouched'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'chestPlayerExclusionDistance' },
     @{ Name = 'multiplayer chest slot synchronization'; Text = (Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw); Pattern = 'SyncChestItem' },

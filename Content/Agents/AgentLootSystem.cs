@@ -97,14 +97,18 @@ namespace OriaAI.Content.Agents
             for (int chestIndex = 0; chestIndex < Main.chest.Length; chestIndex++)
             {
                 Chest chest = Main.chest[chestIndex];
-                if (!IsUsableChest(chest, chestIndex) ||
-                    character.HasSearchedChest(chest.x, chest.y))
+                if (chest == null || chest.item == null || chest.x < 1 || chest.y < 1 ||
+                    chest.x >= Main.maxTilesX - 1 || chest.y >= Main.maxTilesY - 1)
                     continue;
 
                 long dx = chest.x - fromTileX;
                 long dy = chest.y - fromTileY;
                 long distanceSquared = dx * dx + dy * dy;
                 if (distanceSquared > maximumDistanceSquared)
+                    continue;
+
+                if (!IsUsableChest(chest, chestIndex) ||
+                    character.HasSearchedChest(chest.x, chest.y))
                     continue;
 
                 bool hasUsefulItem = false;
@@ -154,13 +158,17 @@ namespace OriaAI.Content.Agents
             for (int chestIndex = 0; chestIndex < Main.chest.Length; chestIndex++)
             {
                 Chest chest = Main.chest[chestIndex];
-                if (!IsUsableChest(chest, chestIndex) ||
-                    character.HasSearchedChest(chest.x, chest.y))
+                if (chest == null || chest.item == null || chest.x < 1 || chest.y < 1 ||
+                    chest.x >= Main.maxTilesX - 1 || chest.y >= Main.maxTilesY - 1)
                     continue;
 
                 long dx = chest.x - npcTileX;
                 long dy = chest.y - npcTileY;
                 if (dx * dx + dy * dy > rangeSquared)
+                    continue;
+
+                if (!IsUsableChest(chest, chestIndex) ||
+                    character.HasSearchedChest(chest.x, chest.y))
                     continue;
 
                 bool inventoryBlocked = false;

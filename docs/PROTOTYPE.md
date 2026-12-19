@@ -23,18 +23,20 @@
 
 - The visible agent is still a friendly NPC. It is not yet a full Terraria Player controller with genuine movement, combat, crafting and all interactions.
 - The item/recipe catalogue is a knowledge layer; the current planner chooses tool targets and missing ingredients but crafting is not yet executed.
-- The world map is a tile/region index, not yet a connected navigation graph. It can locate ore and landmarks, but pathfinding to them is a later stage.
+- Navigation uses bounded A* over coarse 4x4-tile open-space cells. It does not yet fully model multi-level jumping, platforms, ropes, grapples, liquids or all hazard avoidance.
 - Biome identification is based on observed tile markers at region granularity, not exact vanilla biome simulation or wall/liquid/NPC influence.
-- Chest and ore coordinates are world facts; access routes and safety are not yet evaluated.
+- Chest access is restricted to unlocked containers away from active players; the NPC transfers useful contents directly into its personal inventory rather than opening a player-style chest UI.
+- Automatic equipment selection updates the agent's personal equipment model; the visible NPC does not yet receive all combat statistics and equipment effects of a real Terraria Player.
+- Potion stock/cooldown and torch placement are implemented, but the current friendly NPC is invulnerable and does not yet receive a complete damage/hazard simulation.
 - GitHub Actions compiles and packages the mod but does not boot a Terraria client.
 
 ## Next stages
 
-1. Build global navigation over the indexed world and reachable cave passages.
-2. Create a goal planner that uses item/recipe and world knowledge together.
-3. Implement safe collection, chest looting, crafting station use and equipment decisions.
-4. Complete autonomous solo progression through Moon Lord.
-5. Runtime tests, persistence, multiplayer and multi-agent simulation.
+1. Implement actual recipe execution, material consumption, crafting stations and crafting result delivery to the agent's personal inventory.
+2. Expand equipment planning to full armor sets, accessory synergies, modifiers and real in-game stat application.
+3. Implement a full Terraria Player-like controller with combat, damage, buffs, movement tools, hazard handling and boss strategies.
+4. Complete autonomous solo progression through Pre-Hardmode, Hardmode and Moon Lord.
+5. Run long-duration single-player and multiplayer runtime tests, including save/load, multiple independent agents and server-authoritative collection.
 
 
 ## Stages 4+5

@@ -93,6 +93,7 @@ namespace OriaAI.Content.NPCs
         private int _navigationTargetX = -1;
         private int _navigationTargetY = -1;
         private int _torchPlacementTimer;
+        private int _chestLootTimer;
 
         public AgentCharacter Character => _character;
         public int InventoryItemCount => _character.InventoryItemCount;
@@ -172,13 +173,20 @@ namespace OriaAI.Content.NPCs
 
             RecordExploration();
             CollectNearbyResourceDrops();
-            int chestLooted = AgentLootSystem.LootNearbyChests(_character, NPC, 6);
-            if (chestLooted > 0)
+            if (_chestLootTimer > 0)
+                _chestLootTimer--;
+            if (_chestLootTimer <= 0)
             {
-                _character.TryAutoEquipBest();
-                _plannerTimer = 0;
-                _navigationRoute.Clear();
-                NPC.netUpdate = true;
+                _chestLootTimer = 12;
+                int chestLooted = AgentLootSystem.LootNearbyChests(_character, NPC, 6);
+                if (chestLooted > 0)
+                {
+                    _character.TryAutoEquipBest();
+                    _plannerTimer = 0;
+                    _navigationRoute.Clear();
+                    _chestLootTimer = 3;
+                    NPC.netUpdate = true;
+                }
             }
             UpdateSurvival();
             UpdateAutonomousPlan();
