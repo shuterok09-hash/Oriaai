@@ -1,1 +1,1 @@
-OriaAI — проект автономных жителей Terraria. Боты будут самостоятельно исследовать мир, добывать ресурсы и развиваться без платных ИИ-сервисов. Проект находится на ранней стадии разработки.
+OriaAI adds autonomous world explorers to Terraria. The first prototype can wander over walkable terrain, avoid ledges, hop over small obstacles, and persist with the world save. It uses no external AI service. Early development build: mining, inventory, crafting, and full player simulation are not implemented yet.
