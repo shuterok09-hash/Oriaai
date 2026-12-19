@@ -64,6 +64,7 @@ $planner = Get-Content 'Content/Agents/AgentGoalPlanner.cs' -Raw
 $crafting = Get-Content 'Content/Agents/AgentCraftingSystem.cs' -Raw
 $bosses = Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw
 $navigation = Get-Content 'Content/Systems/WorldNavigationSystem.cs' -Raw
+$runtimeTestSystem = Get-Content 'Content/Agents/AgentRuntimeTestSystem.cs' -Raw
 
 $checks = @(
     @{ Name = 'AI brain is a plain C# controller'; Text = $brain; Pattern = 'class AgentBrain' },
@@ -114,7 +115,25 @@ $checks = @(
     @{ Name = 'buff timers advance for synthetic Player agents'; Text = $brain; Pattern = 'UpdateAgentBuffTimers' },
     @{ Name = 'personal buff consumables'; Text = $brain; Pattern = 'TryUseBuffPotion' },
     @{ Name = 'Player buffs persist to world saves'; Text = $brain; Pattern = 'SavePlayerBuffs|LoadPlayerBuffs' },
-    @{ Name = 'Player buffs synchronize over multiplayer'; Text = $brain; Pattern = 'WritePlayerBuffs|ReadPlayerBuffs' }
+    @{ Name = 'Player buffs synchronize over multiplayer'; Text = $brain; Pattern = 'WritePlayerBuffs|ReadPlayerBuffs' },
+    @{ Name = 'expired buff clears by buff ID'; Text = $brain; Pattern = '_player\\.ClearBuff\\(buffType\\)' },
+    @{ Name = 'door state synchronizes through tile updates'; Text = $brain; Pattern = 'NetMessage\\.SendTileSquare' },
+    @{ Name = 'headless runtime tests require explicit environment flag'; Text = $runtimeTestSystem; Pattern = 'ORIAAI_GAMETEST' },
+    @{ Name = 'headless runtime tests only run on dedicated server'; Text = $runtimeTestSystem; Pattern = 'Main\\.netMode == NetmodeID\\.Server' },
+    @{ Name = 'runtime test verifies Player input mapping'; Text = $runtimeTestSystem; Pattern = 'native Player control mapping' },
+    @{ Name = 'runtime test verifies Player input reset'; Text = $runtimeTestSystem; Pattern = 'native Player control reset' },
+    @{ Name = 'runtime test checks native Player movement'; Text = $runtimeTestSystem; Pattern = 'native Player.Update movement' },
+    @{ Name = 'runtime test checks platform movement'; Text = $runtimeTestSystem; Pattern = 'platform detection' },
+    @{ Name = 'runtime test checks rope movement'; Text = $runtimeTestSystem; Pattern = 'rope detection' },
+    @{ Name = 'runtime test checks server door interaction'; Text = $runtimeTestSystem; Pattern = 'server-side door interaction' },
+    @{ Name = 'runtime test checks buff potion consumption'; Text = $runtimeTestSystem; Pattern = 'personal buff potion is consumed' },
+    @{ Name = 'runtime test checks mount activation'; Text = $runtimeTestSystem; Pattern = 'automatic surface mount activation' },
+    @{ Name = 'runtime test checks agent world persistence'; Text = $runtimeTestSystem; Pattern = 'world roster contains registered agent' },
+    @{ Name = 'runtime test removes its temporary agent'; Text = $playerWorld; Pattern = 'public static bool RemoveAgent' },
+    @{ Name = 'runtime test restores world tiles after door test'; Text = $runtimeTestSystem; Pattern = 'RestoreTile|TileSnapshot' },
+    @{ Name = 'runtime test checks buff serialization'; Text = $runtimeTestSystem; Pattern = 'Player buff state save/load' },
+    @{ Name = 'runtime test uses temporary generated world'; Text = $runtimeTestSystem; Pattern = 'WorldGen\\.PlaceDoor|Main\\.maxTilesX / 2' },
+    @{ Name = 'runtime test reports a machine-readable final result'; Text = $runtimeTestSystem; Pattern = 'ORIAAI_GAMETEST_DONE: PASS' },
 )
 
 foreach ($check in $checks) {

@@ -71,6 +71,15 @@ namespace OriaAI.Content.Systems
             return removed;
         }
 
+        public static bool RemoveAgent(AgentPlayerAvatar avatar)
+        {
+            if (avatar == null || !AgentsInternal.Remove(avatar))
+                return false;
+
+            ReleasePlayerSlot(avatar);
+            return true;
+        }
+
         public override void PreUpdateEntities()
         {
             if (Main.player == null)

@@ -112,6 +112,121 @@ jobs:
             throw 'The ready-to-install bundle is missing required files.'
           }
 
+      - name: Run dedicated-server gameplay smoke tests
+        shell: pwsh
+        env:
+          TML_INSTALL_DIR: ${{ steps.tml.outputs.install_dir }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testSave = Join-Path $env:RUNNER_TEMP 'tml-save'
+          $modFile = Join-Path $testSave 'Mods/OriaAI.tmod'
+          $enabledFile = Join-Path $testSave 'Mods/enabled.json'
+          $worldFile = Join-Path $testSave 'Worlds/OriaAI-CI.wld'
+          $tmlDll = Join-Path $env:TML_INSTALL_DIR 'tModLoader.dll'
+
+          New-Item -ItemType Directory -Force -Path (Split-Path $enabledFile), (Split-Path $worldFile) | Out-Null
+
+          foreach ($requiredPath in @($modFile, $tmlDll)) {
+            if (-not (Test-Path $requiredPath)) {
+              throw "Dedicated-server test is missing required file: $requiredPath"
+            }
+          }
+
+          [System.IO.File]::WriteAllText(
+            $enabledFile,
+            '["OriaAI"]',
+            [System.Text.UTF8Encoding]::new($false)
+          )
+
+          $psi = [System.Diagnostics.ProcessStartInfo]::new()
+          $psi.FileName = 'dotnet'
+          $psi.WorkingDirectory = $env:TML_INSTALL_DIR
+          $psi.UseShellExecute = $false
+          $psi.CreateNoWindow = $true
+          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $psi.Environment['ORIAAI_GAMETEST'] = '1'
+
+          foreach ($argument in @(
+            $tmlDll,
+            '-server',
+            '-tmlsavedirectory', $testSave,
+            '-world', $worldFile,
+            '-autocreate', '1',
+            '-worldname', 'OriaAI-CI',
+            '-nosteam',
+            '-noupnp',
+            '-players', '1',
+            '-port', '7777'
+          )) {
+            [void]$psi.ArgumentList.Add($argument)
+          }
+
+          $outputLines = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+          $handler = [System.Diagnostics.DataReceivedEventHandler]{
+            param($sender, $eventArgs)
+            if ($null -ne $eventArgs.Data) {
+              $outputLines.Enqueue($eventArgs.Data)
+              Write-Host $eventArgs.Data
+            }
+          }
+
+          $server = [System.Diagnostics.Process]::new()
+          $server.StartInfo = $psi
+          $server.add_OutputDataReceived($handler)
+          $server.add_ErrorDataReceived($handler)
+
+          try {
+            if (-not $server.Start()) {
+              throw 'tModLoader dedicated server process did not start.'
+            }
+            $server.BeginOutputReadLine()
+            $server.BeginErrorReadLine()
+
+            $deadline = (Get-Date).AddMinutes(5)
+            $testFinished = $false
+            while ((Get-Date) -lt $deadline) {
+              if ($server.HasExited) {
+                break
+              }
+
+              $log = [string]::Join("`n", $outputLines.ToArray())
+              if ($log.Contains('ORIAAI_GAMETEST_DONE:')) {
+                $testFinished = $true
+                break
+              }
+
+              Start-Sleep -Seconds 2
+            }
+
+            $log = [string]::Join("`n", $outputLines.ToArray())
+            if (-not $testFinished) {
+              throw "Dedicated-server gameplay tests did not finish. Server output:`n$log"
+            }
+            if (-not $log.Contains('ORIAAI_GAMETEST_DONE: PASS')) {
+              throw "Dedicated-server gameplay tests failed. Server output:`n$log"
+            }
+
+            Write-Host 'ORIAAI_GITHUB_GAMETESTS: PASS'
+          }
+          finally {
+            if (-not $server.HasExited) {
+              try {
+                $server.StandardInput.WriteLine('exit')
+                $server.StandardInput.Flush()
+              }
+              catch {
+                Write-Host 'Server console did not accept the clean shutdown command.'
+              }
+
+              if (-not $server.WaitForExit(30000)) {
+                $server.Kill($true)
+              }
+            }
+            $server.Dispose()
+          }
+
       - name: Upload ready-to-install mod
         uses: actions/upload-artifact@v6
         with:

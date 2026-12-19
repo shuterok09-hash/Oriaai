@@ -491,7 +491,7 @@ namespace OriaAI.Content.Agents
 
                 _player.buffTime[i]--;
                 if (_player.buffTime[i] <= 0)
-                    _player.ClearBuff(i);
+                    _player.ClearBuff(buffType);
             }
         }
 
@@ -650,7 +650,7 @@ namespace OriaAI.Content.Agents
                 _doorActionTimer = 24;
                 MarkStateDirty();
                 if (Main.netMode == NetmodeID.Server)
-                    NetMessage.SendData(19, number: 0, number2: x, number3: y, number4: direction);
+                    NetMessage.SendTileSquare(-1, x, y, 4);
                 return true;
             }
 

@@ -1,0 +1,406 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Microsoft.Xna.Framework;
+using OriaAI.Content.Systems;
+using Terraria;
+using Terraria.ID;
+using Terraria.ModLoader;
+using Terraria.ModLoader.IO;
+
+namespace OriaAI.Content.Agents
+{
+    /// <summary>
+    /// Lightweight in-game checks executed by a real dedicated tModLoader server.
+    /// These exercise non-combat Player actions and persistence in a generated world.
+    /// </summary>
+    public sealed class AgentRuntimeTestSystem : ModSystem
+    {
+        private const int MovementTestTicks = 300;
+        private const string WorldAgentsKey = "oriaAIAgentPlayers";
+
+        private static AgentPlayerAvatar _avatar;
+        private static Vector2 _startCenter;
+        private static int _ticks;
+        private static int _failures;
+        private static bool _running;
+
+        public override void OnWorldLoad()
+        {
+            if (Main.netMode == NetmodeID.Server &&
+                string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
+                Start();
+        }
+
+        private static void Start()
+        {
+            if (_running)
+            {
+                Console.WriteLine("ORIAAI_GAMETEST_FAIL: a test run is already active.");
+                return;
+            }
+            _avatar = null;
+            _ticks = 0;
+            _failures = 0;
+
+            try
+            {
+                int spawnX = Math.Max(10, Math.Min(Main.maxTilesX - 10, Main.spawnTileX));
+                int spawnY = Math.Max(10, Math.Min(Main.maxTilesY - 10, Main.spawnTileY));
+                Vector2 spawn = new Vector2(spawnX * 16f - 10f, (spawnY - 3) * 16f);
+
+                _avatar = new AgentPlayerAvatar();
+                _avatar.InitializeCharacter("OriaAI CI Player", spawn);
+                Require(AgentPlayerWorldSystem.RegisterAgent(_avatar), "agent registration");
+                Require(_avatar.whoAmI >= 0 && _avatar.whoAmI < Main.player.Length &&
+                    ReferenceEquals(Main.player[_avatar.whoAmI], _avatar) && _avatar.active,
+                    "native Player slot registration");
+
+                Require(_avatar.Brain.Character.InventoryItemCount > 0, "personal inventory initialization");
+                Require(_avatar.Brain.Character.Id.Length > 0, "persistent character identity");
+
+                TestPlayerControlMapping();
+                TestPlatformDetection();
+                TestRopeDetection();
+                TestDoorInteraction();
+                TestBuffLifecycle();
+                TestBuffPotionConsumption();
+                TestMountActivation();
+                TestSaveLoadRoundTrip();
+                TestWorldSaveCollection();
+
+                _startCenter = _avatar.Center;
+                _running = true;
+                Console.WriteLine("ORIAAI_GAMETEST_STARTED");
+            }
+            catch (Exception exception)
+            {
+                Fail("test setup", exception.Message);
+                Finish();
+            }
+        }
+
+        public override void PostUpdateEverything()
+        {
+            if (!_running)
+                return;
+
+            _ticks++;
+            if (_ticks < MovementTestTicks)
+                return;
+
+            try
+            {
+                bool moved = Vector2.Distance(_startCenter, _avatar.Center) > 8f;
+                Require(moved, "native Player.Update movement");
+
+                bool slotStillOwned = _avatar.whoAmI >= 0 &&
+                    _avatar.whoAmI < Main.player.Length &&
+                    ReferenceEquals(Main.player[_avatar.whoAmI], _avatar) &&
+                    _avatar.active;
+                Require(slotStillOwned, "Player slot remains registered during simulation");
+            }
+            catch (Exception exception)
+            {
+                Fail("movement simulation", exception.Message);
+            }
+
+            Finish();
+        }
+
+        private static void TestPlayerControlMapping()
+        {
+            _avatar.SetAgentControls(Vector2.UnitX, true, true, true, true);
+            Require(_avatar.controlRight && _avatar.controlJump &&
+                _avatar.controlDown && _avatar.controlUp && _avatar.controlUseItem,
+                "native Player control mapping");
+
+            _avatar.SetAgentControls(Vector2.Zero, false);
+            Require(!_avatar.controlLeft && !_avatar.controlRight &&
+                !_avatar.controlJump && !_avatar.controlDown &&
+                !_avatar.controlUp && !_avatar.controlUseItem,
+                "native Player control reset");
+        }
+
+        private static void TestPlatformDetection()
+        {
+            int x = Math.Max(2, Math.Min(Main.maxTilesX - 3, (int)(_avatar.Center.X / 16f)));
+            int y = Math.Max(2, Math.Min(Main.maxTilesY - 3,
+                (int)((_avatar.position.Y + _avatar.height + 1f) / 16f)));
+            Tile tile = Framing.GetTileSafely(x, y);
+            bool originalHasTile = tile.HasTile;
+            ushort originalType = tile.TileType;
+
+            try
+            {
+                tile.HasTile = true;
+                tile.TileType = TileID.Platforms;
+                bool detected = InvokeBrain<bool>("IsStandingOnPlatform");
+                Require(detected, "platform detection");
+            }
+            finally
+            {
+                tile.HasTile = originalHasTile;
+                if (originalHasTile)
+                    tile.TileType = originalType;
+            }
+        }
+
+        private static void TestRopeDetection()
+        {
+            int x = Math.Max(2, Math.Min(Main.maxTilesX - 3, (int)(_avatar.Center.X / 16f)));
+            int y = Math.Max(2, Math.Min(Main.maxTilesY - 3, (int)(_avatar.position.Y / 16f)));
+            Tile tile = Framing.GetTileSafely(x, y);
+            bool originalHasTile = tile.HasTile;
+            ushort originalType = tile.TileType;
+
+            try
+            {
+                tile.HasTile = true;
+                tile.TileType = TileID.Rope;
+                bool detected = InvokeBrain<bool>("IsNearRope");
+                Require(detected, "rope detection");
+            }
+            finally
+            {
+                tile.HasTile = originalHasTile;
+                if (originalHasTile)
+                    tile.TileType = originalType;
+            }
+        }
+
+        private struct TileSnapshot
+        {
+            public int X;
+            public int Y;
+            public bool HasTile;
+            public ushort TileType;
+            public short FrameX;
+            public short FrameY;
+            public ushort WallType;
+            public byte LiquidAmount;
+        }
+
+        private static TileSnapshot CaptureTile(int x, int y)
+        {
+            Tile tile = Framing.GetTileSafely(x, y);
+            return new TileSnapshot
+            {
+                X = x,
+                Y = y,
+                HasTile = tile.HasTile,
+                TileType = tile.TileType,
+                FrameX = tile.TileFrameX,
+                FrameY = tile.TileFrameY,
+                WallType = tile.WallType,
+                LiquidAmount = tile.LiquidAmount
+            };
+        }
+
+        private static void RestoreTile(TileSnapshot snapshot)
+        {
+            Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+            tile.HasTile = snapshot.HasTile;
+            tile.TileType = snapshot.TileType;
+            tile.TileFrameX = snapshot.FrameX;
+            tile.TileFrameY = snapshot.FrameY;
+            tile.WallType = snapshot.WallType;
+            tile.LiquidAmount = snapshot.LiquidAmount;
+        }
+
+        private static void TestDoorInteraction()
+        {
+            int doorX = Math.Max(10, Math.Min(Main.maxTilesX - 10, Main.maxTilesX / 2));
+            int doorY = 12;
+            var snapshots = new List<TileSnapshot>();
+            Vector2 oldPosition = _avatar.position;
+
+            try
+            {
+                for (int y = doorY; y <= doorY + 3; y++)
+                    snapshots.Add(CaptureTile(doorX, y));
+
+                for (int x = doorX - 1; x <= doorX + 1; x++)
+                    snapshots.Add(CaptureTile(x, doorY + 3));
+
+                for (int y = doorY; y <= doorY + 2; y++)
+                {
+                    Tile tile = Framing.GetTileSafely(doorX, y);
+                    tile.HasTile = false;
+                    tile.LiquidAmount = 0;
+                }
+
+                for (int x = doorX - 1; x <= doorX + 1; x++)
+                {
+                    Tile floor = Framing.GetTileSafely(x, doorY + 3);
+                    floor.HasTile = true;
+                    floor.TileType = TileID.WoodBlock;
+                    floor.LiquidAmount = 0;
+                }
+
+                bool placed = WorldGen.PlaceDoor(doorX, doorY, TileID.ClosedDoor);
+                Tile placedDoor = Framing.GetTileSafely(doorX, doorY);
+                if (!placed || !placedDoor.HasTile || !TileLoader.IsClosedDoor(placedDoor))
+                {
+                    Require(false, "test door placement");
+                    return;
+                }
+
+                _avatar.direction = 1;
+                _avatar.position = new Vector2(doorX * 16f - _avatar.width - 2f, doorY * 16f);
+                bool opened = InvokeBrain<bool>("TryOpenDoor", 1);
+                Tile after = Framing.GetTileSafely(doorX, doorY);
+                Require(opened && (!after.HasTile || !TileLoader.IsClosedDoor(after)),
+                    "server-side door interaction");
+            }
+            finally
+            {
+                _avatar.position = oldPosition;
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+            }
+        }
+
+        private static void TestBuffLifecycle()
+        {
+            _avatar.ClearBuff(BuffID.Swiftness);
+            _avatar.AddBuff(BuffID.Swiftness, 120);
+            int index = Array.IndexOf(_avatar.buffType, BuffID.Swiftness);
+            Require(index >= 0, "buff application");
+
+            if (index < 0)
+                return;
+
+            int before = _avatar.buffTime[index];
+            InvokeBrain<object>("UpdateAgentBuffTimers");
+            index = Array.IndexOf(_avatar.buffType, BuffID.Swiftness);
+            Require(index >= 0 && _avatar.buffTime[index] < before, "buff timer progression");
+
+            index = Array.IndexOf(_avatar.buffType, BuffID.Swiftness);
+            if (index >= 0)
+                _avatar.buffTime[index] = 1;
+
+            InvokeBrain<object>("UpdateAgentBuffTimers");
+            Require(Array.IndexOf(_avatar.buffType, BuffID.Swiftness) < 0, "buff expiration clears correct buff ID");
+        }
+
+        private static void TestBuffPotionConsumption()
+        {
+            _avatar.ClearBuff(BuffID.Swiftness);
+            _avatar.Brain.Character.TryAddItem(ItemID.SwiftnessPotion, 1);
+            _avatar.SynchronizeCharacter(_avatar.Brain.Character);
+
+            InvokeBrain<object>("TryUseBuffPotion");
+
+            Require(_avatar.Brain.Character.CountItem(ItemID.SwiftnessPotion) == 0,
+                "personal buff potion is consumed");
+            Require(Array.IndexOf(_avatar.buffType, BuffID.Swiftness) >= 0,
+                "personal buff potion applies its effect");
+        }
+
+        private static void TestMountActivation()
+        {
+            int mountItemType = ItemID.None;
+            int itemLimit = Math.Min(ItemLoader.ItemCount, ContentSamples.ItemsByType.Length);
+            for (int itemType = 1; itemType < itemLimit; itemType++)
+            {
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample == null || sample.IsAir || sample.mountType < 0 ||
+                    sample.mountType >= MountID.Count || MountID.Sets.Cart[sample.mountType])
+                    continue;
+
+                mountItemType = itemType;
+                break;
+            }
+
+            if (mountItemType <= ItemID.None)
+            {
+                Require(false, "mount item catalogue");
+                return;
+            }
+
+            Vector2 previousPosition = _avatar.position;
+            _avatar.Brain.Character.TryAddItem(mountItemType, 1);
+            _avatar.SynchronizeCharacter(_avatar.Brain.Character);
+            _avatar.wet = false;
+            _avatar.position = new Vector2(
+                Main.spawnTileX * 16f,
+                Math.Max(16f, ((float)Main.worldSurface - 20f) * 16f));
+
+            InvokeBrain<object>("TryMountForTravel");
+            Require(_avatar.mount.Active, "automatic surface mount activation");
+            _avatar.position = previousPosition;
+            _avatar.velocity = Vector2.Zero;
+        }
+
+        private static void TestSaveLoadRoundTrip()
+        {
+            TagCompound saved = _avatar.SaveAgentData();
+            var restored = new AgentPlayerAvatar();
+            restored.LoadAgentData(saved);
+
+            Require(restored.Brain.Character.Id == _avatar.Brain.Character.Id,
+                "personal identity save/load");
+            Require(restored.Brain.Character.CountItem(ItemID.Wood) ==
+                _avatar.Brain.Character.CountItem(ItemID.Wood),
+                "personal inventory save/load");
+            Require(restored.Brain.Character.CountItem(ItemID.SwiftnessPotion) ==
+                _avatar.Brain.Character.CountItem(ItemID.SwiftnessPotion),
+                "personal consumable state save/load");
+            Require(Array.IndexOf(restored.buffType, BuffID.Swiftness) >= 0,
+                "Player buff state save/load");
+        }
+
+        private static void TestWorldSaveCollection()
+        {
+            var savedWorld = new TagCompound();
+            ModContent.GetInstance<AgentPlayerWorldSystem>().SaveWorldData(savedWorld);
+
+            Require(savedWorld.ContainsKey(WorldAgentsKey), "world stores agent roster");
+            if (savedWorld.ContainsKey(WorldAgentsKey))
+                Require(savedWorld.GetList<TagCompound>(WorldAgentsKey).Count > 0,
+                    "world roster contains registered agent");
+        }
+
+        private static T InvokeBrain<T>(string methodName, params object[] arguments)
+        {
+            MethodInfo method = typeof(AgentBrain).GetMethod(
+                methodName, BindingFlags.Instance | BindingFlags.NonPublic);
+            if (method == null)
+                throw new MissingMethodException(typeof(AgentBrain).FullName, methodName);
+
+            object value = method.Invoke(_avatar.Brain, arguments);
+            if (typeof(T) == typeof(object))
+                return default;
+
+            return (T)value;
+        }
+
+        private static void Require(bool passed, string name)
+        {
+            if (passed)
+                Console.WriteLine("ORIAAI_GAMETEST_PASS: " + name);
+            else
+                Fail(name, "assertion returned false");
+        }
+
+        private static void Fail(string name, string detail)
+        {
+            _failures++;
+            Console.WriteLine("ORIAAI_GAMETEST_FAIL: " + name + " — " + detail);
+        }
+
+        private static void Finish()
+        {
+            if (_avatar != null)
+                AgentPlayerWorldSystem.RemoveAgent(_avatar);
+
+            AgentPlayerManager.SetPaused(false);
+            _running = false;
+            Console.WriteLine(_failures == 0
+                ? "ORIAAI_GAMETEST_DONE: PASS"
+                : "ORIAAI_GAMETEST_DONE: FAIL (" + _failures + " failures)");
+            _avatar = null;
+        }
+    }
+}
