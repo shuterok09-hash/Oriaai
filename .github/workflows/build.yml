@@ -191,7 +191,7 @@ jobs:
           $psi.RedirectStandardOutput = $true
           $psi.RedirectStandardError = $true
           # The test is started explicitly after the server reports readiness.
-          $psi.Environment['ORIAAI_GAMETEST'] = '0'
+          $psi.Environment['ORIAAI_GAMETEST'] = '1'
           $psi.Environment['ORIAAI_GAMETEST_RESULT_FILE'] = $resultFile
           $psi.Environment['ORIAAI_GAMETEST_PROGRESS_FILE'] = $progressFile
 
@@ -223,7 +223,7 @@ jobs:
             $stderrTask = $server.StandardError.ReadLineAsync()
             Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
 
-            $deadline = (Get-Date).AddMinutes(15)
+            $deadline = (Get-Date).AddMinutes(6)
             while ((Get-Date) -lt $deadline) {
               if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
                 $line = $stdoutTask.GetAwaiter().GetResult()
@@ -238,11 +238,17 @@ jobs:
                   }
 
                   if (-not $commandSent -and $line -match 'Server started') {
-                    Start-Sleep -Seconds 1
-                    $server.StandardInput.WriteLine('oriaai-test')
-                    $server.StandardInput.Flush()
                     $commandSent = $true
-                    Write-Host 'Sent dedicated-server console command: oriaai-test'
+                    $alreadyStarting = (Test-Path $progressFile) -and
+                      ((Get-Content $progressFile -Raw) -match 'ORIAAI_GAMETEST_STARTED')
+                    if (-not $alreadyStarting -and -not (Test-Path $resultFile)) {
+                      $server.StandardInput.WriteLine('oriaai-test')
+                      $server.StandardInput.Flush()
+                      Write-Host 'Queued dedicated-server console command: oriaai-test'
+                    }
+                    else {
+                      Write-Host 'Gameplay test already started by the in-game fallback hook.'
+                    }
                   }
 
                   $stdoutTask = $server.StandardOutput.ReadLineAsync()

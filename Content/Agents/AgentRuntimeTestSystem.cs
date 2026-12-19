@@ -26,6 +26,7 @@ namespace OriaAI.Content.Agents
         private static int _failures;
         private static bool _running;
         private static bool _startupAttempted;
+        private static bool _consoleStartRequested;
         private static string _resultFilePath;
         private static string _progressFilePath;
 
@@ -37,8 +38,9 @@ namespace OriaAI.Content.Agents
                 return;
             }
 
-            _startupAttempted = true;
-            Start();
+            // Console commands execute on the server input thread. Defer all
+            // world and Player mutations to the main game update thread.
+            _consoleStartRequested = true;
         }
 
         private static void Start()
@@ -106,6 +108,25 @@ namespace OriaAI.Content.Agents
 
         public override void PostUpdateEverything()
         {
+            if (_consoleStartRequested)
+            {
+                _consoleStartRequested = false;
+                if (!_running)
+                {
+                    _startupAttempted = true;
+                    Start();
+                }
+            }
+
+            // Fallback for CI environments where the server console input
+            // thread is unavailable. This hook executes on the game thread.
+            if (!_startupAttempted && Main.netMode == NetmodeID.Server &&
+                string.Equals(Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"), "1", StringComparison.Ordinal))
+            {
+                _startupAttempted = true;
+                Start();
+            }
+
             if (!_running)
                 return;
 
