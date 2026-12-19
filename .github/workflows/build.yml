@@ -69,15 +69,30 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $saveDir = Join-Path $env:RUNNER_TEMP 'tml-save'
+          $sourceDir = Join-Path $env:RUNNER_TEMP 'OriaAI'
           New-Item -ItemType Directory -Force -Path $saveDir | Out-Null
+          if (Test-Path $sourceDir) {
+            Remove-Item $sourceDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
+
+          # tModLoader requires the mod folder name to match its root namespace.
+          # The GitHub repository checkout folder is named Oriaai, but the code namespace is OriaAI.
+          Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -Force |
+            Where-Object { $_.Name -ne '.git' } |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $sourceDir -Recurse -Force }
+
           $tmlDll = Join-Path $env:TML_INSTALL_DIR 'tModLoader.dll'
           if (-not (Test-Path $tmlDll)) {
             throw "tModLoader.dll was not found at $tmlDll"
           }
+          if (-not (Test-Path (Join-Path $sourceDir 'build.txt')) -or -not (Test-Path (Join-Path $sourceDir 'OriaAI.cs'))) {
+            throw "Temporary mod source folder is incomplete: $sourceDir"
+          }
 
           Push-Location $env:TML_INSTALL_DIR
           try {
-            dotnet $tmlDll -build "$env:GITHUB_WORKSPACE" -tmlsavedirectory "$saveDir"
+            dotnet $tmlDll -build "$sourceDir" -tmlsavedirectory "$saveDir"
             if ($LASTEXITCODE -ne 0) {
               throw "tModLoader mod build failed (exit code $LASTEXITCODE)."
             }
@@ -171,17 +186,21 @@ jobs:
           }
 
           Write-Host "Enabling mod by exact package name: $enabledModName"
-          if ($enabledModName -notmatch '^[A-Za-z0-9_]+
+          $enabledJson = ConvertTo-Json -InputObject @($enabledModName) -Compress
+          $roundTrippedEnabledMods = ConvertFrom-Json -InputObject $enabledJson -NoEnumerate
+          if ($roundTrippedEnabledMods -isnot [array] -or $roundTrippedEnabledMods.Count -ne 1 -or $roundTrippedEnabledMods[0] -ne $enabledModName) {
+            throw "Generated enabled.json is not a flat string array: $enabledJson"
+          }
           [System.IO.File]::WriteAllText(
             $enabledFile,
             $enabledJson,
             [System.Text.UTF8Encoding]::new($false)
           )
-          Write-Host "Verified enabled.json payload: $enabledJson"
           $enabledOnDisk = [System.IO.File]::ReadAllText($enabledFile)
           if ($enabledOnDisk -cne $enabledJson) {
             throw 'enabled.json contents changed after writing.'
           }
+          Write-Host "Verified enabled.json payload: $enabledJson"
 
           if (Test-Path $worldFile) {
             Write-Host "Using cached CI world: $worldFile"
