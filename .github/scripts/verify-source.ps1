@@ -4,6 +4,7 @@ $requiredFiles = @(
     'OriaAI.cs',
     'build.txt',
     'Content/Agents/AgentCharacter.cs',
+    'Content/Agents/AgentPlayerAvatar.cs',
     'Content/Knowledge/TerrariaKnowledgeCatalog.cs',
     'Content/Knowledge/WorldKnowledgeGlobalTile.cs',
     'Content/Systems/WorldKnowledgeSystem.cs',
@@ -14,6 +15,7 @@ $requiredFiles = @(
     'Content/Agents/AgentLootSystem.cs',
     'Content/NPCs/WorldExplorer.cs',
     'Content/Systems/WorldExplorerManager.cs',
+    'Content/Systems/AgentPlayerWorldSystem.cs',
     'Content/Systems/OriaAIWorldSystem.cs',
     'Common/Players/OriaAIPlayer.cs',
     'UI/AgentManagerUI.cs',
@@ -45,6 +47,8 @@ $world = Get-Content 'Content/Systems/OriaAIWorldSystem.cs' -Raw
 $npc = Get-Content 'Content/NPCs/WorldExplorer.cs' -Raw
 $ui = Get-Content 'UI/AgentManagerUI.cs' -Raw
 $player = Get-Content 'Common/Players/OriaAIPlayer.cs' -Raw
+$avatar = Get-Content 'Content/Agents/AgentPlayerAvatar.cs' -Raw
+$playerWorld = Get-Content 'Content/Systems/AgentPlayerWorldSystem.cs' -Raw
 
 $checks = @(
     @{ Name = 'client/server packet handling'; Text = $root; Pattern = 'HandlePacket' },
@@ -52,6 +56,14 @@ $checks = @(
     @{ Name = 'persistent visual agent'; Text = $npc; Pattern = 'NeedSaving\(\)' },
     @{ Name = 'separate player-like character model'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'class AgentCharacter' },
     @{ Name = 'personal inventory and equipment'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'InventorySlotCount = 50' },
+    @{ Name = 'native Terraria Player avatar'; Text = $avatar; Pattern = 'class AgentPlayerAvatar : Player' },
+    @{ Name = 'native player equipment slots'; Text = $avatar; Pattern = 'SynchronizeVisibleEquipment' },
+    @{ Name = 'stable per-agent visual identity'; Text = $avatar; Pattern = 'ApplyStableAppearance' },
+    @{ Name = 'native player renderer'; Text = $playerWorld; Pattern = 'Main\.PlayerRenderer\.DrawPlayer' },
+    @{ Name = 'vanilla NPC player-target bridge'; Text = $playerWorld; Pattern = 'PreUpdateNPCs' },
+    @{ Name = 'vanilla projectile player bridge'; Text = $playerWorld; Pattern = 'PreUpdateProjectiles' },
+    @{ Name = 'temporary Main.player slots restored'; Text = $playerWorld; Pattern = 'RestorePlayers' },
+    @{ Name = 'avatar health forwarded to agent'; Text = $npc; Pattern = 'CapturePlayerAvatarState' },
     @{ Name = 'live item knowledge catalogue'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'ItemLoader\.ItemCount' },
     @{ Name = 'live recipe registry catalogue'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'Recipe\.numRecipes' },
     @{ Name = 'recipe ingredient index'; Text = (Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw); Pattern = 'RecipesByIngredient' },

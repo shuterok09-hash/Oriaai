@@ -8,6 +8,7 @@ using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace OriaAI.Content.NPCs
 {
@@ -62,6 +63,7 @@ namespace OriaAI.Content.NPCs
         };
 
         private AgentCharacter _character = new AgentCharacter();
+        private readonly AgentPlayerAvatar _playerAvatar = new AgentPlayerAvatar();
         private Vector2 _lastPosition;
         private bool _hasLastPosition;
         private float _distanceTravelled;
@@ -103,6 +105,8 @@ namespace OriaAI.Content.NPCs
         private int _naturalRegenTimer;
 
         public AgentCharacter Character => _character;
+        public AgentPlayerAvatar PlayerAvatar => _playerAvatar;
+        public bool IsKnockedOut => _isKnockedOut;
         public int InventoryItemCount => _character.InventoryItemCount;
         public int TerrainTypesDiscovered => _character.KnownTileTypeCount;
         public int VisitedRegions => _character.VisitedRegionCount;
@@ -143,11 +147,21 @@ namespace OriaAI.Content.NPCs
             NPC.lavaImmune = false;
             _lastKnownNpcLife = NPC.life;
             NPC.GivenName = _character.Name;
+            _playerAvatar.Synchronize(_character, NPC, _isKnockedOut);
             NPC.netUpdate = true;
         }
 
-        // Reuse a built-in sprite so the mod has no binary art dependency.
+        // Fallback texture when the native Player renderer cannot obtain a free slot.
         public override string Texture => $"Terraria/Images/NPC_{NPCID.Guide}";
+
+        public override bool PreDraw(SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
+        {
+            if (Main.dedServ)
+                return true;
+
+            _playerAvatar.Synchronize(_character, NPC, _isKnockedOut);
+            return !AgentPlayerWorldSystem.DrawPlayerAvatar(_playerAvatar);
+        }
 
         public override void SetStaticDefaults()
         {
@@ -184,8 +198,14 @@ namespace OriaAI.Content.NPCs
 
         public override bool CheckDead()
         {
+            BeginKnockout();
+            return false;
+        }
+
+        private void BeginKnockout()
+        {
             if (_isKnockedOut)
-                return false;
+                return;
 
             _isKnockedOut = true;
             _recoveryTimer = 360;
@@ -196,8 +216,62 @@ namespace OriaAI.Content.NPCs
             NPC.velocity = Vector2.Zero;
             _lastKnownNpcLife = 1;
             _goalPlanSummary = "Agent is downed. Recovering before continuing its own plan.";
+            _playerAvatar.dead = true;
+            _playerAvatar.statLife = 0;
             NPC.netUpdate = true;
-            return false;
+        }
+
+        public void CapturePlayerAvatarState(AgentPlayerAvatar avatar)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient || avatar == null || _isKnockedOut)
+                return;
+
+            int maximumLife = Math.Max(1, _character.MaxLife);
+            if (avatar.dead || avatar.statLife <= 0)
+            {
+                BeginKnockout();
+                return;
+            }
+
+            int playerLife = Math.Max(0, Math.Min(maximumLife, avatar.statLife));
+            int npcLife = Math.Max(0, Math.Min(maximumLife, NPC.life));
+            int sharedLife = Math.Min(playerLife, npcLife);
+            if (sharedLife <= 0)
+            {
+                BeginKnockout();
+                return;
+            }
+
+            if (sharedLife < _character.Life)
+                _character.RecordDamage(_character.Life - sharedLife);
+            else if (sharedLife > _character.Life)
+                _character.Life = sharedLife;
+
+            bool npcHealthChanged = NPC.life != sharedLife;
+            NPC.lifeMax = maximumLife;
+            NPC.life = sharedLife;
+            NPC.defense = Math.Max(0, _character.EquippedDefense);
+            _lastKnownNpcLife = sharedLife;
+            avatar.statLife = sharedLife;
+            avatar.statLifeMax = maximumLife;
+            avatar.statLifeMax2 = maximumLife;
+            if (npcHealthChanged)
+                NPC.netUpdate = true;
+        }
+
+        private void SynchronizePlayerVitalsFromCharacter()
+        {
+            _playerAvatar.statLifeMax = Math.Max(1, _character.MaxLife);
+            _playerAvatar.statLifeMax2 = _playerAvatar.statLifeMax;
+            _playerAvatar.statLife = _isKnockedOut
+                ? 0
+                : Math.Max(1, Math.Min(_playerAvatar.statLifeMax, _character.Life));
+            _playerAvatar.statManaMax = Math.Max(0, _character.MaxMana);
+            _playerAvatar.statManaMax2 = _playerAvatar.statManaMax;
+            _playerAvatar.statMana = Math.Max(0, Math.Min(_playerAvatar.statManaMax, _character.Mana));
+            _playerAvatar.statDefense = 0;
+            _playerAvatar.statDefense += Math.Max(0, _character.EquippedDefense);
+            _playerAvatar.dead = _isKnockedOut;
         }
 
         private void SyncCharacterVitalsFromNpc()
@@ -226,6 +300,7 @@ namespace OriaAI.Content.NPCs
             NPC.defense = Math.Max(0, _character.EquippedDefense);
             NPC.life = _character.Life;
             _lastKnownNpcLife = NPC.life;
+            SynchronizePlayerVitalsFromCharacter();
         }
 
         private void UpdateKnockoutRecovery()
@@ -299,9 +374,11 @@ namespace OriaAI.Content.NPCs
             if (Main.netMode == NetmodeID.MultiplayerClient)
                 return;
 
+            CapturePlayerAvatarState(_playerAvatar);
             if (_isKnockedOut)
             {
                 UpdateKnockoutRecovery();
+                SynchronizePlayerVitalsFromCharacter();
                 return;
             }
 
@@ -1408,6 +1485,7 @@ namespace OriaAI.Content.NPCs
             NPC.direction = NPC.ai[1] < 0f ? -1 : 1;
             NPC.spriteDirection = NPC.direction;
             _hasLastPosition = false;
+            _playerAvatar.Synchronize(_character, NPC, _isKnockedOut);
         }
     }
 }
