@@ -614,6 +614,25 @@ namespace OriaAI.Content.Agents
             return false;
         }
 
+        /// <summary>
+        /// Returns -1 to climb up, 1 to climb down, or 0 when no vertical
+        /// rope movement is needed. This deliberately does not require the
+        /// Player to be grounded: an attached climber is not grounded.
+        /// </summary>
+        private int GetRopeTraversalDirection(int currentY)
+        {
+            if (_plannedTargetY < 0 || !IsNearRope())
+                return 0;
+
+            if (_plannedTargetY < currentY - 2)
+                return -1;
+
+            if (_plannedTargetY > currentY + 2)
+                return 1;
+
+            return 0;
+        }
+
         private bool TryOpenDoor(int direction)
         {
             if (_doorActionTimer > 0)
@@ -1584,6 +1603,7 @@ namespace OriaAI.Content.Agents
 
             Vector2 feetProbe = _player.position + new Vector2(2f, _player.height);
             bool grounded = _collideY || Collision.SolidCollision(feetProbe, _player.width - 4, 4);
+            int currentY = (int)((_player.position.Y + _player.height) / 16f);
 
             if (_collideX)
                 _stuckTimer++;
@@ -1609,7 +1629,6 @@ namespace OriaAI.Content.Agents
             }
             else if (grounded)
             {
-                int currentY = (int)((_player.position.Y + _player.height) / 16f);
                 if (routeJump)
                 {
                     _playerJumpRequested = true;
@@ -1621,15 +1640,6 @@ namespace OriaAI.Content.Agents
                 {
                     _playerDownRequested = true;
                     _playerJumpRequested = true;
-                }
-
-                bool nearRope = IsNearRope();
-                if (nearRope && _plannedTargetY >= 0)
-                {
-                    if (_plannedTargetY < currentY - 2)
-                        _playerUpRequested = true;
-                    else if (_plannedTargetY > currentY + 2)
-                        _playerDownRequested = true;
                 }
 
                 bool wallAhead = HasWallAhead(direction);
@@ -1656,6 +1666,14 @@ namespace OriaAI.Content.Agents
                     _playerJumpRequested = true;
                 }
             }
+
+            // Rope input must be evaluated after the grounded-only obstacle
+            // logic so an attached or airborne Player can keep climbing.
+            int ropeDirection = GetRopeTraversalDirection(currentY);
+            if (ropeDirection < 0)
+                _playerUpRequested = true;
+            else if (ropeDirection > 0)
+                _playerDownRequested = true;
 
             _player.direction = direction;
             _ai[1] = direction;
