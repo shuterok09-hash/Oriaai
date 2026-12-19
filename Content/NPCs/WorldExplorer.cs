@@ -93,6 +93,9 @@ namespace OriaAI.Content.NPCs
         private int _navigationTargetX = -1;
         private int _navigationTargetY = -1;
         private int _torchPlacementTimer;
+        private int _craftingTimer;
+        private int _bossAttackTimer;
+        private int _bossNavigationRefresh;
         private int _chestLootTimer;
 
         public AgentCharacter Character => _character;
@@ -190,6 +193,8 @@ namespace OriaAI.Content.NPCs
             }
             UpdateSurvival();
             UpdateAutonomousPlan();
+            UpdateCraftingBrain();
+            UpdateBossCombat();
             RunExplorationBrain();
         }
 
@@ -499,6 +504,125 @@ namespace OriaAI.Content.NPCs
             {
                 _character.TryAutoEquipBest();
                 NPC.netUpdate = true;
+            }
+        }
+
+        private void UpdateCraftingBrain()
+        {
+            if (_craftingTimer > 0)
+            {
+                _craftingTimer--;
+                return;
+            }
+
+            _craftingTimer = 45;
+            if ((_plannedGoalType != AgentGoalType.CraftUpgrade &&
+                 _plannedGoalType != AgentGoalType.PrepareForBoss) ||
+                _plannedGoalItemType <= ItemID.None)
+                return;
+
+            int tileX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(NPC.Center.X / 16f)));
+            int tileY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((NPC.position.Y + NPC.height) / 16f)));
+            AgentCraftResult result = AgentCraftingSystem.TryCraftDependencyStep(
+                _character, _plannedGoalItemType, tileX, tileY);
+
+            if (result.Kind == AgentCraftResultKind.Crafted)
+            {
+                _character.TryAutoEquipBest();
+                _goalPlanSummary = result.Summary;
+                _plannerTimer = 0;
+                _navigationRoute.Clear();
+                NPC.netUpdate = true;
+            }
+            else if (result.Kind == AgentCraftResultKind.NeedsStation &&
+                result.StationX >= 0 && result.StationY >= 0)
+            {
+                _plannedTargetX = result.StationX;
+                _plannedTargetY = result.StationY;
+                _navigationTargetX = -1;
+                _navigationRefreshTimer = 0;
+                _goalPlanSummary = result.Summary;
+                NPC.netUpdate = true;
+            }
+        }
+
+        private void UpdateBossCombat()
+        {
+            if (_bossAttackTimer > 0)
+                _bossAttackTimer--;
+
+            int tileX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(NPC.Center.X / 16f)));
+            int tileY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((NPC.position.Y + NPC.height) / 16f)));
+            if (!AgentBossProgressionSystem.TryFindActiveBoss(tileX, tileY, out NPC boss))
+                return;
+
+            int targetX = (int)(boss.Center.X / 16f);
+            int targetY = (int)(boss.Center.Y / 16f);
+            if (_plannedGoalType != AgentGoalType.DefeatBoss ||
+                _plannedTargetX != targetX || _plannedTargetY != targetY)
+            {
+                _plannedGoalType = AgentGoalType.DefeatBoss;
+                _plannedGoalItemType = boss.type;
+                _plannedTargetX = targetX;
+                _plannedTargetY = targetY;
+                _navigationTargetX = -1;
+                _navigationRefreshTimer = 0;
+                _goalPlanSummary = "Engaging " + Lang.GetNPCNameValue(boss.type) + ".";
+                _character.SetGoal(AgentGoalType.DefeatBoss, boss.type, targetX, targetY);
+                NPC.netUpdate = true;
+            }
+
+            if (_bossAttackTimer > 0 || boss.dontTakeDamage || boss.immortal)
+                return;
+
+            int weaponType = _character.GetBestWeaponItemType(preferRanged: true);
+            if (weaponType <= ItemID.None || weaponType >= ItemLoader.ItemCount)
+                return;
+
+            Item weapon = ContentSamples.ItemsByType[weaponType];
+            if (weapon == null || weapon.damage <= 0)
+                return;
+
+            Vector2 toBoss = boss.Center - NPC.Center;
+            float distance = toBoss.Length();
+            int cooldown = Math.Max(18, Math.Min(90, weapon.useTime > 0 ? weapon.useTime : 30));
+
+            if (weapon.shoot > ProjectileID.None)
+            {
+                if (!_character.TryConsumeAmmoForWeapon(weaponType, out int projectileType, out int bonusDamage))
+                    return;
+
+                if (distance > 1200f)
+                    return;
+
+                Vector2 velocity = distance > 0.1f
+                    ? Vector2.Normalize(toBoss) * Math.Max(6f, weapon.shootSpeed)
+                    : Vector2.UnitX * Math.Max(6f, weapon.shootSpeed);
+                int damage = Math.Max(1, weapon.damage + bonusDamage);
+                int projectileIndex = Projectile.NewProjectile(
+                    NPC.GetSource_FromAI(), NPC.Center, velocity, projectileType,
+                    damage, weapon.knockBack, Main.myPlayer);
+
+                if (projectileIndex >= 0 && projectileIndex < Main.maxProjectiles)
+                {
+                    Projectile projectile = Main.projectile[projectileIndex];
+                    projectile.friendly = true;
+                    projectile.hostile = false;
+                    projectile.netUpdate = true;
+                    _bossAttackTimer = cooldown;
+                }
+            }
+            else if (distance <= 56f)
+            {
+                var hit = new NPC.HitInfo
+                {
+                    Damage = Math.Max(1, weapon.damage),
+                    Knockback = weapon.knockBack,
+                    HitDirection = NPC.direction == 0 ? 1 : NPC.direction,
+                    Crit = false
+                };
+                boss.StrikeNPC(hit);
+                _bossAttackTimer = cooldown;
             }
         }
 
@@ -844,7 +968,10 @@ namespace OriaAI.Content.NPCs
             else
             {
                 bool hasGlobalTarget = (_plannedGoalType == AgentGoalType.GatherResource ||
-                    _plannedGoalType == AgentGoalType.FindStructure) &&
+                    _plannedGoalType == AgentGoalType.FindStructure ||
+                    _plannedGoalType == AgentGoalType.CraftUpgrade ||
+                    _plannedGoalType == AgentGoalType.PrepareForBoss ||
+                    _plannedGoalType == AgentGoalType.DefeatBoss) &&
                     _plannedTargetX >= 0 && _plannedTargetY >= 0;
                 if (hasGlobalTarget)
                 {

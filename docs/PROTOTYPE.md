@@ -47,3 +47,12 @@ Global navigation now computes bounded A* routes over sampled open-space cells (
 ## Stage 6 — collection and survival
 
 Agents classify useful vanilla and modded drops from loaded item samples, collect them into their own inventory, and auto-equip better armor, accessories, weapons and tools. Drops near active human players are deliberately left alone. Agents search nearby unlocked chests that are not open by a player, move useful stacks into their own inventory, and synchronize changed chest slots in multiplayer. Each agent remembers searched chest coordinates. Personal healing potions use a 60-second cooldown and cave torches are placed from the agent's own torch supply. This does not yet model every Terraria hazard, buff effect, or full Player interaction.
+
+
+## Stages 7+8 — crafting and boss progression
+
+Agents now execute live tModLoader recipes against their own personal inventory, including ingredient-group alternatives, recipe conditions, required stations, ingredient quantity callbacks and OnCraft hooks. Crafting never calls Recipe.Create against Main.LocalPlayer. Crafting stations are indexed globally and upgrade chains can navigate to a required station. Better crafted gear is auto-equipped.
+
+The progression planner gates pickaxe upgrades around Skeletron, Wall of Flesh, the mechanical bosses and Plantera, then selects Golem, Cultist and Moon Lord as later milestones. Agents target active bosses and attack using their own equipped weapon and personal ammunition. Summoning items are consumed from the agent's own inventory and NPC.SpawnOnPlayer is used only when an active player is nearby so vanilla server synchronization remains authoritative.
+
+Limitations: NPCs are still not real Terraria Player entities and are currently invulnerable. Boss spawning is a best-effort vanilla encounter handoff; complex arena conditions, Plantera bulb behavior, multi-part bosses, the Lunar Pillars and Moon Lord need runtime validation in a live world. This build proves compilation and source structure, not an end-to-end boss clear.

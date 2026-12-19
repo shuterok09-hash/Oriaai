@@ -41,43 +41,33 @@ namespace OriaAI.Content.Agents
 
             UpdateProgressionStage(character);
             int targetTool = SelectNextPickaxe(character.BestPickaxePower);
-            if (targetTool < 0)
-            {
-                return new AgentGoalPlan
-                {
-                    Goal = AgentGoalType.PrepareForBoss,
-                    GoalItemType = ItemID.None,
-                    TargetX = -1,
-                    TargetY = -1,
-                    Summary = "Progression gate: the next tool tier depends on a boss milestone."
-                };
-            }
-
-            if (targetTool == ItemID.None)
-            {
-                return new AgentGoalPlan
-                {
-                    Goal = NPC.downedMoonlord ? AgentGoalType.ExploreWorld : AgentGoalType.PrepareForBoss,
-                    GoalItemType = ItemID.None,
-                    TargetX = -1,
-                    TargetY = -1,
-                    Summary = NPC.downedMoonlord
-                        ? "Moon Lord is defeated; continue independent world discovery."
-                        : "Current pickaxe tier is complete; next progression milestone is a boss gate."
-                };
-            }
+            if (targetTool < 0 || targetTool == ItemID.None)
+                return CreateBossGoalPlan(character, fromTileX, fromTileY);
 
             IngredientPlan materials = EvaluateItem(character, targetTool, 1, 0, new HashSet<int>());
             string targetName = Lang.GetItemNameValue(targetTool);
             if (materials == null || materials.MissingItemType <= ItemID.None)
             {
+                AgentCraftResult craft = AgentCraftingSystem.TryCraftDependencyStep(
+                    character, targetTool, fromTileX, fromTileY);
+                if (craft.Kind == AgentCraftResultKind.Crafted)
+                {
+                    character.TryAutoEquipBest();
+                    return new AgentGoalPlan
+                    {
+                        Goal = AgentGoalType.CraftUpgrade,
+                        GoalItemType = targetTool,
+                        Summary = craft.Summary + " Continue crafting the remaining upgrade chain."
+                    };
+                }
+
                 return new AgentGoalPlan
                 {
                     Goal = AgentGoalType.CraftUpgrade,
                     GoalItemType = targetTool,
-                    TargetX = -1,
-                    TargetY = -1,
-                    Summary = "Upgrade plan: " + targetName + " — recipe materials are in personal inventory; crafting execution is a later stage."
+                    TargetX = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationX : -1,
+                    TargetY = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationY : -1,
+                    Summary = craft.Summary ?? ("Upgrade plan: " + targetName + " — materials gathered; craft at the required station.")
                 };
             }
 
@@ -87,6 +77,11 @@ namespace OriaAI.Content.Agents
             {
                 targetX = resource.X;
                 targetY = resource.Y;
+            }
+            else if (WorldKnowledgeSystem.TryFindNearestChestWithItem(materials.MissingItemType, fromTileX, fromTileY, out int chestX, out int chestY))
+            {
+                targetX = chestX;
+                targetY = chestY;
             }
 
             string missingName = Lang.GetItemNameValue(materials.MissingItemType);
@@ -100,6 +95,53 @@ namespace OriaAI.Content.Agents
                 Summary = "Upgrade plan: " + targetName + " ← gather " +
                     materials.MissingAmount + " " + missingName +
                     (targetX >= 0 ? " · world target " + targetX + "," + targetY : " · explore for this material")
+            };
+        }
+
+        private static AgentGoalPlan CreateBossGoalPlan(AgentCharacter character, int fromTileX, int fromTileY)
+        {
+            AgentBossPlan boss = AgentBossProgressionSystem.CreatePlan(character, fromTileX, fromTileY);
+            if (boss == null)
+                return new AgentGoalPlan { Goal = AgentGoalType.ExploreWorld, Summary = "Explore the world." };
+
+            if (boss.SummonItemType > ItemID.None)
+            {
+                IngredientPlan summonMaterials = EvaluateItem(
+                    character, boss.SummonItemType, 1, 0, new HashSet<int>());
+                if (summonMaterials != null && summonMaterials.MissingItemType > ItemID.None)
+                {
+                    int targetX = -1;
+                    int targetY = -1;
+                    if (WorldKnowledgeSystem.TryFindNearestOre(summonMaterials.MissingItemType, fromTileX, fromTileY, out WorldResourceLocation ore))
+                    {
+                        targetX = ore.X;
+                        targetY = ore.Y;
+                    }
+                    else if (WorldKnowledgeSystem.TryFindNearestChestWithItem(summonMaterials.MissingItemType, fromTileX, fromTileY, out int chestX, out int chestY))
+                    {
+                        targetX = chestX;
+                        targetY = chestY;
+                    }
+
+                    return new AgentGoalPlan
+                    {
+                        Goal = AgentGoalType.GatherResource,
+                        GoalItemType = summonMaterials.MissingItemType,
+                        TargetX = targetX,
+                        TargetY = targetY,
+                        Summary = "Boss preparation: " + boss.Summary + " · gather " +
+                            summonMaterials.MissingAmount + " " + Lang.GetItemNameValue(summonMaterials.MissingItemType)
+                    };
+                }
+            }
+
+            return new AgentGoalPlan
+            {
+                Goal = boss.Goal,
+                GoalItemType = boss.SummonItemType,
+                TargetX = boss.TargetX,
+                TargetY = boss.TargetY,
+                Summary = boss.Summary
             };
         }
 
@@ -144,6 +186,9 @@ namespace OriaAI.Content.Agents
                         return candidate;
                 }
 
+                if (currentPower < 100 && !NPC.downedBoss3)
+                    return -1;
+
                 if (currentPower < 100)
                     return ItemID.MoltenPickaxe;
                 return ItemID.None;
@@ -166,6 +211,9 @@ namespace OriaAI.Content.Agents
                     ItemID.AdamantiteOre, ItemID.AdamantitePickaxe,
                     ItemID.TitaniumOre, ItemID.TitaniumPickaxe,
                     ItemID.AdamantitePickaxe);
+
+            if (currentPower >= 180 && !NPC.downedPlantBoss)
+                return -1;
 
             if (currentPower < 200)
                 return ItemID.ChlorophytePickaxe;

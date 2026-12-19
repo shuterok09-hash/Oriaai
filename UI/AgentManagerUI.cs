@@ -120,6 +120,7 @@ namespace OriaAI.UI
                 report.AppendLine("  Stage: " + character.ProgressionStage + " · HP " + character.Life + "/" + character.MaxLife + " · MP " + character.Mana + "/" + character.MaxMana);
                 report.AppendLine("  Inventory: " + character.InventoryItemCount + " items · " + character.GetInventorySummary());
                 report.AppendLine("  Pickaxe: " + explorer.PickaxeName + " (" + explorer.PickaxePower + "%) · regions: " + explorer.VisitedRegions);
+                report.AppendLine("  Equipment: " + character.GetEquipmentSummary() + " · defense " + character.EquippedDefense);
                 report.AppendLine("  Plan: " + explorer.GoalPlanSummary);
                 report.AppendLine("  Navigation: " + explorer.NavigationStatus);
                 report.AppendLine("  Survival: " + explorer.SurvivalStatus + " · HP potions cooldown " + character.HealingPotionCooldown);
