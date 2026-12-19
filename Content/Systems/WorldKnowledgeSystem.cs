@@ -85,6 +85,7 @@ namespace OriaAI.Content.Systems
     {
         private const int RegionSize = 64;
         private const int TilesPerTick = 4096;
+        private const int MapSchemaVersion = 2;
         private const string ScanCursorTag = "oriaMapScanCursor";
         private const string ScanCompleteTag = "oriaMapScanComplete";
 
@@ -658,6 +659,7 @@ namespace OriaAI.Content.Systems
 
         public override void SaveWorldData(TagCompound tag)
         {
+            tag["mapSchemaVersion"] = MapSchemaVersion;
             tag["mapWidth"] = _worldWidth;
             tag["mapHeight"] = _worldHeight;
             tag[ScanCursorTag] = _scanCursor;
@@ -692,6 +694,13 @@ namespace OriaAI.Content.Systems
         public override void LoadWorldData(TagCompound tag)
         {
             ResetAll();
+            if (!tag.ContainsKey("mapSchemaVersion") || tag.GetInt("mapSchemaVersion") < MapSchemaVersion)
+            {
+                EnsureMapDimensions();
+                ResetScan();
+                return;
+            }
+
             if (!tag.ContainsKey("mapWidth") || !tag.ContainsKey("mapHeight"))
             {
                 EnsureMapDimensions();

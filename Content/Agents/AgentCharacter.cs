@@ -532,7 +532,11 @@ namespace OriaAI.Content.Agents
                 if (preferRanged && !ranged)
                     score /= 2L;
                 if (sample.useAmmo > 0 && !HasAmmoFor(sample.useAmmo))
+                {
+                    if (preferRanged)
+                        continue;
                     score /= 3L;
+                }
 
                 if (score > bestScore)
                 {

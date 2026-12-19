@@ -222,34 +222,45 @@ namespace OriaAI.Content.Agents
 
         private static int FindMissingStation(RecipeKnowledge recipe, int tileX, int tileY)
         {
-            if (recipe.RequiredTileTypes == null)
+            if (recipe.RequiredTileTypes == null || recipe.RequiredTileTypes.Length == 0)
                 return -1;
 
+            // Multiple requiredTile entries represent alternate compatible stations:
+            // a single nearby station is enough to satisfy the recipe.
             foreach (int stationType in recipe.RequiredTileTypes)
             {
-                bool found = false;
-                for (int x = Math.Max(1, tileX - 5); x <= Math.Min(Main.maxTilesX - 2, tileX + 5) && !found; x++)
+                for (int x = Math.Max(1, tileX - 5); x <= Math.Min(Main.maxTilesX - 2, tileX + 5); x++)
                 {
                     for (int y = Math.Max(1, tileY - 5); y <= Math.Min(Main.maxTilesY - 2, tileY + 5); y++)
                     {
                         Tile tile = Framing.GetTileSafely(x, y);
                         if (!tile.HasTile)
                             continue;
-
                         if (tile.TileType == stationType ||
                             TileLoader.GetTile(tile.TileType)?.AdjTiles.Contains(stationType) == true)
-                        {
-                            found = true;
-                            break;
-                        }
+                            return -1;
                     }
                 }
-
-                if (!found)
-                    return stationType;
             }
 
-            return -1;
+            int nearestStationType = recipe.RequiredTileTypes[0];
+            long bestDistance = long.MaxValue;
+            foreach (int stationType in recipe.RequiredTileTypes)
+            {
+                if (!WorldKnowledgeSystem.TryFindNearestCraftingStation(
+                    stationType, tileX, tileY, out WorldPointOfInterest point))
+                    continue;
+
+                long dx = point.X - tileX;
+                long dy = point.Y - tileY;
+                long distance = dx * dx + dy * dy;
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    nearestStationType = stationType;
+                }
+            }
+            return nearestStationType;
         }
 
         private static AgentCraftResult Execute(
