@@ -144,9 +144,37 @@ jobs:
             }
           }
 
+          # enabled.json must use the exact internal TmodFile.Name from the
+          # package header. It is not necessarily the same casing as the .tmod filename.
+          $packageStream = [System.IO.File]::OpenRead($modFile)
+          $packageReader = [System.IO.BinaryReader]::new($packageStream)
+          try {
+            $magic = [System.Text.Encoding]::ASCII.GetString($packageReader.ReadBytes(4))
+            if ($magic -ne 'TMOD') {
+              throw "Invalid tModLoader package header: $magic"
+            }
+
+            $null = $packageReader.ReadString() # tModLoader version
+            $null = $packageReader.ReadBytes(20) # package hash
+            $null = $packageReader.ReadBytes(256) # signature
+            $null = $packageReader.ReadInt32() # package data length
+            $enabledModName = $packageReader.ReadString()
+            $null = $packageReader.ReadString() # mod version
+          }
+          finally {
+            $packageReader.Dispose()
+            $packageStream.Dispose()
+          }
+
+          if ([string]::IsNullOrWhiteSpace($enabledModName)) {
+            throw 'The packaged mod does not declare an internal name.'
+          }
+
+          Write-Host "Enabling mod by exact package name: $enabledModName"
+          $enabledJson = ConvertTo-Json -InputObject @($enabledModName) -Compress -AsArray
           [System.IO.File]::WriteAllText(
             $enabledFile,
-            '["OriaAI"]',
+            $enabledJson,
             [System.Text.UTF8Encoding]::new($false)
           )
 
