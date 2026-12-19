@@ -116,10 +116,10 @@ $checks = @(
     @{ Name = 'personal buff consumables'; Text = $brain; Pattern = 'TryUseBuffPotion' },
     @{ Name = 'Player buffs persist to world saves'; Text = $brain; Pattern = 'SavePlayerBuffs|LoadPlayerBuffs' },
     @{ Name = 'Player buffs synchronize over multiplayer'; Text = $brain; Pattern = 'WritePlayerBuffs|ReadPlayerBuffs' },
-    @{ Name = 'expired buff clears by buff ID'; Text = $brain; Pattern = '_player\\.ClearBuff\\(buffType\\)' },
-    @{ Name = 'door state synchronizes through tile updates'; Text = $brain; Pattern = 'NetMessage\\.SendTileSquare' },
+    @{ Name = 'expired buff clears by buff ID'; Text = $brain; Pattern = '_player\.ClearBuff\(buffType\)' },
+    @{ Name = 'door state synchronizes through tile updates'; Text = $brain; Pattern = 'NetMessage\.SendTileSquare' },
     @{ Name = 'headless runtime tests require explicit environment flag'; Text = $runtimeTestSystem; Pattern = 'ORIAAI_GAMETEST' },
-    @{ Name = 'headless runtime tests only run on dedicated server'; Text = $runtimeTestSystem; Pattern = 'Main\\.netMode == NetmodeID\\.Server' },
+    @{ Name = 'headless runtime tests only run on dedicated server'; Text = $runtimeTestSystem; Pattern = 'Main\.netMode == NetmodeID\.Server' },
     @{ Name = 'runtime test verifies Player input mapping'; Text = $runtimeTestSystem; Pattern = 'native Player control mapping' },
     @{ Name = 'runtime test verifies Player input reset'; Text = $runtimeTestSystem; Pattern = 'native Player control reset' },
     @{ Name = 'runtime test checks native Player movement'; Text = $runtimeTestSystem; Pattern = 'native Player.Update movement' },
@@ -132,7 +132,7 @@ $checks = @(
     @{ Name = 'runtime test removes its temporary agent'; Text = $playerWorld; Pattern = 'public static bool RemoveAgent' },
     @{ Name = 'runtime test restores world tiles after door test'; Text = $runtimeTestSystem; Pattern = 'RestoreTile|TileSnapshot' },
     @{ Name = 'runtime test checks buff serialization'; Text = $runtimeTestSystem; Pattern = 'Player buff state save/load' },
-    @{ Name = 'runtime test uses temporary generated world'; Text = $runtimeTestSystem; Pattern = 'WorldGen\\.PlaceDoor|Main\\.maxTilesX / 2' },
+    @{ Name = 'runtime test uses temporary generated world'; Text = $runtimeTestSystem; Pattern = 'WorldGen\.PlaceDoor|Main\.maxTilesX / 2' },
     @{ Name = 'runtime test reports a machine-readable final result'; Text = $runtimeTestSystem; Pattern = 'ORIAAI_GAMETEST_DONE: PASS' }
 )
 
