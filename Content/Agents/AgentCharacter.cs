@@ -55,13 +55,15 @@ namespace OriaAI.Content.Agents
         public const int InventorySlotCount = 50;
         public const int EquipmentSlotCount = 10;
         public const int MaximumStack = 9999;
-        private const int SaveSchemaVersion = 1;
+        private const int SaveSchemaVersion = 2;
 
         private readonly AgentItemStack[] _inventory = new AgentItemStack[InventorySlotCount];
         private readonly AgentItemStack[] _equipment = new AgentItemStack[EquipmentSlotCount];
         private readonly HashSet<int> _knownTileTypes = new HashSet<int>();
         private readonly HashSet<int> _visitedRegions = new HashSet<int>();
         private readonly HashSet<int> _defeatedBossTypes = new HashSet<int>();
+        private readonly HashSet<int> _searchedChestKeys = new HashSet<int>();
+        private int _healingPotionCooldown;
 
         public string Id { get; private set; }
         public string Name { get; set; }
@@ -77,6 +79,27 @@ namespace OriaAI.Content.Agents
         public int ResourcesCollected { get; private set; }
         public int ItemsCrafted { get; private set; }
         public int BossesDefeated => _defeatedBossTypes.Count;
+        public int SearchedChestCount => _searchedChestKeys.Count;
+        public int TorchCount => CountItem(ItemID.Torch);
+        public int HealingPotionCount =>
+            CountItem(ItemID.LesserHealingPotion) +
+            CountItem(ItemID.HealingPotion) +
+            CountItem(ItemID.GreaterHealingPotion) +
+            CountItem(ItemID.SuperHealingPotion);
+        public int HealingPotionCooldown => _healingPotionCooldown;
+        public int EquippedDefense
+        {
+            get
+            {
+                int defense = 0;
+                foreach (AgentItemStack item in _equipment)
+                {
+                    if (!item.IsEmpty && ContentSamples.ItemsByType[item.ItemType] != null)
+                        defense += ContentSamples.ItemsByType[item.ItemType].defense;
+                }
+                return defense;
+            }
+        }
         public int KnownTileTypeCount => _knownTileTypes.Count;
         public int VisitedRegionCount => _visitedRegions.Count;
         public IReadOnlyCollection<int> DefeatedBossTypes => _defeatedBossTypes;
@@ -165,6 +188,19 @@ namespace OriaAI.Content.Agents
                     }
                 }
 
+                foreach (AgentItemStack item in _equipment)
+                {
+                    if (item.IsEmpty)
+                        continue;
+
+                    int power = GetPickaxePower(item.ItemType);
+                    if (power > bestPower)
+                    {
+                        bestPower = power;
+                        bestType = item.ItemType;
+                    }
+                }
+
                 return bestType;
             }
         }
@@ -175,6 +211,12 @@ namespace OriaAI.Content.Agents
             {
                 int bestPower = 0;
                 foreach (AgentItemStack item in _inventory)
+                {
+                    if (!item.IsEmpty)
+                        bestPower = Math.Max(bestPower, GetPickaxePower(item.ItemType));
+                }
+
+                foreach (AgentItemStack item in _equipment)
                 {
                     if (!item.IsEmpty)
                         bestPower = Math.Max(bestPower, GetPickaxePower(item.ItemType));
@@ -199,6 +241,23 @@ namespace OriaAI.Content.Agents
             TryAddItem(ItemID.CopperShortsword, 1);
             TryAddItem(ItemID.Torch, 20);
             TryAddItem(ItemID.Wood, 30);
+        }
+
+        public bool CanAcceptItem(int itemType, int amount, byte prefix = 0)
+        {
+            if (itemType <= ItemID.None || amount <= 0)
+                return false;
+
+            for (int i = 0; i < _inventory.Length; i++)
+            {
+                AgentItemStack slot = _inventory[i];
+                if (slot.IsEmpty)
+                    return true;
+                if (slot.ItemType == itemType && slot.Prefix == prefix && slot.Stack < MaximumStack)
+                    return true;
+            }
+
+            return false;
         }
 
         public int TryAddItem(int itemType, int amount, byte prefix = 0)
@@ -285,6 +344,187 @@ namespace OriaAI.Content.Agents
             return true;
         }
 
+        public int TryAutoEquipBest()
+        {
+            int changes = 0;
+            for (int pass = 0; pass < EquipmentSlotCount; pass++)
+            {
+                int bestInventorySlot = -1;
+                int bestEquipmentSlot = -1;
+                long bestUpgrade = 0;
+
+                for (int inventorySlot = 0; inventorySlot < _inventory.Length; inventorySlot++)
+                {
+                    AgentItemStack stack = _inventory[inventorySlot];
+                    if (stack.IsEmpty || stack.ItemType >= ItemLoader.ItemCount)
+                        continue;
+
+                    Item sample = ContentSamples.ItemsByType[stack.ItemType];
+                    if (sample == null || sample.vanity)
+                        continue;
+
+                    int equipmentSlot = GetPreferredEquipmentSlot(sample);
+                    if (equipmentSlot < 0)
+                        continue;
+
+                    if (sample.accessory && equipmentSlot == 3)
+                    {
+                        int weakestSlot = 3;
+                        long weakestScore = long.MaxValue;
+                        for (int candidate = 3; candidate <= 7; candidate++)
+                        {
+                            long currentScore = GetEquipmentScore(_equipment[candidate].ItemType, candidate);
+                            if (currentScore < weakestScore)
+                            {
+                                weakestScore = currentScore;
+                                weakestSlot = candidate;
+                            }
+                        }
+                        equipmentSlot = weakestSlot;
+                    }
+
+                    long candidateScore = GetEquipmentScore(stack.ItemType, equipmentSlot);
+                    long currentEquipmentScore = GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot);
+                    long upgrade = candidateScore - currentEquipmentScore;
+                    if (upgrade > bestUpgrade)
+                    {
+                        bestUpgrade = upgrade;
+                        bestInventorySlot = inventorySlot;
+                        bestEquipmentSlot = equipmentSlot;
+                    }
+                }
+
+                if (bestInventorySlot < 0 || bestEquipmentSlot < 0 || !TryEquip(bestEquipmentSlot, bestInventorySlot))
+                    break;
+
+                changes++;
+            }
+
+            return changes;
+        }
+
+        private static int GetPreferredEquipmentSlot(Item item)
+        {
+            if (item.pick > 0 || item.axe > 0 || item.hammer > 0)
+                return 9;
+            if (item.headSlot >= 0 && item.defense > 0)
+                return 0;
+            if (item.bodySlot >= 0 && item.defense > 0)
+                return 1;
+            if (item.legSlot >= 0 && item.defense > 0)
+                return 2;
+            if (item.accessory)
+                return 3;
+            if (item.damage > 0 && !item.consumable && item.ammo <= 0)
+                return 8;
+            return -1;
+        }
+
+        private static long GetEquipmentScore(int itemType, int equipmentSlot)
+        {
+            if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
+                return 0;
+
+            Item item = ContentSamples.ItemsByType[itemType];
+            if (item == null)
+                return 0;
+
+            long rarity = Math.Max(0, item.rare);
+            if (equipmentSlot == 0 || equipmentSlot == 1 || equipmentSlot == 2)
+                return item.defense * 100000L + rarity * 1000L + item.value;
+            if (equipmentSlot >= 3 && equipmentSlot <= 7)
+                return rarity * 100000L + item.defense * 10000L + item.damage * 100L + item.value;
+            if (equipmentSlot == 8)
+                return item.damage * 100000L + rarity * 1000L + item.value;
+            if (equipmentSlot == 9)
+                return item.pick * 100000L + item.axe * 50000L + item.hammer * 25000L + rarity * 1000L + item.value;
+            return 0;
+        }
+
+        public void UpdateSurvivalTimers()
+        {
+            if (_healingPotionCooldown > 0)
+                _healingPotionCooldown--;
+        }
+
+        public bool TryUseBestHealingPotion()
+        {
+            if (_healingPotionCooldown > 0 || Life <= 0 || Life >= MaxLife * 0.65f)
+                return false;
+
+            int[] potions =
+            {
+                ItemID.SuperHealingPotion,
+                ItemID.GreaterHealingPotion,
+                ItemID.HealingPotion,
+                ItemID.LesserHealingPotion
+            };
+
+            int selectedType = ItemID.None;
+            int selectedHeal = 0;
+            foreach (int potionType in potions)
+            {
+                if (CountItem(potionType) <= 0)
+                    continue;
+
+                Item sample = ContentSamples.ItemsByType[potionType];
+                int heal = sample == null ? 0 : sample.healLife;
+                if (heal > selectedHeal)
+                {
+                    selectedType = potionType;
+                    selectedHeal = heal;
+                }
+            }
+
+            if (selectedType <= ItemID.None || selectedHeal <= 0 || RemoveItem(selectedType, 1) != 1)
+                return false;
+
+            Life = Math.Min(MaxLife, Life + selectedHeal);
+            _healingPotionCooldown = 3600;
+            return true;
+        }
+
+        public void RecordDamage(int amount)
+        {
+            if (amount > 0)
+                Life = Math.Max(0, Life - amount);
+        }
+
+        public bool HasSearchedChest(int tileX, int tileY)
+        {
+            return _searchedChestKeys.Contains(GetChestKey(tileX, tileY));
+        }
+
+        public void RecordSearchedChest(int tileX, int tileY)
+        {
+            if (tileX >= 0 && tileY >= 0)
+                _searchedChestKeys.Add(GetChestKey(tileX, tileY));
+        }
+
+        private static int GetChestKey(int tileX, int tileY)
+        {
+            return ((tileY & 0xFFFF) << 16) | (tileX & 0xFFFF);
+        }
+
+        public string GetEquipmentSummary()
+        {
+            var summary = new System.Text.StringBuilder();
+            int shown = 0;
+            for (int slot = 0; slot < _equipment.Length && shown < 4; slot++)
+            {
+                AgentItemStack item = _equipment[slot];
+                if (item.IsEmpty)
+                    continue;
+
+                if (shown > 0)
+                    summary.Append(", ");
+                summary.Append(Lang.GetItemNameValue(item.ItemType));
+                shown++;
+            }
+
+            return shown == 0 ? "none" : summary.ToString();
+        }
+
         public void SetGoal(AgentGoalType goal, int itemType = ItemID.None, int worldX = -1, int worldY = -1)
         {
             CurrentGoal = goal;
@@ -339,7 +579,8 @@ namespace OriaAI.Content.Agents
                     return GoalItemType > ItemID.None
                         ? "Gather " + Lang.GetItemNameValue(GoalItemType)
                         : "Gather resources";
-                case AgentGoalType.FindStructure: return "Find structure";
+                case AgentGoalType.FindStructure:
+                    return GoalWorldX >= 0 && GoalWorldY >= 0 ? "Loot nearby chest" : "Find structure";
                 case AgentGoalType.CraftUpgrade:
                     return GoalItemType > ItemID.None
                         ? "Craft " + Lang.GetItemNameValue(GoalItemType)
@@ -462,6 +703,8 @@ namespace OriaAI.Content.Agents
                 ["stage"] = (int)ProgressionStage,
                 ["resourcesCollected"] = ResourcesCollected,
                 ["itemsCrafted"] = ItemsCrafted,
+                ["healingPotionCooldown"] = _healingPotionCooldown,
+                ["searchedChests"] = new List<int>(_searchedChestKeys),
                 ["inventory"] = inventory,
                 ["equipment"] = equipment,
                 ["knownTiles"] = new List<int>(_knownTileTypes),
@@ -491,6 +734,8 @@ namespace OriaAI.Content.Agents
             ProgressionStage = (AgentProgressionStage)ClampEnum(tag.ContainsKey("stage") ? tag.GetInt("stage") : 0, 0, (int)AgentProgressionStage.Endgame);
             ResourcesCollected = Math.Max(0, tag.ContainsKey("resourcesCollected") ? tag.GetInt("resourcesCollected") : 0);
             ItemsCrafted = Math.Max(0, tag.ContainsKey("itemsCrafted") ? tag.GetInt("itemsCrafted") : 0);
+            _healingPotionCooldown = Math.Max(0, tag.ContainsKey("healingPotionCooldown") ? tag.GetInt("healingPotionCooldown") : 0);
+            LoadIntSet(tag, "searchedChests", _searchedChestKeys);
 
             Array.Clear(_inventory, 0, _inventory.Length);
             Array.Clear(_equipment, 0, _equipment.Length);
@@ -563,6 +808,8 @@ namespace OriaAI.Content.Agents
             WriteIntSet(writer, _knownTileTypes);
             WriteIntSet(writer, _visitedRegions);
             WriteIntSet(writer, _defeatedBossTypes);
+            writer.Write(_healingPotionCooldown);
+            WriteIntSet(writer, _searchedChestKeys);
         }
 
         public void ReadNetState(BinaryReader reader)
@@ -585,6 +832,8 @@ namespace OriaAI.Content.Agents
             ReadIntSet(reader, _knownTileTypes);
             ReadIntSet(reader, _visitedRegions);
             ReadIntSet(reader, _defeatedBossTypes);
+            _healingPotionCooldown = Math.Max(0, reader.ReadInt32());
+            ReadIntSet(reader, _searchedChestKeys);
         }
 
         private static void WriteIntSet(BinaryWriter writer, HashSet<int> values)

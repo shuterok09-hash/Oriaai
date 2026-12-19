@@ -547,6 +547,12 @@ namespace OriaAI.Content.Systems
             return found;
         }
 
+        public static void MarkChestLootDirty()
+        {
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+                _chestsNeedRefresh = true;
+        }
+
         public static bool TryFindNearestChestWithItem(int itemType, int fromTileX, int fromTileY, out int chestX, out int chestY)
         {
             chestX = -1;

@@ -122,6 +122,7 @@ namespace OriaAI.UI
                 report.AppendLine("  Pickaxe: " + explorer.PickaxeName + " (" + explorer.PickaxePower + "%) · regions: " + explorer.VisitedRegions);
                 report.AppendLine("  Plan: " + explorer.GoalPlanSummary);
                 report.AppendLine("  Navigation: " + explorer.NavigationStatus);
+                report.AppendLine("  Survival: " + explorer.SurvivalStatus + " · HP potions cooldown " + character.HealingPotionCooldown);
             }
 
             if (shown == 0)

@@ -92,6 +92,7 @@ namespace OriaAI.Content.NPCs
         private int _navigationRefreshTimer;
         private int _navigationTargetX = -1;
         private int _navigationTargetY = -1;
+        private int _torchPlacementTimer;
 
         public AgentCharacter Character => _character;
         public int InventoryItemCount => _character.InventoryItemCount;
@@ -114,6 +115,10 @@ namespace OriaAI.Content.NPCs
                 ? "Global route · " + (_navigationRoute.Count - _navigationIndex) + " waypoints"
                 : "Global target · " + _plannedTargetX + "," + _plannedTargetY)
             : "Local exploration";
+        public string SurvivalStatus => "Gear " + _character.EquippedDefense +
+            " defence · torches " + _character.TorchCount +
+            " · healing " + _character.HealingPotionCount +
+            " · chests " + _character.SearchedChestCount;
 
         public void InitializeCharacter(string name)
         {
@@ -167,19 +172,22 @@ namespace OriaAI.Content.NPCs
 
             RecordExploration();
             CollectNearbyResourceDrops();
+            int chestLooted = AgentLootSystem.LootNearbyChests(_character, NPC, 6);
+            if (chestLooted > 0)
+            {
+                _character.TryAutoEquipBest();
+                _plannerTimer = 0;
+                _navigationRoute.Clear();
+                NPC.netUpdate = true;
+            }
+            UpdateSurvival();
             UpdateAutonomousPlan();
             RunExplorationBrain();
         }
 
         private static bool IsResourceItem(int itemType)
         {
-            for (int i = 0; i < ResourceItemTypes.Length; i++)
-            {
-                if (ResourceItemTypes[i] == itemType)
-                    return true;
-            }
-
-            return false;
+            return AgentLootSystem.IsUsefulItemType(itemType);
         }
 
 
@@ -459,27 +467,111 @@ namespace OriaAI.Content.NPCs
         private void CollectNearbyResourceDrops()
         {
             Rectangle hitbox = NPC.Hitbox;
+            bool collectedAnything = false;
 
-            // This follows the tModLoader NPC pickup pattern. Only a small,
-            // explicit list of common materials is stored; weapons, coins,
-            // equipment, and player-specific loot are left alone.
             foreach (Item item in Main.item)
             {
-                if (!item.active || item.beingGrabbed || !IsResourceItem(item.type) || !hitbox.Intersects(item.Hitbox))
+                if (!AgentLootSystem.CanCollectWorldDrop(item) || !hitbox.Intersects(item.Hitbox))
                     continue;
 
-                int collected = _character.TryAddItem(item.type, item.stack);
+                int collected = _character.TryAddItem(item.type, item.stack, (byte)item.prefix);
                 if (collected <= 0)
                     continue;
 
                 item.stack -= collected;
-
                 if (item.stack <= 0)
-                    item.active = false;
+                    item.TurnToAir();
 
-                NetMessage.SendData(MessageID.SyncItem, number: item.whoAmI);
+                if (Main.netMode == NetmodeID.Server)
+                    NetMessage.SendData(MessageID.SyncItem, number: item.whoAmI);
+                collectedAnything = true;
+            }
+
+            if (collectedAnything)
+            {
+                _character.TryAutoEquipBest();
                 NPC.netUpdate = true;
             }
+        }
+
+        private void UpdateSurvival()
+        {
+            _character.UpdateSurvivalTimers();
+            if (_character.Life < _character.MaxLife * 0.65f)
+            {
+                if (_character.TryUseBestHealingPotion())
+                    NPC.netUpdate = true;
+            }
+
+            if (_torchPlacementTimer > 0)
+                _torchPlacementTimer--;
+
+            if (IsUnderground && _torchPlacementTimer <= 0)
+            {
+                _torchPlacementTimer = 360;
+                TryPlacePersonalTorch();
+            }
+        }
+
+        private bool TryPlacePersonalTorch()
+        {
+            if (_character.TorchCount <= 0)
+                return false;
+
+            int centerX = Math.Max(2, Math.Min(Main.maxTilesX - 3, (int)(NPC.Center.X / 16f)));
+            int bodyY = Math.Max(3, Math.Min(Main.maxTilesY - 3, (int)(NPC.position.Y / 16f)));
+            if (HasNearbyTorch(centerX, bodyY, 8))
+                return false;
+
+            int feetY = Math.Max(3, Math.Min(Main.maxTilesY - 3, (int)((NPC.position.Y + NPC.height) / 16f)));
+            int direction = NPC.direction == 0 ? 1 : NPC.direction;
+            Point[] candidates =
+            {
+                new Point(centerX + direction, bodyY + 1),
+                new Point(centerX - direction, bodyY + 1),
+                new Point(centerX, bodyY - 1),
+                new Point(centerX + direction, feetY - 1)
+            };
+
+            foreach (Point candidate in candidates)
+            {
+                int x = candidate.X;
+                int y = candidate.Y;
+                if (x < 1 || y < 1 || x >= Main.maxTilesX - 1 || y >= Main.maxTilesY - 1)
+                    continue;
+                if (Framing.GetTileSafely(x, y).HasTile)
+                    continue;
+
+                if (!WorldGen.PlaceTile(x, y, TileID.Torches, mute: true, forced: false, plr: -1, style: 0))
+                    continue;
+
+                Tile placed = Framing.GetTileSafely(x, y);
+                if (!placed.HasTile || placed.TileType != TileID.Torches)
+                    continue;
+
+                _character.RemoveItem(ItemID.Torch, 1);
+                WorldKnowledgeSystem.MarkTileDirty(x, y);
+                if (Main.netMode == NetmodeID.Server)
+                    NetMessage.SendTileSquare(-1, Math.Max(0, x - 1), Math.Max(0, y - 1), 3, 3);
+                NPC.netUpdate = true;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool HasNearbyTorch(int centerX, int centerY, int radius)
+        {
+            for (int x = Math.Max(1, centerX - radius); x <= Math.Min(Main.maxTilesX - 2, centerX + radius); x++)
+            {
+                for (int y = Math.Max(1, centerY - radius); y <= Math.Min(Main.maxTilesY - 2, centerY + radius); y++)
+                {
+                    Tile tile = Framing.GetTileSafely(x, y);
+                    if (tile.HasTile && tile.TileType == TileID.Torches)
+                        return true;
+                }
+            }
+            return false;
         }
 
         private int FindNearbyResourceDropDirection()
@@ -489,7 +581,7 @@ namespace OriaAI.Content.NPCs
 
             foreach (Item item in Main.item)
             {
-                if (!item.active || item.beingGrabbed || !IsResourceItem(item.type))
+                if (!AgentLootSystem.CanCollectWorldDrop(item))
                     continue;
 
                 float verticalDistance = Math.Abs(item.Center.Y - NPC.Center.Y);
@@ -597,6 +689,33 @@ namespace OriaAI.Content.NPCs
             AgentGoalPlan plan = AgentGoalPlanner.CreatePlan(_character, currentX, currentY);
             if (plan == null)
                 return;
+
+            int preferredLootItem = plan.Goal == AgentGoalType.GatherResource ? plan.GoalItemType : ItemID.None;
+            if (AgentLootSystem.TryFindNearestLootableChest(
+                _character, currentX, currentY, 72, preferredLootItem, out AgentChestTarget chestTarget))
+            {
+                long chestDx = chestTarget.X - currentX;
+                long chestDy = chestTarget.Y - currentY;
+                long chestDistance = chestDx * chestDx + chestDy * chestDy;
+                long plannedDistance = long.MaxValue;
+                if (plan.TargetX >= 0 && plan.TargetY >= 0)
+                {
+                    long targetDx = plan.TargetX - currentX;
+                    long targetDy = plan.TargetY - currentY;
+                    plannedDistance = targetDx * targetDx + targetDy * targetDy;
+                }
+
+                if (chestTarget.ContainsPreferredItem || plannedDistance == long.MaxValue ||
+                    chestDistance < plannedDistance * 3L / 4L)
+                {
+                    plan.Goal = AgentGoalType.FindStructure;
+                    plan.GoalItemType = ItemID.None;
+                    plan.TargetX = chestTarget.X;
+                    plan.TargetY = chestTarget.Y;
+                    plan.Summary = "Loot chest at " + chestTarget.X + "," + chestTarget.Y +
+                        (chestTarget.ContainsPreferredItem ? " · contains " + Lang.GetItemNameValue(preferredLootItem) : " · useful contents");
+                }
+            }
 
             bool changed = _plannedGoalType != plan.Goal ||
                 _plannedGoalItemType != plan.GoalItemType ||
@@ -716,7 +835,8 @@ namespace OriaAI.Content.NPCs
             }
             else
             {
-                bool hasGlobalTarget = _plannedGoalType == AgentGoalType.GatherResource &&
+                bool hasGlobalTarget = (_plannedGoalType == AgentGoalType.GatherResource ||
+                    _plannedGoalType == AgentGoalType.FindStructure) &&
                     _plannedTargetX >= 0 && _plannedTargetY >= 0;
                 if (hasGlobalTarget)
                 {
