@@ -107,7 +107,6 @@ namespace OriaAI.Content.Agents
                 if (distanceSquared > maximumDistanceSquared)
                     continue;
 
-                bool hasUsefulItem = false;
                 bool containsPreferred = false;
                 foreach (Item item in chest.item)
                 {
@@ -116,7 +115,6 @@ namespace OriaAI.Content.Agents
                         !character.CanAcceptItem(item.type, item.stack, (byte)item.prefix))
                         continue;
 
-                    hasUsefulItem = true;
                     if (preferredItemType > ItemID.None && item.type == preferredItemType)
                         containsPreferred = true;
                 }
