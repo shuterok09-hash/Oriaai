@@ -26,8 +26,8 @@ namespace OriaAI.Content.Agents
 
     /// <summary>
     /// Safe, server-authoritative collection for each independent agent.
-    /// It avoids items reserved for players, nearby player drops, locked chests,
-    /// and chests currently open by a real player.
+    /// It avoids drops close to real players, locked chests, and chests currently
+    /// open by a real player.
     /// </summary>
     public static class AgentLootSystem
     {
@@ -107,6 +107,7 @@ namespace OriaAI.Content.Agents
                 if (distanceSquared > maximumDistanceSquared)
                     continue;
 
+                bool hasUsefulItem = false;
                 bool containsPreferred = false;
                 foreach (Item item in chest.item)
                 {
@@ -115,6 +116,7 @@ namespace OriaAI.Content.Agents
                         !character.CanAcceptItem(item.type, item.stack, (byte)item.prefix))
                         continue;
 
+                    hasUsefulItem = true;
                     if (preferredItemType > ItemID.None && item.type == preferredItemType)
                         containsPreferred = true;
                 }

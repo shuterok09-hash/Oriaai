@@ -635,6 +635,13 @@ namespace OriaAI.Content.Agents
 
         private static int GetPickaxePower(int itemType)
         {
+            if (itemType > ItemID.None && itemType < ItemLoader.ItemCount)
+            {
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample != null && sample.pick > 0)
+                    return sample.pick;
+            }
+
             switch (itemType)
             {
                 case ItemID.CopperPickaxe: return 35;
