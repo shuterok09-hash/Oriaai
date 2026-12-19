@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Generic;
+using Terraria;
+using Terraria.ID;
+using OriaAI.Content.Knowledge;
+using OriaAI.Content.Systems;
+
+namespace OriaAI.Content.Agents
+{
+    public sealed class AgentGoalPlan
+    {
+        public AgentGoalType Goal { get; internal set; }
+        public int GoalItemType { get; internal set; }
+        public int GatherAmount { get; internal set; }
+        public int TargetX { get; internal set; }
+        public int TargetY { get; internal set; }
+        public string Summary { get; internal set; }
+    }
+
+    /// <summary>
+    /// Selects the next personal pickaxe upgrade and expands live recipes to
+    /// missing base materials. Only this agent's own inventory is evaluated.
+    /// </summary>
+    public static class AgentGoalPlanner
+    {
+        private const int MaximumRecipeDepth = 8;
+
+        private sealed class IngredientPlan
+        {
+            public float Score;
+            public int MissingItemType;
+            public int MissingAmount;
+        }
+
+        public static AgentGoalPlan CreatePlan(AgentCharacter character, int fromTileX, int fromTileY)
+        {
+            if (character == null)
+                return null;
+            if (!TerrariaKnowledgeCatalog.IsBuilt)
+                TerrariaKnowledgeCatalog.Build();
+
+            UpdateProgressionStage(character);
+            int targetTool = SelectNextPickaxe(character.BestPickaxePower);
+            if (targetTool < 0)
+            {
+                return new AgentGoalPlan
+                {
+                    Goal = AgentGoalType.PrepareForBoss,
+                    GoalItemType = ItemID.None,
+                    TargetX = -1,
+                    TargetY = -1,
+                    Summary = "Progression gate: the next tool tier depends on a boss milestone."
+                };
+            }
+
+            if (targetTool == ItemID.None)
+            {
+                return new AgentGoalPlan
+                {
+                    Goal = NPC.downedMoonlord ? AgentGoalType.ExploreWorld : AgentGoalType.PrepareForBoss,
+                    GoalItemType = ItemID.None,
+                    TargetX = -1,
+                    TargetY = -1,
+                    Summary = NPC.downedMoonlord
+                        ? "Moon Lord is defeated; continue independent world discovery."
+                        : "Current pickaxe tier is complete; next progression milestone is a boss gate."
+                };
+            }
+
+            IngredientPlan materials = EvaluateItem(character, targetTool, 1, 0, new HashSet<int>());
+            string targetName = Lang.GetItemNameValue(targetTool);
+            if (materials == null || materials.MissingItemType <= ItemID.None)
+            {
+                return new AgentGoalPlan
+                {
+                    Goal = AgentGoalType.CraftUpgrade,
+                    GoalItemType = targetTool,
+                    TargetX = -1,
+                    TargetY = -1,
+                    Summary = "Upgrade plan: " + targetName + " — recipe materials are in personal inventory; crafting execution is a later stage."
+                };
+            }
+
+            int targetX = -1;
+            int targetY = -1;
+            if (WorldKnowledgeSystem.TryFindNearestOre(materials.MissingItemType, fromTileX, fromTileY, out WorldResourceLocation resource))
+            {
+                targetX = resource.X;
+                targetY = resource.Y;
+            }
+
+            string missingName = Lang.GetItemNameValue(materials.MissingItemType);
+            return new AgentGoalPlan
+            {
+                Goal = AgentGoalType.GatherResource,
+                GoalItemType = materials.MissingItemType,
+                GatherAmount = materials.MissingAmount,
+                TargetX = targetX,
+                TargetY = targetY,
+                Summary = "Upgrade plan: " + targetName + " ← gather " +
+                    materials.MissingAmount + " " + missingName +
+                    (targetX >= 0 ? " · world target " + targetX + "," + targetY : " · explore for this material")
+            };
+        }
+
+        private static int SelectNextPickaxe(int currentPower)
+        {
+            if (!Main.hardMode)
+            {
+                int candidate = ChooseOrePair(
+                    ItemID.IronOre, ItemID.IronPickaxe,
+                    ItemID.LeadOre, ItemID.LeadPickaxe,
+                    ItemID.IronPickaxe);
+                if (PickaxePower(candidate) > currentPower)
+                    return candidate;
+
+                candidate = ChooseOrePair(
+                    ItemID.SilverOre, ItemID.SilverPickaxe,
+                    ItemID.TungstenOre, ItemID.TungstenPickaxe,
+                    ItemID.SilverPickaxe);
+                if (PickaxePower(candidate) > currentPower)
+                    return candidate;
+
+                candidate = ChooseOrePair(
+                    ItemID.GoldOre, ItemID.GoldPickaxe,
+                    ItemID.PlatinumOre, ItemID.PlatinumPickaxe,
+                    ItemID.GoldPickaxe);
+                if (PickaxePower(candidate) > currentPower)
+                    return candidate;
+
+                if (currentPower < 65)
+                {
+                    if (!NPC.downedBoss2)
+                        return -1;
+
+                    WorldBiomeFlags evilFlags = WorldKnowledgeSystem.GetRegionFlags(
+                        Math.Max(0, Math.Min(Main.maxTilesX - 1, Main.spawnTileX)),
+                        Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)Main.worldSurface))
+                    );
+                    candidate = (evilFlags & WorldBiomeFlags.Crimson) != 0
+                        ? ItemID.DeathbringerPickaxe
+                        : ItemID.NightmarePickaxe;
+                    if (PickaxePower(candidate) > currentPower)
+                        return candidate;
+                }
+
+                if (currentPower < 100)
+                    return ItemID.MoltenPickaxe;
+                return ItemID.None;
+            }
+
+            if (currentPower < 100)
+                return ChooseOrePair(
+                    ItemID.CobaltOre, ItemID.CobaltPickaxe,
+                    ItemID.PalladiumOre, ItemID.PalladiumPickaxe,
+                    ItemID.CobaltPickaxe);
+
+            if (currentPower < 150)
+                return ChooseOrePair(
+                    ItemID.MythrilOre, ItemID.MythrilPickaxe,
+                    ItemID.OrichalcumOre, ItemID.OrichalcumPickaxe,
+                    ItemID.MythrilPickaxe);
+
+            if (currentPower < 180)
+                return ChooseOrePair(
+                    ItemID.AdamantiteOre, ItemID.AdamantitePickaxe,
+                    ItemID.TitaniumOre, ItemID.TitaniumPickaxe,
+                    ItemID.AdamantitePickaxe);
+
+            if (currentPower < 200)
+                return ItemID.ChlorophytePickaxe;
+
+            return ItemID.None;
+        }
+
+        private static int ChooseOrePair(int firstOre, int firstPickaxe, int secondOre, int secondPickaxe, int fallbackPickaxe)
+        {
+            if (WorldKnowledgeSystem.IsMapComplete)
+            {
+                if (WorldKnowledgeSystem.HasOreInWorld(firstOre))
+                    return firstPickaxe;
+                if (WorldKnowledgeSystem.HasOreInWorld(secondOre))
+                    return secondPickaxe;
+            }
+            return fallbackPickaxe;
+        }
+
+        private static int PickaxePower(int itemType)
+        {
+            return TerrariaKnowledgeCatalog.TryGetItem(itemType, out ItemKnowledge item)
+                ? item.PickaxePower
+                : 0;
+        }
+
+        private static void UpdateProgressionStage(AgentCharacter character)
+        {
+            AgentProgressionStage stage = AgentProgressionStage.EarlyGame;
+            if (NPC.downedMoonlord)
+                stage = AgentProgressionStage.Endgame;
+            else if (NPC.downedGolemBoss)
+                stage = AgentProgressionStage.PostGolem;
+            else if (NPC.downedPlantBoss)
+                stage = AgentProgressionStage.PostPlantera;
+            else if (NPC.downedMechBoss1 && NPC.downedMechBoss2 && NPC.downedMechBoss3)
+                stage = AgentProgressionStage.PostMechBosses;
+            else if (Main.hardMode)
+                stage = AgentProgressionStage.Hardmode;
+            else if (NPC.downedBoss2)
+                stage = AgentProgressionStage.PreHardmode;
+            character.SetProgressionStage(stage);
+        }
+
+        private static IngredientPlan EvaluateItem(AgentCharacter character, int itemType, int requiredAmount, int depth, HashSet<int> recursion)
+        {
+            int owned = character.CountItem(itemType);
+            int missing = Math.Max(0, requiredAmount - owned);
+            if (missing == 0)
+                return new IngredientPlan { Score = 0f };
+            if (depth >= MaximumRecipeDepth || recursion.Contains(itemType))
+                return CreateLeafPlan(itemType, missing);
+
+            IReadOnlyList<RecipeKnowledge> recipes = TerrariaKnowledgeCatalog.GetRecipesForOutput(itemType);
+            if (recipes.Count == 0)
+                return CreateLeafPlan(itemType, missing);
+
+            recursion.Add(itemType);
+            IngredientPlan bestRecipePlan = null;
+            foreach (RecipeKnowledge recipe in recipes)
+            {
+                if (recipe == null || recipe.OutputStack <= 0)
+                    continue;
+
+                int craftCount = (missing + recipe.OutputStack - 1) / recipe.OutputStack;
+                float score = recipe.ConditionCount * 1.8f + recipe.RequiredTileTypes.Length * 0.35f;
+                int firstMissingItem = ItemID.None;
+                int firstMissingAmount = 0;
+                float firstMissingScore = float.MaxValue;
+
+                for (int ingredientIndex = 0; ingredientIndex < recipe.IngredientItemTypes.Length; ingredientIndex++)
+                {
+                    int ingredientType = recipe.IngredientItemTypes[ingredientIndex];
+                    int ingredientAmount = recipe.IngredientStacks[ingredientIndex] * craftCount;
+                    int[] alternatives = GetIngredientAlternatives(recipe, ingredientIndex, ingredientType);
+                    IngredientPlan bestAlternative = null;
+
+                    foreach (int alternativeType in alternatives)
+                    {
+                        IngredientPlan alternativePlan = EvaluateItem(
+                            character, alternativeType, ingredientAmount, depth + 1, recursion);
+                        if (bestAlternative == null || alternativePlan.Score < bestAlternative.Score)
+                            bestAlternative = alternativePlan;
+                    }
+
+                    if (bestAlternative == null)
+                        continue;
+                    score += bestAlternative.Score;
+                    if (bestAlternative.MissingItemType > ItemID.None && bestAlternative.Score < firstMissingScore)
+                    {
+                        firstMissingScore = bestAlternative.Score;
+                        firstMissingItem = bestAlternative.MissingItemType;
+                        firstMissingAmount = bestAlternative.MissingAmount;
+                    }
+                }
+
+                var candidate = new IngredientPlan
+                {
+                    Score = score,
+                    MissingItemType = firstMissingItem,
+                    MissingAmount = firstMissingAmount
+                };
+                if (bestRecipePlan == null || candidate.Score < bestRecipePlan.Score)
+                    bestRecipePlan = candidate;
+            }
+
+            recursion.Remove(itemType);
+            return bestRecipePlan ?? CreateLeafPlan(itemType, missing);
+        }
+
+        private static int[] GetIngredientAlternatives(RecipeKnowledge recipe, int ingredientIndex, int ingredientType)
+        {
+            var alternatives = new HashSet<int>();
+            foreach (int groupId in recipe.IngredientGroups)
+            {
+                if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup group) ||
+                    group == null || !group.ValidItems.Contains(ingredientType))
+                    continue;
+
+                foreach (int itemType in group.ValidItems)
+                {
+                    if (itemType > ItemID.None)
+                        alternatives.Add(itemType);
+                }
+            }
+
+            if (alternatives.Count == 0)
+                alternatives.Add(ingredientType);
+            var result = new int[alternatives.Count];
+            alternatives.CopyTo(result);
+            return result;
+        }
+
+        private static IngredientPlan CreateLeafPlan(int itemType, int missingAmount)
+        {
+            float cost = missingAmount * 1.6f;
+            if (WorldKnowledgeSystem.HasOreInWorld(itemType))
+                cost = missingAmount * 0.65f;
+            else if (TerrariaKnowledgeCatalog.TryGetItem(itemType, out ItemKnowledge item) &&
+                (item.Flags & ItemKnowledgeFlags.Material) != 0)
+                cost = missingAmount * 1.1f;
+
+            return new IngredientPlan
+            {
+                Score = cost,
+                MissingItemType = itemType,
+                MissingAmount = missingAmount
+            };
+        }
+    }
+}
