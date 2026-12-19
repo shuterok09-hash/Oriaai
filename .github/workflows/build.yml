@@ -228,6 +228,7 @@ jobs:
             '-server',
             '-config', $configFile,
             '-tmlsavedirectory', $testSave,
+            '-modpath', (Join-Path $testSave 'Mods'),
             '-nosteam',
             '-showserverconsole'
           )) {
