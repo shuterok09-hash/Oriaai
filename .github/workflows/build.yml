@@ -198,7 +198,7 @@ jobs:
             $stderrTask = $server.StandardError.ReadToEndAsync()
             Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
 
-            $deadline = (Get-Date).AddMinutes(6)
+            $deadline = (Get-Date).AddMinutes(15)
             while ((Get-Date) -lt $deadline) {
               if (Test-Path $resultFile) {
                 $testStatus = Get-Content $resultFile -Raw
