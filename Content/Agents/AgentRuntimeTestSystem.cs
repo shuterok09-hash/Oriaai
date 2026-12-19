@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Reflection;
 using Microsoft.Xna.Framework;
@@ -24,6 +25,7 @@ namespace OriaAI.Content.Agents
         private static int _ticks;
         private static int _failures;
         private static bool _running;
+        private static string _resultFilePath;
 
         public override void OnWorldLoad()
         {
@@ -34,6 +36,7 @@ namespace OriaAI.Content.Agents
 
         private static void Start()
         {
+            _resultFilePath = Environment.GetEnvironmentVariable("ORIAAI_GAMETEST_RESULT_FILE");
             if (_running)
             {
                 Console.WriteLine("ORIAAI_GAMETEST_FAIL: a test run is already active.");
@@ -397,9 +400,23 @@ namespace OriaAI.Content.Agents
 
             AgentPlayerManager.SetPaused(false);
             _running = false;
-            Console.WriteLine(_failures == 0
+            string result = _failures == 0
                 ? "ORIAAI_GAMETEST_DONE: PASS"
-                : "ORIAAI_GAMETEST_DONE: FAIL (" + _failures + " failures)");
+                : "ORIAAI_GAMETEST_DONE: FAIL (" + _failures + " failures)";
+
+            if (!string.IsNullOrWhiteSpace(_resultFilePath))
+            {
+                try
+                {
+                    File.WriteAllText(_resultFilePath, result);
+                }
+                catch (Exception exception)
+                {
+                    Console.WriteLine("ORIAAI_GAMETEST_RESULT_FILE_FAIL: " + exception.Message);
+                }
+            }
+
+            Console.WriteLine(result);
             _avatar = null;
         }
     }

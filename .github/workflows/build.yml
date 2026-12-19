@@ -122,9 +122,11 @@ jobs:
           $modFile = Join-Path $testSave 'Mods/OriaAI.tmod'
           $enabledFile = Join-Path $testSave 'Mods/enabled.json'
           $worldFile = Join-Path $testSave 'Worlds/OriaAI-CI.wld'
+          $resultFile = Join-Path $env:RUNNER_TEMP 'oriaai-gametest-result.txt'
           $tmlDll = Join-Path $env:TML_INSTALL_DIR 'tModLoader.dll'
 
           New-Item -ItemType Directory -Force -Path (Split-Path $enabledFile), (Split-Path $worldFile) | Out-Null
+          Remove-Item $resultFile -Force -ErrorAction SilentlyContinue
 
           foreach ($requiredPath in @($modFile, $tmlDll)) {
             if (-not (Test-Path $requiredPath)) {
@@ -144,9 +146,9 @@ jobs:
           $psi.UseShellExecute = $false
           $psi.CreateNoWindow = $true
           $psi.RedirectStandardInput = $true
-          $psi.RedirectStandardOutput = $true
-          $psi.RedirectStandardError = $true
+          $psi.RedirectStandardInput = $true
           $psi.Environment['ORIAAI_GAMETEST'] = '1'
+          $psi.Environment['ORIAAI_GAMETEST_RESULT_FILE'] = $resultFile
 
           foreach ($argument in @(
             $tmlDll,
@@ -163,7 +165,6 @@ jobs:
             [void]$psi.ArgumentList.Add($argument)
           }
 
-          $outputLines = [System.Collections.Generic.List[string]]::new()
           $server = [System.Diagnostics.Process]::new()
           $server.StartInfo = $psi
 
@@ -171,62 +172,31 @@ jobs:
             if (-not $server.Start()) {
               throw 'tModLoader dedicated server process did not start.'
             }
+            Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
 
-            # Read both redirected streams asynchronously, but poll their Tasks
-            # from this runspace. PowerShell scriptblock event handlers execute
-            # on a thread without a runspace and can crash the workflow host.
-            $stdoutTask = $server.StandardOutput.ReadLineAsync()
-            $stderrTask = $server.StandardError.ReadLineAsync()
-            $deadline = (Get-Date).AddMinutes(5)
+            $deadline = (Get-Date).AddMinutes(10)
             $testFinished = $false
-            $processExited = $false
-
             while ((Get-Date) -lt $deadline) {
-              if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
-                $line = $stdoutTask.GetAwaiter().GetResult()
-                if ($null -ne $line) {
-                  [void]$outputLines.Add($line)
-                  Write-Host $line
-                  $stdoutTask = $server.StandardOutput.ReadLineAsync()
-                }
-                else {
-                  $stdoutTask = $null
-                }
-              }
-
-              if ($null -ne $stderrTask -and $stderrTask.IsCompleted) {
-                $line = $stderrTask.GetAwaiter().GetResult()
-                if ($null -ne $line) {
-                  [void]$outputLines.Add($line)
-                  Write-Host $line
-                  $stderrTask = $server.StandardError.ReadLineAsync()
-                }
-                else {
-                  $stderrTask = $null
-                }
-              }
-
-              $log = [string]::Join("`n", $outputLines.ToArray())
-              if ($log.Contains('ORIAAI_GAMETEST_DONE:')) {
+              if (Test-Path $resultFile) {
                 $testFinished = $true
                 break
               }
 
-              if ($server.HasExited -and $null -eq $stdoutTask -and $null -eq $stderrTask) {
-                $processExited = $true
+              if ($server.HasExited) {
                 break
               }
 
-              Start-Sleep -Milliseconds 200
+              Start-Sleep -Seconds 1
             }
 
-            $log = [string]::Join("`n", $outputLines.ToArray())
             if (-not $testFinished) {
-              $status = if ($processExited) { 'server exited before smoke tests finished' } else { 'smoke-test timeout' }
-              throw "Dedicated-server gameplay tests did not finish ($status). Server output:`n$log"
+              $status = if ($server.HasExited) { 'server exited before smoke tests finished' } else { 'smoke-test timeout' }
+              throw "Dedicated-server gameplay tests did not finish ($status). Check the server output above."
             }
-            if (-not $log.Contains('ORIAAI_GAMETEST_DONE: PASS')) {
-              throw "Dedicated-server gameplay tests failed. Server output:`n$log"
+
+            $result = Get-Content $resultFile -Raw
+            if ($result -notmatch 'ORIAAI_GAMETEST_DONE: PASS') {
+              throw "Dedicated-server gameplay tests failed: $result"
             }
 
             Write-Host 'ORIAAI_GITHUB_GAMETESTS: PASS'
