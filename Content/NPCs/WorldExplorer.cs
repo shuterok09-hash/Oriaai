@@ -601,7 +601,7 @@ namespace OriaAI.Content.NPCs
 
             foreach (Item item in Main.item)
             {
-                if (!item.active || item.beingGrabbed || !IsResourceItem(item.type))
+                if (!item.active || item.beingGrabbed || !IsResourceItemType(item.type))
                     continue;
 
                 float verticalDistance = Math.Abs(item.Center.Y - NPC.Center.Y);
@@ -724,7 +724,7 @@ namespace OriaAI.Content.NPCs
             {
                 int itemType = reader.ReadInt32();
                 int amount = reader.ReadInt32();
-                if (IsResourceItem(itemType) && amount > 0)
+                if (IsResourceItemType(itemType) && amount > 0)
                     _carriedResources[itemType] = Math.Min(9999, amount);
             }
 
