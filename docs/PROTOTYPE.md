@@ -2,37 +2,38 @@
 
 This iteration adds the first in-world autonomous agent.
 
-## Included now
+## Included
 
-- A persistent custom NPC named **Explorer**.
-- A simple server-authoritative decision loop.
-- Local obstacle detection and small hops.
-- Ledge avoidance and occasional direction changes.
-- NPC world-save persistence through `NeedSaving`, `SaveData`, and `LoadData`.
+- A persistent friendly explorer NPC.
+- A server-authoritative decision loop.
+- Short obstacle probes and small jumps.
+- Ledge avoidance.
+- Occasional direction changes on open ground.
+- Saved direction and route-change counter.
 - Chat commands:
   - `/oriaai spawn [count]`
-  - `/oriaai list`
+  - `/oriaai list` or `/oriaai status`
   - `/oriaai clear`
   - `/oriaai help`
 - A cap of eight agents per world.
 - English and Russian display names.
 
-The first version reuses Terraria's Guide texture. It requires no custom art files, AI model, API key, or external service.
+The explorer reuses Terraria's Guide texture. No model, API key, external service, or custom binary art asset is needed.
 
-## Known limitations
+## Limitations
 
-This is a local exploration prototype, not a fully autonomous Terraria player:
-- The explorer is implemented as a friendly NPC, not as a separate player client.
-- It currently walks across nearby terrain; it does not mine, gather items, craft, use equipment, or progress through bosses.
-- Navigation uses short collision probes, not a full map/pathfinding system.
-- NPCs are persisted by the world save; long-distance server simulation and several independent agents still need separate testing.
+This is an early NPC-based prototype, not a fully autonomous Terraria player:
+- The explorer is an NPC controlled by the mod, not an independent player client.
+- It currently patrols nearby walkable terrain; it does not mine, gather items, craft, or maintain a full player inventory.
+- Navigation uses local collision probes, not a full map or pathfinding system.
+- The NPC requests world-save persistence, but long-distance/off-screen simulation and dedicated-server behavior still require testing.
 - No build has yet been run against the user's local tModLoader installation.
 
-## Next engineering milestones
+## Next milestones
 
-1. Replace local ledge/wall probes with a tile-based route planner.
-2. Add a persistent per-agent journal of visited regions and discoveries.
-3. Add a safe resource-survey subsystem and inventory representation.
-4. Add resource gathering and non-combat crafting progression.
-5. Add off-screen/server-side simulation that does not require each agent to remain near the player.
-6. Profile and test multiple agents in single-player and dedicated multiplayer.
+1. Tile-based route planning through surface terrain and caves.
+2. Per-agent memory of visited regions and discoveries.
+3. Resource surveying and collection.
+4. A simple inventory and non-combat crafting progression.
+5. Server-side simulation independent of nearby player visibility.
+6. Stress tests for several agents and multiplayer reconnection.
