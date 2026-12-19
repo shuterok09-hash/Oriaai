@@ -263,7 +263,9 @@ namespace OriaAI.Content.Agents
 
             try
             {
-                for (int y = doorY; y <= doorY + 3; y++)
+                // Vanilla PlaceDoor expects solid anchor tiles above and below
+                // the 3-tile door: j-2 and j+2. Here the door spans doorY..doorY+2.
+                for (int y = doorY - 1; y <= doorY + 2; y++)
                     snapshots.Add(CaptureTile(doorX, y));
 
                 for (int x = doorX - 1; x <= doorX + 1; x++)
@@ -276,6 +278,11 @@ namespace OriaAI.Content.Agents
                     tile.LiquidAmount = 0;
                 }
 
+                Tile ceiling = Framing.GetTileSafely(doorX, doorY - 1);
+                ceiling.HasTile = true;
+                ceiling.TileType = TileID.WoodBlock;
+                ceiling.LiquidAmount = 0;
+
                 for (int x = doorX - 1; x <= doorX + 1; x++)
                 {
                     Tile floor = Framing.GetTileSafely(x, doorY + 3);
@@ -284,7 +291,7 @@ namespace OriaAI.Content.Agents
                     floor.LiquidAmount = 0;
                 }
 
-                bool placed = WorldGen.PlaceDoor(doorX, doorY, TileID.ClosedDoor);
+                bool placed = WorldGen.PlaceDoor(doorX, doorY + 1, TileID.ClosedDoor);
                 Tile placedDoor = Framing.GetTileSafely(doorX, doorY);
                 if (!placed || !placedDoor.HasTile || !TileLoader.IsClosedDoor(placedDoor))
                 {
