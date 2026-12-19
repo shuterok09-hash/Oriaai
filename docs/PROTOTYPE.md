@@ -1,36 +1,36 @@
-# OriaAI prototype 0.4
+# OriaAI prototype — player model foundation
 
-## Implemented systems
+## Implemented in this stage
 
-- Persistent friendly explorer NPCs with individual names.
-- Local surface movement with ledge checks, obstacle hops, and a stuck-recovery timer.
-- Per-agent exploration memory:
-  - estimated distance travelled;
-  - distinct terrain tile types;
-  - coarse visited world regions.
-- Direction selection prefers the less-surveyed side when choosing a new route.
-- Nearby loose material-drop pickup for wood, dirt, stone, and common pre-hardmode ores.
-- Per-agent carried stock, persisted in the world save and synchronized from server to clients.
-- Manager action to transfer all carried material stock into the requesting player's inventory.
-- World save/load persistence for the explorers and world-level pause state.
-- Server-authoritative spawn, clear, pause, and material-deposit operations.
-- Client-side manager panel, opened with the configurable **O** keybind.
-- No chat commands, external AI service, subscription, API key, or local LLM required.
-- Limit of eight agents per world.
+- A separate persistent `AgentCharacter` model, independent of the NPC renderer/controller.
+- Unique agent ID and name.
+- Personal 50-slot inventory with stacks and prefixes.
+- Personal 10-slot equipment array.
+- Starter tools and supplies.
+- Life, mana, goal type, target item/coordinates and progression stage.
+- Personal discovery memory for tile types and visited regions.
+- Personal boss milestone storage.
+- Save/load and multiplayer state serialization.
+- NPC resource pickup now enters the agent's own inventory.
+- Mining checks the actual pickaxe power represented by the pickaxe item in that inventory.
+- Legacy prototype inventory and exploration memory are migrated into the new model.
+- No shared warehouse, artificial home base or forced mining expedition loop.
 
-## Known limitations
+## Current limitations
 
-- Explorers are NPCs, not separate Terraria player clients.
-- Resource collection is pickup-only: they collect selected dropped materials they encounter, but do not mine blocks, chop trees, open chests, or craft.
-- Movement currently covers local surface patrol; it is not a robust cave pathfinder.
-- Region memory is coarse and does not yet create a full map.
-- Off-screen simulation and dedicated-server persistence still need runtime testing.
-- GitHub Actions compiles and packages the mod. It cannot fully test visual UI interaction without a game client.
+This is still a foundation, not a fully playable autonomous player:
+- The visible agent is still a friendly NPC. It is not yet a complete Player entity with Terraria's real player controller, combat, crafting and interaction systems.
+- The current movement and resource search are local; there is no global world graph or full map database yet.
+- The knowledge base does not yet contain the complete recipe, loot, biome and boss progression graph.
+- Inventory and equipment are internal data structures; item use, crafting and equipment effects are not yet fully executed in the world.
+- GitHub Actions compiles the mod and validates source structure, but it does not boot a Terraria client.
 
-## Next milestones
+## Next stages
 
-1. Tile-grid pathfinding with slopes, platforms, gaps, doors, and cave entrances.
-2. Resource vein detection and autonomous mining.
-3. Simulated inventory progression and crafting.
-4. Server-side simulation independent of nearby player visibility.
-5. Stress tests for several agents and multiplayer reconnection.
+1. Complete world knowledge: tile/item/recipe/biome/structure/boss database.
+2. Global map scan and memory independent from local NPC visibility.
+3. Global navigation and real player movement.
+4. Autonomous planner and dependency graph for progression.
+5. Gathering, looting, crafting and equipment actions.
+6. Complete solo progression through Moon Lord.
+7. Runtime tests, persistence, multiplayer and multi-agent simulation.

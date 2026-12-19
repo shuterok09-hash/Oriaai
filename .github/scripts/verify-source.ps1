@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $requiredFiles = @(
     'OriaAI.cs',
     'build.txt',
+    'Content/Agents/AgentCharacter.cs',
     'Content/NPCs/WorldExplorer.cs',
     'Content/Systems/WorldExplorerManager.cs',
     'Content/Systems/OriaAIWorldSystem.cs',
@@ -19,6 +20,13 @@ foreach ($path in $requiredFiles) {
     }
 }
 
+$npcSource = Get-Content 'Content/NPCs/WorldExplorer.cs' -Raw
+$managerSource = Get-Content 'Content/Systems/WorldExplorerManager.cs' -Raw
+if ($npcSource -match 'TransferStoredResourcesToWarehouse|ShouldReturnToBase|BeginNewExpedition' -or
+    $managerSource -match 'Warehouse|warehouse|DepositToPlayer') {
+    throw 'Old warehouse / mining-expedition economy must not return to OriaAI.'
+}
+
 if (Test-Path 'Commands/OriaAICommand.cs') {
     throw 'Legacy chat command file still exists. The manager must be controlled by the in-game UI.'
 }
@@ -32,40 +40,30 @@ $player = Get-Content 'Common/Players/OriaAIPlayer.cs' -Raw
 
 $checks = @(
     @{ Name = 'client/server packet handling'; Text = $root; Pattern = 'HandlePacket' },
-    @{ Name = 'server-authoritative creation'; Text = $manager; Pattern = 'NPC\.NewNPC' },
-    @{ Name = 'persistent explorer'; Text = $npc; Pattern = 'NeedSaving\(\)' },
-    @{ Name = 'exploration memory'; Text = $npc; Pattern = 'knownTerrainTypes' },
-    @{ Name = 'visited region memory'; Text = $npc; Pattern = 'visitedRegions' },
-    @{ Name = 'stuck recovery'; Text = $npc; Pattern = '_stuckTimer' },
+    @{ Name = 'server-authoritative agent creation'; Text = $manager; Pattern = 'NPC\.NewNPC' },
+    @{ Name = 'persistent visual agent'; Text = $npc; Pattern = 'NeedSaving\(\)' },
+    @{ Name = 'separate player-like character model'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'class AgentCharacter' },
+    @{ Name = 'personal inventory'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'InventorySlotCount = 50' },
+    @{ Name = 'personal equipment'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'EquipmentSlotCount = 10' },
+    @{ Name = 'starter tools and supplies'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'AddStarterInventory' },
+    @{ Name = 'real pickaxe power from inventory'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'BestPickaxePower' },
+    @{ Name = 'autonomous goal state'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'AgentGoalType' },
+    @{ Name = 'progression state'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'AgentProgressionStage' },
+    @{ Name = 'personal identity persistence'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'Guid\.NewGuid' },
+    @{ Name = 'personal character save'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'public TagCompound Save\(' },
+    @{ Name = 'personal character network sync'; Text = (Get-Content 'Content/Agents/AgentCharacter.cs' -Raw); Pattern = 'WriteNetState' },
+    @{ Name = 'agent character integrated with NPC'; Text = $npc; Pattern = 'AgentCharacter Character' },
+    @{ Name = 'per-agent discovery memory'; Text = $npc; Pattern = 'RecordVisitedRegion' },
+    @{ Name = 'real tile mining'; Text = $npc; Pattern = 'WorldGen\.KillTile' },
+    @{ Name = 'mined tile network sync'; Text = $npc; Pattern = 'SendTileSquare' },
+    @{ Name = 'resource pickup enters personal inventory'; Text = $npc; Pattern = '_character\.TryAddItem' },
+    @{ Name = 'legacy save migration'; Text = $npc; Pattern = 'resourceStock' },
     @{ Name = 'world pause persistence'; Text = $world; Pattern = 'SaveWorldData' },
     @{ Name = 'pause packet'; Text = $root; Pattern = 'TogglePausePacket' },
     @{ Name = 'pause state sync'; Text = $root; Pattern = 'RequestPauseStatePacket' },
-    @{ Name = 'resource drop pickup'; Text = $npc; Pattern = 'CollectNearbyResourceDrops' },
-    @{ Name = 'persistent carried stock'; Text = $npc; Pattern = 'resourceStock' },
-    @{ Name = 'stock network sync'; Text = $npc; Pattern = 'SendExtraAI' },
-    @{ Name = 'player deposit packet'; Text = $root; Pattern = 'DepositResourcesPacket' },
-    @{ Name = 'player deposit action'; Text = $manager; Pattern = 'DepositToPlayer' },
-    @{ Name = 'deposit manager button'; Text = $ui; Pattern = 'Deposit carried materials' },
-    @{ Name = 'cave entrance detection'; Text = $npc; Pattern = 'FindNearbyCaveOpeningDirection' },
-    @{ Name = 'safe cave descent'; Text = $npc; Pattern = 'HasSafeDropAt' },
-    @{ Name = 'ore target search'; Text = $npc; Pattern = 'FindNearbyOreDirection' },
-    @{ Name = 'real tile mining'; Text = $npc; Pattern = 'WorldGen\.KillTile' },
-    @{ Name = 'mined tile network sync'; Text = $npc; Pattern = 'SendTileSquare' },
-    @{ Name = 'saved expedition home'; Text = $npc; Pattern = 'homePosition' },
-    @{ Name = 'breadcrumb route recording'; Text = $npc; Pattern = 'routeCheckpoints' },
-    @{ Name = 'automatic cargo and depth return'; Text = $npc; Pattern = 'ShouldReturnToBase' },
-    @{ Name = 'return route following'; Text = $npc; Pattern = 'RunReturnBrain' },
-    @{ Name = 'automatic next expedition'; Text = $npc; Pattern = 'BeginNewExpedition' },
-    @{ Name = 'tiered pickaxe progression'; Text = $npc; Pattern = 'UpdatePickaxeTier' },
-    @{ Name = 'hardmode ore gating'; Text = $npc; Pattern = 'TileID.Chlorophyte' },
-    @{ Name = 'world warehouse persistence'; Text = $world; Pattern = 'SaveWarehouse' },
-    @{ Name = 'warehouse withdrawal packet'; Text = $root; Pattern = 'WithdrawWarehousePacket' },
-    @{ Name = 'warehouse UI action'; Text = $ui; Pattern = 'Withdraw warehouse to my inventory' },
-    @{ Name = 'persistent mining counters'; Text = $npc; Pattern = 'tilesMined' },
-    @{ Name = 'cargo preserved when removing explorers'; Text = $manager; Pattern = 'DepositToPlayer\(recipient\)' },
-    @{ Name = 'pause manager button'; Text = $ui; Pattern = 'Pause / resume explorers' },
+    @{ Name = 'manager reads personal state'; Text = $ui; Pattern = 'character\.GetInventorySummary' },
     @{ Name = 'manager keybind'; Text = $player; Pattern = 'OpenManagerKeybind' },
-    @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all explorers' }
+    @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all agents' }
 )
 
 foreach ($check in $checks) {

@@ -26,7 +26,7 @@ namespace OriaAI.UI
                 HAlign = 0.5f,
                 VAlign = 0.5f,
                 Width = new StyleDimension(500f, 0f),
-                Height = new StyleDimension(540f, 0f),
+                Height = new StyleDimension(505f, 0f),
                 BackgroundColor = new Color(28, 38, 54, 238),
                 BorderColor = new Color(90, 120, 160, 255)
             };
@@ -41,7 +41,7 @@ namespace OriaAI.UI
             title.Top.Set(8f, 0f);
             _panel.Append(title);
 
-            var subtitle = new UIText("Cave expeditions  /  pickaxe progression  /  warehouse", 0.78f)
+            var subtitle = new UIText("Autonomous Terraria players  /  personal progress", 0.78f)
             {
                 HAlign = 0.5f,
                 TextColor = new Color(160, 184, 210)
@@ -57,16 +57,14 @@ namespace OriaAI.UI
             _status.Left.Set(18f, 0f);
             _status.Top.Set(72f, 0f);
             _status.Width.Set(-36f, 1f);
-            _status.Height.Set(145f, 0f);
+            _status.Height.Set(205f, 0f);
             _panel.Append(_status);
 
-            AddButton("Create 1 explorer", 226f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
-            AddButton("Create 3 explorers", 267f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
-            AddButton("Pause / resume explorers", 308f, () => global::OriaAI.OriaAI.RequestTogglePause());
-            AddButton("Deposit carried materials to my inventory", 349f, () => global::OriaAI.OriaAI.RequestDeposit(Main.LocalPlayer));
-            AddButton("Withdraw warehouse to my inventory", 390f, () => global::OriaAI.OriaAI.RequestWithdrawWarehouse(Main.LocalPlayer));
-            AddButton("Remove all explorers (return cargo)", 431f, () => global::OriaAI.OriaAI.RequestClear(Main.LocalPlayer));
-            AddButton("Close", 472f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
+            AddButton("Create 1 agent", 290f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
+            AddButton("Create 3 agents", 331f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
+            AddButton("Pause / resume agents", 372f, () => global::OriaAI.OriaAI.RequestTogglePause());
+            AddButton("Remove all agents", 413f, () => global::OriaAI.OriaAI.RequestClear(Main.LocalPlayer));
+            AddButton("Close", 454f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
 
             Refresh();
         }
@@ -100,9 +98,7 @@ namespace OriaAI.UI
 
             var report = new StringBuilder();
             report.AppendLine($"Simulation: {(WorldExplorerManager.IsPaused ? "PAUSED" : "RUNNING")}");
-            report.AppendLine($"Explorers: {WorldExplorerManager.Count} / {WorldExplorerManager.MaxExplorers}");
-            report.AppendLine($"Carried materials: {WorldExplorerManager.TotalCarriedResources}");
-            report.AppendLine($"Warehouse: {WorldExplorerManager.TotalWarehouseResources} · {WorldExplorerManager.GetWarehouseSummary()}");
+            report.AppendLine($"Autonomous agents: {WorldExplorerManager.Count} / {WorldExplorerManager.MaxExplorers}");
 
             int shown = 0;
             for (int i = 0; i < Main.maxNPCs && shown < 5; i++)
@@ -112,15 +108,18 @@ namespace OriaAI.UI
                     continue;
 
                 shown++;
-                string name = string.IsNullOrWhiteSpace(npc.GivenName) ? $"Explorer {shown}" : npc.GivenName;
-                report.AppendLine(name + ": " + explorer.CurrentActivity + " · depth " + explorer.DepthTiles + " · " + explorer.DistanceTravelledTiles + " tiles");
-                report.AppendLine("  Tool: " + explorer.PickaxeName + " · mined: " + explorer.TilesMined + " blocks / " + explorer.OresMined + " ore · bag: " + explorer.GetStoredResourceSummary());
+                var character = explorer.Character;
+                string name = string.IsNullOrWhiteSpace(character.Name) ? $"Agent {shown}" : character.Name;
+                report.AppendLine(name + ": " + explorer.CurrentActivity + " · goal: " + character.GetGoalDescription());
+                report.AppendLine("  Stage: " + character.ProgressionStage + " · HP " + character.Life + "/" + character.MaxLife + " · MP " + character.Mana + "/" + character.MaxMana);
+                report.AppendLine("  Inventory: " + character.InventoryItemCount + " items · " + character.GetInventorySummary());
+                report.AppendLine("  Pickaxe: " + explorer.PickaxeName + " (" + explorer.PickaxePower + "%) · discovered regions: " + explorer.VisitedRegions);
             }
 
             if (shown == 0)
-                report.Append("The world is quiet. Add an explorer to get started.");
+                report.Append("No agents in this world. Create one to begin.");
             else if (WorldExplorerManager.Count > shown)
-                report.Append($"And {WorldExplorerManager.Count - shown} more...");
+                report.Append($"And {WorldExplorerManager.Count - shown} more agents...");
 
             _status.SetText(report.ToString());
         }
