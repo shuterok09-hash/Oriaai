@@ -27,7 +27,6 @@ namespace OriaAI.UI
             if (_userInterface.CurrentState == null)
             {
                 global::OriaAI.OriaAI.RequestPauseState();
-                global::OriaAI.OriaAI.RequestWarehouseState();
                 _managerUI.Refresh();
                 _userInterface.SetState(_managerUI);
             }
