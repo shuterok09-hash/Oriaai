@@ -1,43 +1,40 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Terraria;
+using Terraria.ID;
 using Terraria.ModLoader;
+using Terraria.ModLoader.IO;
 using OriaAI.Content.Agents;
-using OriaAI.Content.NPCs;
 
 namespace OriaAI.Content.Systems
 {
     /// <summary>
-    /// Keeps each autonomous character registered as a real active Player slot.
-    /// The avatar remains in Main.player for the entire world tick, so vanilla
-    /// Player, NPC and projectile systems all see the same Player instance.
-    /// The hidden WorldExplorer NPC is only the current AI/save/network carrier.
+    /// Owns autonomous Terraria Player instances directly. Agents are stored as
+    /// Player objects in Main.player and are not represented by ModNPC entities.
+    /// This system owns creation, persistence, recovery, slot registration and
+    /// server-to-client snapshots for the complete agent roster.
     /// </summary>
     public sealed class AgentPlayerWorldSystem : ModSystem
     {
-        private sealed class RegisteredPlayer
-        {
-            public int Slot = -1;
-            public Player Original;
-            public int PreviousWhoAmI;
-            public AgentPlayerAvatar Avatar;
-            public WorldExplorer Explorer;
-        }
+        private const string AgentsTag = "oriaAIAgentPlayers";
+        private static readonly List<AgentPlayerAvatar> AgentsInternal = new List<AgentPlayerAvatar>();
+        private static readonly Dictionary<AgentPlayerAvatar, int> PlayerSlots = new Dictionary<AgentPlayerAvatar, int>();
+        private static readonly Dictionary<AgentPlayerAvatar, Player> OriginalSlots = new Dictionary<AgentPlayerAvatar, Player>();
+        private static readonly Dictionary<AgentPlayerAvatar, int> PreviousWhoAmI = new Dictionary<AgentPlayerAvatar, int>();
+        private int _snapshotTimer;
 
-        private static readonly List<RegisteredPlayer> RegisteredPlayers =
-            new List<RegisteredPlayer>();
+        public static IReadOnlyList<AgentPlayerAvatar> Agents => AgentsInternal;
+        public static int AgentCount => AgentsInternal.Count;
 
         public static int ActivePlayerCount
         {
             get
             {
                 int count = 0;
-                foreach (RegisteredPlayer entry in RegisteredPlayers)
-                {
-                    if (IsAvatarInSlot(entry))
+                foreach (AgentPlayerAvatar avatar in AgentsInternal)
+                    if (IsAvatarRegistered(avatar))
                         count++;
-                }
-
                 return count;
             }
         }
@@ -47,180 +44,198 @@ namespace OriaAI.Content.Systems
             get
             {
                 int count = 0;
-                foreach (RegisteredPlayer entry in RegisteredPlayers)
-                {
-                    if (entry.Slot < 0 || !IsAvatarInSlot(entry))
+                foreach (AgentPlayerAvatar avatar in AgentsInternal)
+                    if (!avatar.Brain.IsKnockedOut && !IsAvatarRegistered(avatar))
                         count++;
-                }
-
                 return count;
             }
         }
 
+        public static bool RegisterAgent(AgentPlayerAvatar avatar)
+        {
+            if (avatar == null || FindAgent(avatar.Brain.Character.Id) != null)
+                return false;
+
+            AgentsInternal.Add(avatar);
+            EnsurePlayerSlot(avatar);
+            return true;
+        }
+
+        public static int RemoveAllAgents()
+        {
+            int removed = AgentsInternal.Count;
+            for (int i = AgentsInternal.Count - 1; i >= 0; i--)
+                ReleasePlayerSlot(AgentsInternal[i]);
+
+            AgentsInternal.Clear();
+            return removed;
+        }
+
         public override void PreUpdateEntities()
         {
-            ReconcileRegisteredPlayers();
+            if (Main.player == null)
+                return;
+
+            foreach (AgentPlayerAvatar avatar in AgentsInternal)
+            {
+                if (avatar.Brain.IsKnockedOut)
+                {
+                    ReleasePlayerSlot(avatar);
+                    if (Main.netMode != NetmodeID.MultiplayerClient)
+                        avatar.Brain.TickRecovery();
+                }
+
+                if (!avatar.Brain.IsKnockedOut)
+                    EnsurePlayerSlot(avatar);
+            }
         }
 
         public override void PreUpdatePlayers()
         {
-            ReconcileRegisteredPlayers();
-
-            foreach (RegisteredPlayer entry in RegisteredPlayers)
+            foreach (AgentPlayerAvatar avatar in AgentsInternal)
             {
-                if (!EnsurePlayerSlot(entry))
+                if (avatar.Brain.IsKnockedOut || !EnsurePlayerSlot(avatar))
                     continue;
 
-                NPC controller = entry.Explorer.NPC;
-                entry.Avatar.Synchronize(
-                    entry.Explorer.Character,
-                    controller,
-                    entry.Explorer.IsKnockedOut,
-                    entry.Explorer.PlayerPhysicalVelocity,
-                    entry.Explorer.PlayerIntentVelocity,
-                    entry.Explorer.PlayerJumpRequested);
+                avatar.Brain.UpdateAI();
             }
         }
 
         public override void PostUpdatePlayers()
         {
-            foreach (RegisteredPlayer entry in RegisteredPlayers)
+            if (Main.netMode != NetmodeID.MultiplayerClient)
             {
-                if (!IsAvatarInSlot(entry))
-                    continue;
-
-                entry.Explorer.CapturePlayerAvatarState(entry.Avatar);
-                entry.Explorer.CapturePlayerAvatarMovement(entry.Avatar);
+                foreach (AgentPlayerAvatar avatar in AgentsInternal)
+                {
+                    if (IsAvatarRegistered(avatar))
+                        avatar.Brain.PostPlayerUpdate();
+                }
             }
-        }
 
-        public override void PostUpdateNPCs()
-        {
-            // An agent may have been removed or knocked out during NPC AI.
-            // Release its synthetic Player slot before projectiles are updated.
-            ReconcileRegisteredPlayers();
+            ReconcilePlayerSlots();
         }
 
         public override void PostUpdateEverything()
         {
-            ReconcileRegisteredPlayers();
+            ReconcilePlayerSlots();
+            if (Main.netMode != NetmodeID.Server)
+                return;
+
+            _snapshotTimer++;
+            if (_snapshotTimer < 10)
+                return;
+
+            _snapshotTimer = 0;
+            bool changed = false;
+            foreach (AgentPlayerAvatar avatar in AgentsInternal)
+                if (avatar.Brain.ConsumeDirtyState())
+                    changed = true;
+
+            if (changed)
+                SendAgentSnapshot();
         }
 
-        public override void OnWorldUnload()
+        public override void SaveWorldData(TagCompound tag)
         {
-            ClearRegisteredPlayers();
+            var savedAgents = new List<TagCompound>(AgentsInternal.Count);
+            foreach (AgentPlayerAvatar avatar in AgentsInternal)
+                savedAgents.Add(avatar.SaveAgentData());
+
+            tag[AgentsTag] = savedAgents;
+        }
+
+        public override void LoadWorldData(TagCompound tag)
+        {
+            RemoveAllAgents();
+            if (!tag.ContainsKey(AgentsTag))
+                return;
+
+            IList<TagCompound> savedAgents = tag.GetList<TagCompound>(AgentsTag);
+            foreach (TagCompound saved in savedAgents)
+            {
+                var avatar = new AgentPlayerAvatar();
+                avatar.LoadAgentData(saved);
+                if (!string.IsNullOrWhiteSpace(avatar.Brain.Character.Id))
+                    RegisterAgent(avatar);
+            }
+        }
+
+        public override void NetSend(BinaryWriter writer)
+        {
+            WriteAgentRoster(writer);
+        }
+
+        public override void NetReceive(BinaryReader reader)
+        {
+            ReadAgentRoster(reader);
         }
 
         public override void ClearWorld()
         {
-            ClearRegisteredPlayers();
+            ResetRegistry();
+        }
+
+        public override void OnWorldUnload()
+        {
+            ResetRegistry();
         }
 
         public override void Unload()
         {
-            ClearRegisteredPlayers();
+            ResetRegistry();
         }
 
-        private static void ReconcileRegisteredPlayers()
+        private static AgentPlayerAvatar FindAgent(string id)
         {
-            if (Main.player == null || Main.npc == null)
-                return;
+            if (string.IsNullOrWhiteSpace(id))
+                return null;
 
-            for (int i = RegisteredPlayers.Count - 1; i >= 0; i--)
-            {
-                RegisteredPlayer entry = RegisteredPlayers[i];
-                if (!IsExplorerActive(entry.Explorer) || entry.Explorer.IsKnockedOut)
-                {
-                    ReleasePlayerSlot(entry);
-                    RegisteredPlayers.RemoveAt(i);
-                }
-            }
-
-            for (int npcIndex = 0; npcIndex < Main.maxNPCs; npcIndex++)
-            {
-                NPC npc = Main.npc[npcIndex];
-                if (npc == null || !npc.active || !(npc.ModNPC is WorldExplorer explorer) ||
-                    explorer.IsKnockedOut || FindRegisteredPlayer(explorer) != null)
-                    continue;
-
-                RegisteredPlayers.Add(new RegisteredPlayer
-                {
-                    Avatar = explorer.PlayerAvatar,
-                    Explorer = explorer,
-                    PreviousWhoAmI = explorer.PlayerAvatar.whoAmI
-                });
-            }
-
-            foreach (RegisteredPlayer entry in RegisteredPlayers)
-                EnsurePlayerSlot(entry);
-        }
-
-        private static RegisteredPlayer FindRegisteredPlayer(WorldExplorer explorer)
-        {
-            foreach (RegisteredPlayer entry in RegisteredPlayers)
-            {
-                if (ReferenceEquals(entry.Explorer, explorer))
-                    return entry;
-            }
-
+            foreach (AgentPlayerAvatar avatar in AgentsInternal)
+                if (string.Equals(avatar.Brain.Character.Id, id, StringComparison.Ordinal))
+                    return avatar;
             return null;
         }
 
-        private static bool IsExplorerActive(WorldExplorer explorer)
+        private static bool EnsurePlayerSlot(AgentPlayerAvatar avatar)
         {
-            if (explorer == null)
+            if (avatar == null || avatar.Brain.IsKnockedOut || Main.player == null)
                 return false;
 
-            NPC controller = explorer.NPC;
-            return controller != null &&
-                controller.active &&
-                ReferenceEquals(controller.ModNPC, explorer);
-        }
-
-        private static bool EnsurePlayerSlot(RegisteredPlayer entry)
-        {
-            if (entry == null || entry.Avatar == null || Main.player == null)
-                return false;
-
-            if (IsAvatarInSlot(entry))
+            if (IsAvatarRegistered(avatar))
             {
-                entry.Avatar.active = true;
-                entry.Avatar.whoAmI = entry.Slot;
+                avatar.active = true;
                 return true;
             }
 
-            if (entry.Slot >= 0 && entry.Slot < Main.player.Length)
+            if (PlayerSlots.TryGetValue(avatar, out int oldSlot) &&
+                oldSlot >= 0 && oldSlot < Main.player.Length)
             {
-                Player occupant = Main.player[entry.Slot];
+                Player occupant = Main.player[oldSlot];
                 if (occupant == null || !occupant.active)
                 {
-                    entry.Original = occupant;
+                    Main.player[oldSlot] = avatar;
+                    avatar.whoAmI = oldSlot;
+                    avatar.active = true;
+                    return true;
                 }
-                else
-                {
-                    // Another system/player claimed the slot. Never overwrite
-                    // an active Player; move this agent to a different free slot.
-                    entry.Slot = -1;
-                    entry.Original = null;
-                }
+
+                PlayerSlots.Remove(avatar);
+                OriginalSlots.Remove(avatar);
             }
 
-            if (entry.Slot < 0)
+            int freeSlot = FindUnusedPlayerSlot();
+            if (freeSlot < 0)
             {
-                int freeSlot = FindUnusedPlayerSlot();
-                if (freeSlot < 0)
-                {
-                    entry.Avatar.active = false;
-                    return false;
-                }
-
-                entry.Slot = freeSlot;
-                entry.Original = Main.player[freeSlot];
+                avatar.active = false;
+                return false;
             }
 
-            entry.Avatar.active = true;
-            entry.Avatar.whoAmI = entry.Slot;
-            Main.player[entry.Slot] = entry.Avatar;
+            PlayerSlots[avatar] = freeSlot;
+            OriginalSlots[avatar] = Main.player[freeSlot];
+            PreviousWhoAmI.TryAdd(avatar, avatar.whoAmI);
+            Main.player[freeSlot] = avatar;
+            avatar.whoAmI = freeSlot;
+            avatar.active = true;
             return true;
         }
 
@@ -233,53 +248,122 @@ namespace OriaAI.Content.Systems
             for (int slot = limit - 1; slot >= 0; slot--)
             {
                 Player candidate = Main.player[slot];
-                if (candidate == null || !candidate.active)
+                if (candidate != null && !candidate.active)
                     return slot;
             }
 
             return -1;
         }
 
-        private static bool IsAvatarInSlot(RegisteredPlayer entry)
+        private static bool IsAvatarRegistered(AgentPlayerAvatar avatar)
         {
-            return entry != null &&
-                entry.Avatar != null &&
-                entry.Slot >= 0 &&
+            return avatar != null &&
+                PlayerSlots.TryGetValue(avatar, out int slot) &&
                 Main.player != null &&
-                entry.Slot < Main.player.Length &&
-                ReferenceEquals(Main.player[entry.Slot], entry.Avatar) &&
-                entry.Avatar.active;
+                slot >= 0 && slot < Main.player.Length &&
+                ReferenceEquals(Main.player[slot], avatar) &&
+                avatar.active;
         }
 
-        private static void ReleasePlayerSlot(RegisteredPlayer entry)
+        private static void ReleasePlayerSlot(AgentPlayerAvatar avatar)
         {
-            if (entry == null)
+            if (avatar == null)
                 return;
 
-            if (entry.Slot >= 0 && Main.player != null &&
-                entry.Slot < Main.player.Length &&
-                ReferenceEquals(Main.player[entry.Slot], entry.Avatar))
+            if (PlayerSlots.TryGetValue(avatar, out int slot))
             {
-                Main.player[entry.Slot] = entry.Original;
+                if (Main.player != null && slot >= 0 && slot < Main.player.Length &&
+                    ReferenceEquals(Main.player[slot], avatar))
+                {
+                    Main.player[slot] = OriginalSlots.TryGetValue(avatar, out Player original) && original != null
+                        ? original
+                        : new Player();
+                }
+                PlayerSlots.Remove(avatar);
             }
 
-            if (entry.Avatar != null)
-            {
-                entry.Avatar.active = false;
-                entry.Avatar.dead = false;
-                entry.Avatar.whoAmI = entry.PreviousWhoAmI;
-            }
-
-            entry.Slot = -1;
-            entry.Original = null;
+            OriginalSlots.Remove(avatar);
+            avatar.active = false;
+            avatar.dead = false;
+            if (PreviousWhoAmI.TryGetValue(avatar, out int previous))
+                avatar.whoAmI = previous;
         }
 
-        private static void ClearRegisteredPlayers()
+        private static void ReconcilePlayerSlots()
         {
-            for (int i = RegisteredPlayers.Count - 1; i >= 0; i--)
-                ReleasePlayerSlot(RegisteredPlayers[i]);
+            foreach (AgentPlayerAvatar avatar in AgentsInternal)
+            {
+                if (avatar.Brain.IsKnockedOut)
+                    ReleasePlayerSlot(avatar);
+                else
+                    EnsurePlayerSlot(avatar);
+            }
+        }
 
-            RegisteredPlayers.Clear();
+        private static void ResetRegistry()
+        {
+            RemoveAllAgents();
+            PreviousWhoAmI.Clear();
+        }
+
+        private void SendAgentSnapshot()
+        {
+            ModPacket packet = ModContent.GetInstance<global::OriaAI.OriaAI>().GetPacket();
+            packet.Write(global::OriaAI.OriaAI.AgentSnapshotPacket);
+            WriteAgentRoster(packet);
+            packet.Send();
+        }
+
+        public static void ReceiveAgentSnapshot(BinaryReader reader)
+        {
+            if (Main.netMode != NetmodeID.MultiplayerClient)
+                return;
+
+            ReadAgentRoster(reader);
+        }
+
+        private static void WriteAgentRoster(BinaryWriter writer)
+        {
+            writer.Write((byte)Math.Min(byte.MaxValue, AgentsInternal.Count));
+            foreach (AgentPlayerAvatar avatar in AgentsInternal)
+                avatar.WriteAgentNetState(writer);
+        }
+
+        private static void ReadAgentRoster(BinaryReader reader)
+        {
+            int count = reader.ReadByte();
+            var receivedIds = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < count; i++)
+            {
+                string id = reader.ReadString();
+                if (string.IsNullOrWhiteSpace(id))
+                    id = Guid.NewGuid().ToString("N");
+
+                AgentPlayerAvatar avatar = FindAgent(id);
+                if (avatar == null)
+                {
+                    avatar = new AgentPlayerAvatar();
+                    AgentsInternal.Add(avatar);
+                }
+
+                avatar.ReadAgentNetState(reader);
+                receivedIds.Add(avatar.Brain.Character.Id);
+                if (avatar.Brain.IsKnockedOut)
+                    ReleasePlayerSlot(avatar);
+                else
+                    EnsurePlayerSlot(avatar);
+            }
+
+            for (int i = AgentsInternal.Count - 1; i >= 0; i--)
+            {
+                AgentPlayerAvatar avatar = AgentsInternal[i];
+                if (receivedIds.Contains(avatar.Brain.Character.Id))
+                    continue;
+
+                ReleasePlayerSlot(avatar);
+                AgentsInternal.RemoveAt(i);
+            }
         }
     }
 }

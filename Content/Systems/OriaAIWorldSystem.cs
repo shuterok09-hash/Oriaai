@@ -10,22 +10,25 @@ namespace OriaAI.Content.Systems
     /// </summary>
     public sealed class OriaAIWorldSystem : ModSystem
     {
-        private const string PauseTag = "oriaAIExplorersPaused";
+        private const string PauseTag = "oriaAIAgentsPaused";
+        private const string LegacyPauseTag = "oriaAIExplorersPaused";
 
         public override void ClearWorld()
         {
-            WorldExplorerManager.SetPaused(false);
+            AgentPlayerManager.SetPaused(false);
         }
 
         public override void SaveWorldData(TagCompound tag)
         {
-            if (WorldExplorerManager.IsPaused)
+            if (AgentPlayerManager.IsPaused)
                 tag[PauseTag] = true;
         }
 
         public override void LoadWorldData(TagCompound tag)
         {
-            WorldExplorerManager.SetPaused(tag.ContainsKey(PauseTag) && tag.GetBool(PauseTag));
+            AgentPlayerManager.SetPaused(tag.ContainsKey(PauseTag)
+                ? tag.GetBool(PauseTag)
+                : tag.ContainsKey(LegacyPauseTag) && tag.GetBool(LegacyPauseTag));
         }
     }
 }

@@ -155,15 +155,15 @@ namespace OriaAI.Content.Agents
             return found;
         }
 
-        public static int LootNearbyChests(AgentCharacter character, NPC npc, int rangeTiles)
+        public static int LootNearbyChests(AgentCharacter character, Player player, int rangeTiles)
         {
-            if (character == null || npc == null || !npc.active ||
+            if (character == null || player == null || !player.active ||
                 Main.netMode == NetmodeID.MultiplayerClient || Main.chest == null)
                 return 0;
 
             long rangeSquared = (long)rangeTiles * rangeTiles;
-            int npcTileX = (int)(npc.Center.X / 16f);
-            int npcTileY = (int)(npc.Bottom.Y / 16f);
+            int playerTileX = (int)(player.Center.X / 16f);
+            int playerTileY = (int)((player.position.Y + player.height) / 16f);
             int collectedTotal = 0;
             bool anyChestChanged = false;
 
@@ -174,8 +174,8 @@ namespace OriaAI.Content.Agents
                     chest.x >= Main.maxTilesX - 1 || chest.y >= Main.maxTilesY - 1)
                     continue;
 
-                long dx = chest.x - npcTileX;
-                long dy = chest.y - npcTileY;
+                long dx = chest.x - playerTileX;
+                long dy = chest.y - playerTileY;
                 if (dx * dx + dy * dy > rangeSquared)
                     continue;
 

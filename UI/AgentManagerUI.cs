@@ -1,7 +1,7 @@
 using System.Text;
 using Microsoft.Xna.Framework;
 using OriaAI.Content.Knowledge;
-using OriaAI.Content.NPCs;
+using OriaAI.Content.Agents;
 using OriaAI.Content.Systems;
 using Terraria;
 using Terraria.Audio;
@@ -98,8 +98,8 @@ namespace OriaAI.UI
                 return;
 
             var report = new StringBuilder();
-            report.AppendLine($"Simulation: {(WorldExplorerManager.IsPaused ? "PAUSED" : "RUNNING")}");
-            report.AppendLine($"Autonomous agents: {WorldExplorerManager.Count} / {WorldExplorerManager.MaxExplorers}");
+            report.AppendLine($"Simulation: {(AgentPlayerManager.IsPaused ? "PAUSED" : "RUNNING")}");
+            report.AppendLine($"Autonomous agents: {AgentPlayerManager.Count} / {AgentPlayerManager.MaxAgents}");
             report.AppendLine($"Active Terraria Player slots: {AgentPlayerWorldSystem.ActivePlayerCount} · waiting for slot: {AgentPlayerWorldSystem.UnassignedAgentCount}");
             report.AppendLine($"Knowledge: {TerrariaKnowledgeCatalog.ItemCount} items · {TerrariaKnowledgeCatalog.RecipeCount} recipes");
             report.AppendLine($"NPC services: {TerrariaKnowledgeCatalog.TownNpcCount} · world events: {TerrariaKnowledgeCatalog.EventCount} · bosses {TerrariaKnowledgeCatalog.DefeatedBossCount}/{TerrariaKnowledgeCatalog.BossCount}");
@@ -108,29 +108,28 @@ namespace OriaAI.UI
                 report.AppendLine($"Map index: {WorldKnowledgeSystem.IndexedChestLootEntries} chest loot entries · {WorldKnowledgeSystem.PointOfInterestCount} landmarks");
 
             int shown = 0;
-            for (int i = 0; i < Main.maxNPCs && shown < 3; i++)
+            foreach (AgentPlayerAvatar agent in AgentPlayerWorldSystem.Agents)
             {
-                NPC npc = Main.npc[i];
-                if (!npc.active || npc.ModNPC is not WorldExplorer explorer)
-                    continue;
+                if (shown >= 3)
+                    break;
 
                 shown++;
-                var character = explorer.Character;
+                AgentCharacter character = agent.Brain.Character;
                 string name = string.IsNullOrWhiteSpace(character.Name) ? $"Agent {shown}" : character.Name;
-                report.AppendLine(name + ": " + explorer.CurrentActivity + " · goal: " + character.GetGoalDescription());
+                report.AppendLine(name + ": " + agent.Brain.CurrentActivity + " · goal: " + character.GetGoalDescription());
                 report.AppendLine("  Stage: " + character.ProgressionStage + " · HP " + character.Life + "/" + character.MaxLife + " · MP " + character.Mana + "/" + character.MaxMana);
                 report.AppendLine("  Inventory: " + character.InventoryItemCount + " items · " + character.GetInventorySummary());
-                report.AppendLine("  Pickaxe: " + explorer.PickaxeName + " (" + explorer.PickaxePower + "%) · regions: " + explorer.VisitedRegions);
+                report.AppendLine("  Pickaxe: " + agent.Brain.PickaxeName + " (" + agent.Brain.PickaxePower + "%) · regions: " + agent.Brain.VisitedRegions);
                 report.AppendLine("  Equipment: " + character.GetEquipmentSummary() + " · defense " + character.EquippedDefense);
-                report.AppendLine("  Plan: " + explorer.GoalPlanSummary);
-                report.AppendLine("  Navigation: " + explorer.NavigationStatus);
-                report.AppendLine("  Survival: " + explorer.SurvivalStatus + " · HP potions cooldown " + character.HealingPotionCooldown);
+                report.AppendLine("  Plan: " + agent.Brain.GoalPlanSummary);
+                report.AppendLine("  Navigation: " + agent.Brain.NavigationStatus);
+                report.AppendLine("  Survival: " + agent.Brain.SurvivalStatus + " · HP potions cooldown " + character.HealingPotionCooldown);
             }
 
             if (shown == 0)
                 report.Append("No agents in this world. Create one to begin.");
-            else if (WorldExplorerManager.Count > shown)
-                report.Append($"And {WorldExplorerManager.Count - shown} more agents...");
+            else if (AgentPlayerManager.Count > shown)
+                report.Append($"And {AgentPlayerManager.Count - shown} more agents...");
 
             _status.SetText(report.ToString());
         }

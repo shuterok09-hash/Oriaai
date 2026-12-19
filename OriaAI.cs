@@ -16,6 +16,7 @@ namespace OriaAI
         private const byte TogglePausePacket = 3;
         private const byte PauseStatePacket = 4;
         private const byte RequestPauseStatePacket = 5;
+        public const byte AgentSnapshotPacket = 6;
 
         public static ModKeybind OpenManagerKeybind { get; private set; }
 
@@ -34,7 +35,7 @@ namespace OriaAI
             if (player == null || !player.active)
                 return;
 
-            count = System.Math.Max(1, System.Math.Min(count, WorldExplorerManager.MaxExplorers));
+            count = System.Math.Max(1, System.Math.Min(count, AgentPlayerManager.MaxAgents));
             if (Main.netMode == NetmodeID.MultiplayerClient)
             {
                 ModPacket packet = ModContent.GetInstance<OriaAI>().GetPacket();
@@ -44,7 +45,7 @@ namespace OriaAI
                 return;
             }
 
-            WorldExplorerManager.Spawn(player, count);
+            AgentPlayerManager.Spawn(player, count);
         }
 
         public static void RequestClear(Player player)
@@ -57,7 +58,7 @@ namespace OriaAI
                 return;
             }
 
-            WorldExplorerManager.Clear(player);
+            AgentPlayerManager.Clear(player);
         }
 
         public static void RequestTogglePause()
@@ -70,7 +71,7 @@ namespace OriaAI
                 return;
             }
 
-            WorldExplorerManager.TogglePaused();
+            AgentPlayerManager.TogglePaused();
         }
 
         public static void RequestPauseState()
@@ -87,7 +88,7 @@ namespace OriaAI
         {
             ModPacket packet = GetPacket();
             packet.Write(PauseStatePacket);
-            packet.Write(WorldExplorerManager.IsPaused);
+            packet.Write(AgentPlayerManager.IsPaused);
             packet.Send(toClient);
         }
 
@@ -98,7 +99,9 @@ namespace OriaAI
             if (Main.netMode == NetmodeID.MultiplayerClient)
             {
                 if (message == PauseStatePacket)
-                    WorldExplorerManager.SetPaused(reader.ReadBoolean());
+                    AgentPlayerManager.SetPaused(reader.ReadBoolean());
+                else if (message == AgentSnapshotPacket)
+                    AgentPlayerWorldSystem.ReceiveAgentSnapshot(reader);
                 return;
             }
 
@@ -109,13 +112,13 @@ namespace OriaAI
             switch (message)
             {
                 case SpawnAgentsPacket:
-                    WorldExplorerManager.Spawn(Main.player[whoAmI], reader.ReadByte());
+                    AgentPlayerManager.Spawn(Main.player[whoAmI], reader.ReadByte());
                     break;
                 case ClearAgentsPacket:
-                    WorldExplorerManager.Clear(Main.player[whoAmI]);
+                    AgentPlayerManager.Clear(Main.player[whoAmI]);
                     break;
                 case TogglePausePacket:
-                    WorldExplorerManager.TogglePaused();
+                    AgentPlayerManager.TogglePaused();
                     SendPauseState();
                     break;
                 case RequestPauseStatePacket:
