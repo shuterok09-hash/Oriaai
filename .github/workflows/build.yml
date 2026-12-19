@@ -171,12 +171,25 @@ jobs:
           }
 
           Write-Host "Enabling mod by exact package name: $enabledModName"
-          $enabledJson = ConvertTo-Json -InputObject @($enabledModName) -Compress -AsArray
+          $enabledJson = [System.Text.Json.JsonSerializer]::Serialize([string[]]@($enabledModName))
+          $enabledRoundTrip = [System.Text.Json.JsonSerializer]::Deserialize(
+            $enabledJson,
+            [string[]]
+          )
+          if ($enabledRoundTrip.Count -ne 1 -or $enabledRoundTrip[0] -cne $enabledModName) {
+            throw "Failed to verify enabled.json payload: $enabledJson"
+          }
+
           [System.IO.File]::WriteAllText(
             $enabledFile,
             $enabledJson,
             [System.Text.UTF8Encoding]::new($false)
           )
+          Write-Host "Verified enabled.json payload: $enabledJson"
+          $enabledOnDisk = [System.IO.File]::ReadAllText($enabledFile)
+          if ($enabledOnDisk -cne $enabledJson) {
+            throw 'enabled.json contents changed after writing.'
+          }
 
           if (Test-Path $worldFile) {
             Write-Host "Using cached CI world: $worldFile"
