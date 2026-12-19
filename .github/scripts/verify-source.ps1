@@ -107,10 +107,8 @@ $checks = @(
     @{ Name = 'personal collection status in UI'; Text = $ui; Pattern = 'SurvivalStatus' },
     @{ Name = 'no warehouse or expedition loop'; Text = $npc + $manager; Pattern = 'Warehouse|warehouse|ShouldReturnToBase|BeginNewExpedition'; Negative = $true },
     @{ Name = 'manager keybind'; Text = $player; Pattern = 'OpenManagerKeybind' },
-    @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all agents' }
-)
-
-    @{ Name = 'damageable agent with equipment defence'; Text = $npc; Pattern = 'NPC\.dontTakeDamage = false' },
+    @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all agents' },
+@{ Name = 'damageable agent with equipment defence'; Text = $npc; Pattern = 'NPC\.dontTakeDamage = false' },
     @{ Name = 'agent lethal-hit recovery state'; Text = $npc; Pattern = 'override bool CheckDead\(\)' },
     @{ Name = 'recovery preserves personal character'; Text = $npc; Pattern = 'FindSafeRespawnPosition' },
     @{ Name = 'hazard exposure enabled'; Text = $npc; Pattern = 'NPC\.lavaImmune = false' },
@@ -118,7 +116,10 @@ $checks = @(
     @{ Name = 'required station placement from private inventory'; Text = (Get-Content 'Content/Agents/AgentCraftingSystem.cs' -Raw); Pattern = 'TryPlaceRequiredStation' },
     @{ Name = 'station object uses tModLoader placement'; Text = (Get-Content 'Content/Agents/AgentCraftingSystem.cs' -Raw); Pattern = 'WorldGen\.PlaceObject' },
     @{ Name = 'station recipe dependencies are planned'; Text = (Get-Content 'Content/Agents/AgentGoalPlanner.cs' -Raw); Pattern = 'Crafting-station preparation' },
-    @{ Name = 'boss summoning not restricted by player proximity'; Text = (Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw); Pattern = 'float\.MaxValue' },
+    @{ Name = 'boss summoning not restricted by player proximity'; Text = (Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw); Pattern = 'float\.MaxValue' }
+)
+
+
 foreach ($check in $checks) {
     $matched = $check.Text -match $check.Pattern
     if (($check.ContainsKey('Negative') -and $check.Negative -and $matched) -or
