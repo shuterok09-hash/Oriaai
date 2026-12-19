@@ -44,16 +44,15 @@ jobs:
           Expand-Archive -Path $steamCmdZip -DestinationPath $steamCmdDir -Force
 
       - name: Bootstrap SteamCMD self-update
+        continue-on-error: true
         shell: pwsh
         run: |
           $steamCmd = Join-Path $env:RUNNER_TEMP 'steamcmd/steamcmd.exe'
+          # SteamCMD's self-updater can terminate its bootstrap process with a
+          # non-zero code after successfully replacing the executable. The actual
+          # install step below invokes the updated executable and validates tModLoader.dll.
           & $steamCmd +quit
-          $exitCode = $LASTEXITCODE
-          # A fresh SteamCMD install may restart itself to apply its first update.
-          # On that first bootstrap pass it can return 7; the next invocation is the real install.
-          if ($exitCode -ne 0 -and $exitCode -ne 7) {
-            throw "SteamCMD bootstrap failed (exit code $exitCode)."
-          }
+          Write-Host "SteamCMD bootstrap process exit code: $LASTEXITCODE (validated by the install step below)."
 
       - name: Install current stable tModLoader
         shell: pwsh
