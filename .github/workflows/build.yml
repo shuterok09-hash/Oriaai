@@ -112,6 +112,13 @@ jobs:
             throw 'The ready-to-install bundle is missing required files.'
           }
 
+      - name: Restore cached CI gameplay world
+        id: tml-world-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/tml-save/Worlds/OriaAI-CI.wld
+          key: oriaai-tml-1.4.5-small-world-v1
+
       - name: Run dedicated-server gameplay smoke tests
         shell: pwsh
         env:
@@ -143,18 +150,32 @@ jobs:
             [System.Text.UTF8Encoding]::new($false)
           )
 
-          # Use the official tModLoader serverconfig flow to create a fresh,
-          # isolated world in the CI save directory.
-          $serverConfig = @(
-            "world=$worldFile",
-            "worldpath=$worldDir",
-            'worldname=OriaAI-CI',
-            'autocreate=1',
-            'maxplayers=1',
-            'port=7777',
-            'noupnp=1',
-            'secure=0'
-          )
+          if (Test-Path $worldFile) {
+            Write-Host "Using cached CI world: $worldFile"
+            $serverConfig = @(
+              "world=$worldFile",
+              "worldpath=$worldDir",
+              'worldname=OriaAI-CI',
+              'maxplayers=1',
+              'port=7777',
+              'noupnp=1',
+              'secure=0'
+            )
+          }
+          else {
+            Write-Host 'No cached CI world found; generating a small test world.'
+            $serverConfig = @(
+              "world=$worldFile",
+              "worldpath=$worldDir",
+              'worldname=OriaAI-CI',
+              'autocreate=1',
+              'maxplayers=1',
+              'port=7777',
+              'noupnp=1',
+              'secure=0'
+            )
+          }
+
           [System.IO.File]::WriteAllLines(
             $configFile,
             $serverConfig,
@@ -169,7 +190,8 @@ jobs:
           $psi.RedirectStandardInput = $true
           $psi.RedirectStandardOutput = $true
           $psi.RedirectStandardError = $true
-          $psi.Environment['ORIAAI_GAMETEST'] = '1'
+          # The test is started explicitly after the server reports readiness.
+          $psi.Environment['ORIAAI_GAMETEST'] = '0'
           $psi.Environment['ORIAAI_GAMETEST_RESULT_FILE'] = $resultFile
           $psi.Environment['ORIAAI_GAMETEST_PROGRESS_FILE'] = $progressFile
 
@@ -187,6 +209,9 @@ jobs:
           $server.StartInfo = $psi
           $stdoutTask = $null
           $stderrTask = $null
+          $stdoutTail = [System.Collections.Generic.List[string]]::new()
+          $stderrTail = [System.Collections.Generic.List[string]]::new()
+          $commandSent = $false
           $testStatus = $null
 
           try {
@@ -194,12 +219,51 @@ jobs:
               throw 'tModLoader dedicated server process did not start.'
             }
 
-            $stdoutTask = $server.StandardOutput.ReadToEndAsync()
-            $stderrTask = $server.StandardError.ReadToEndAsync()
+            $stdoutTask = $server.StandardOutput.ReadLineAsync()
+            $stderrTask = $server.StandardError.ReadLineAsync()
             Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
 
             $deadline = (Get-Date).AddMinutes(15)
             while ((Get-Date) -lt $deadline) {
+              if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
+                $line = $stdoutTask.GetAwaiter().GetResult()
+                if ($null -eq $line) {
+                  $stdoutTask = $null
+                }
+                else {
+                  [void]$stdoutTail.Add($line)
+                  if ($stdoutTail.Count -gt 100) { $stdoutTail.RemoveAt(0) }
+                  if ($line -match 'Server started|ORIAAI_|Exception|ERROR|Error|Generating|Loading world|Saving world') {
+                    Write-Host $line
+                  }
+
+                  if (-not $commandSent -and $line -match 'Server started') {
+                    Start-Sleep -Seconds 1
+                    $server.StandardInput.WriteLine('oriaai-test')
+                    $server.StandardInput.Flush()
+                    $commandSent = $true
+                    Write-Host 'Sent dedicated-server console command: oriaai-test'
+                  }
+
+                  $stdoutTask = $server.StandardOutput.ReadLineAsync()
+                }
+              }
+
+              if ($null -ne $stderrTask -and $stderrTask.IsCompleted) {
+                $line = $stderrTask.GetAwaiter().GetResult()
+                if ($null -eq $line) {
+                  $stderrTask = $null
+                }
+                else {
+                  [void]$stderrTail.Add($line)
+                  if ($stderrTail.Count -gt 100) { $stderrTail.RemoveAt(0) }
+                  if ($line -match 'Server started|ORIAAI_|Exception|ERROR|Error|Generating|Loading world|Saving world') {
+                    Write-Host $line
+                  }
+                  $stderrTask = $server.StandardError.ReadLineAsync()
+                }
+              }
+
               if (Test-Path $resultFile) {
                 $testStatus = Get-Content $resultFile -Raw
                 break
@@ -210,7 +274,7 @@ jobs:
                 break
               }
 
-              Start-Sleep -Seconds 1
+              Start-Sleep -Milliseconds 250
             }
 
             if ($null -eq $testStatus) {
@@ -238,25 +302,18 @@ jobs:
             $server.Dispose()
           }
 
-          if ($null -ne $stdoutTask) {
-            $serverOutput = $stdoutTask.GetAwaiter().GetResult()
-            if (-not [string]::IsNullOrWhiteSpace($serverOutput)) {
-              Write-Host '--- Dedicated server stdout (tail) ---'
-              $serverOutput -split "`r?`n" | Select-Object -Last 100 | ForEach-Object { Write-Host $_ }
-            }
-          }
-
-          if ($null -ne $stderrTask) {
-            $serverError = $stderrTask.GetAwaiter().GetResult()
-            if (-not [string]::IsNullOrWhiteSpace($serverError)) {
-              Write-Host '--- Dedicated server stderr (tail) ---'
-              $serverError -split "`r?`n" | Select-Object -Last 100 | ForEach-Object { Write-Host $_ }
-            }
-          }
+          Write-Host '--- Dedicated server stdout (tail) ---'
+          $stdoutTail | ForEach-Object { Write-Host $_ }
+          Write-Host '--- Dedicated server stderr (tail) ---'
+          $stderrTail | ForEach-Object { Write-Host $_ }
 
           if (Test-Path $progressFile) {
             Write-Host '--- OriaAI gameplay test progress ---'
             Get-Content $progressFile | ForEach-Object { Write-Host $_ }
+          }
+
+          if (-not $commandSent) {
+            throw 'Dedicated server did not announce readiness; oriaai-test was not sent.'
           }
 
           if ($testStatus -notmatch 'ORIAAI_GAMETEST_DONE: PASS') {
@@ -264,6 +321,13 @@ jobs:
           }
 
           Write-Host 'ORIAAI_GITHUB_GAMETESTS: PASS'
+
+      - name: Cache generated CI gameplay world
+        if: always() && steps.tml-world-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/tml-save/Worlds/OriaAI-CI.wld
+          key: oriaai-tml-1.4.5-small-world-v1
 
       - name: Upload ready-to-install mod
         uses: actions/upload-artifact@v6
