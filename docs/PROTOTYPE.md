@@ -51,7 +51,7 @@ The current implementation uses a persistent NPC/network shell plus a Player sub
 
 ## Stages 4+5
 
-Global navigation now computes bounded A* routes over sampled open-space cells (4×4 tiles), while the NPC retains Terraria gravity and local collision handling. Each agent independently chooses its next pickaxe upgrade and recursively evaluates live recipe ingredients, including RecipeGroup alternatives, against its own inventory and the global ore index. Crafting, boss combat, and full player controls remain later stages.
+Global navigation now computes bounded A* routes over sampled open-space cells (4×4 tiles). The planner sends horizontal/jump intent to the Player avatar; the normal Terraria Player update loop owns gravity, tile collision and physical movement, while the NPC remains the persistent/network shell. Each agent independently chooses its next pickaxe upgrade and recursively evaluates live recipe ingredients, including RecipeGroup alternatives, against its own inventory and the global ore index. Crafting, boss combat, and full player controls remain later stages.
 
 
 ## Stage 6 — collection and survival

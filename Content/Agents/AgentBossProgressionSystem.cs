@@ -20,11 +20,12 @@ namespace OriaAI.Content.Agents
     /// <summary>
     /// Orders mandatory vanilla progression encounters, locates active bosses,
     /// and uses only the agent's own summon items. Bosses are spawned through
-    /// Terraria's authoritative SpawnOnPlayer path near an active participant.
+    /// Terraria's authoritative SpawnOnPlayer path using the agent's own Player avatar.
     /// </summary>
     public static class AgentBossProgressionSystem
     {
-        public static AgentBossPlan CreatePlan(AgentCharacter character, int fromTileX, int fromTileY)
+        public static AgentBossPlan CreatePlan(
+            AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
         {
             if (TryFindActiveBoss(fromTileX, fromTileY, out NPC activeBoss))
             {
@@ -155,9 +156,9 @@ namespace OriaAI.Content.Agents
             }
 
             if (summonItem > ItemID.None && character.CountItem(summonItem) > 0 &&
-                CanSummonHere(bossType, fromTileX, fromTileY, needNight, needUnderworld, needDungeon, needTemple))
+                CanSummonHere(bossType, fromTileX, fromTileY, needNight, needUnderworld, needDungeon, needTemple, agentPlayer))
             {
-                if (TrySummon(character, bossType, summonItem, fromTileX, fromTileY))
+                if (TrySummon(character, bossType, summonItem, fromTileX, fromTileY, agentPlayer))
                 {
                     return new AgentBossPlan
                     {
@@ -171,9 +172,9 @@ namespace OriaAI.Content.Agents
                 }
             }
             else if (summonItem == ItemID.None &&
-                CanSummonHere(bossType, fromTileX, fromTileY, needNight, needUnderworld, needDungeon, needTemple))
+                CanSummonHere(bossType, fromTileX, fromTileY, needNight, needUnderworld, needDungeon, needTemple, agentPlayer))
             {
-                if (TrySpawnWithoutItem(bossType, fromTileX, fromTileY))
+                if (TrySpawnWithoutItem(bossType, fromTileX, fromTileY, agentPlayer))
                 {
                     return new AgentBossPlan
                     {
@@ -241,7 +242,7 @@ namespace OriaAI.Content.Agents
 
         private static bool CanSummonHere(
             int bossType, int tileX, int tileY, bool needNight, bool needUnderworld,
-            bool needDungeon, bool needTemple)
+            bool needDungeon, bool needTemple, Player agentPlayer)
         {
             if (Main.netMode == NetmodeID.MultiplayerClient || NPC.AnyNPCs(bossType))
                 return false;
@@ -260,7 +261,7 @@ namespace OriaAI.Content.Agents
             if (bossType == NPCID.MoonLordCore && !AllLunarPillarsDefeated())
                 return false;
 
-            return FindActivePlayer(tileX, tileY) >= 0;
+            return IsAgentPlayerActive(agentPlayer);
         }
 
         private static bool AllLunarPillarsDefeated()
@@ -273,38 +274,24 @@ namespace OriaAI.Content.Agents
                 !NPC.AnyNPCs(NPCID.LunarTowerStardust);
         }
 
-        private static int FindActivePlayer(int tileX, int tileY)
+        private static bool IsAgentPlayerActive(Player agentPlayer)
         {
-            int bestPlayer = -1;
-            float bestDistance = float.MaxValue;
-            Vector2 position = new Vector2(tileX * 16f, tileY * 16f);
+            if (agentPlayer == null || !agentPlayer.active || agentPlayer.dead)
+                return false;
 
-            for (int i = 0; i < Main.maxPlayers; i++)
-            {
-                Player player = Main.player[i];
-                if (player == null || !player.active || player.dead)
-                    continue;
-
-                float distance = Vector2.Distance(player.Center, position);
-                if (distance < bestDistance)
-                {
-                    bestDistance = distance;
-                    bestPlayer = i;
-                }
-            }
-
-            return bestPlayer;
+            int playerIndex = agentPlayer.whoAmI;
+            return Main.player != null && playerIndex >= 0 &&
+                playerIndex < Main.maxPlayers && playerIndex < Main.player.Length &&
+                ReferenceEquals(Main.player[playerIndex], agentPlayer);
         }
 
-        private static bool TrySummon(AgentCharacter character, int bossType, int summonItem, int tileX, int tileY)
+        private static bool TrySummon(
+            AgentCharacter character, int bossType, int summonItem, int tileX, int tileY, Player agentPlayer)
         {
-            if (character.CountItem(summonItem) <= 0)
+            if (character.CountItem(summonItem) <= 0 || !IsAgentPlayerActive(agentPlayer))
                 return false;
 
-            int playerIndex = FindActivePlayer(tileX, tileY);
-            if (playerIndex < 0)
-                return false;
-
+            int playerIndex = agentPlayer.whoAmI;
             NPC.SpawnOnPlayer(playerIndex, bossType);
             if (bossType == NPCID.Retinazer && !NPC.AnyNPCs(NPCID.Retinazer) && !NPC.AnyNPCs(NPCID.Spazmatism))
                 return false;
@@ -313,23 +300,23 @@ namespace OriaAI.Content.Agents
 
             character.RemoveItem(summonItem, 1);
             if (bossType == NPCID.Retinazer && !NPC.AnyNPCs(NPCID.Spazmatism))
-                NPC.NewNPC(Main.player[playerIndex].GetSource_FromThis(),
-                    (int)Main.player[playerIndex].Center.X,
-                    (int)Main.player[playerIndex].Center.Y - 200,
+                NPC.NewNPC(agentPlayer.GetSource_FromThis(),
+                    (int)agentPlayer.Center.X,
+                    (int)agentPlayer.Center.Y - 200,
                     NPCID.Spazmatism);
             return true;
         }
 
-        private static bool TrySpawnWithoutItem(int bossType, int tileX, int tileY)
+        private static bool TrySpawnWithoutItem(
+            int bossType, int tileX, int tileY, Player agentPlayer)
         {
             if (bossType == NPCID.Plantera)
                 return TryActivateNearbyPlanteraBulb(tileX, tileY);
 
-            int playerIndex = FindActivePlayer(tileX, tileY);
-            if (playerIndex < 0)
+            if (!IsAgentPlayerActive(agentPlayer))
                 return false;
 
-            NPC.SpawnOnPlayer(playerIndex, bossType);
+            NPC.SpawnOnPlayer(agentPlayer.whoAmI, bossType);
             return NPC.AnyNPCs(bossType);
         }
 

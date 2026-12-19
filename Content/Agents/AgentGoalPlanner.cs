@@ -32,7 +32,8 @@ namespace OriaAI.Content.Agents
             public int MissingAmount;
         }
 
-        public static AgentGoalPlan CreatePlan(AgentCharacter character, int fromTileX, int fromTileY)
+        public static AgentGoalPlan CreatePlan(
+            AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
         {
             if (character == null)
                 return null;
@@ -42,7 +43,7 @@ namespace OriaAI.Content.Agents
             UpdateProgressionStage(character);
             int targetTool = SelectNextPickaxe(character.BestPickaxePower);
             if (targetTool < 0 || targetTool == ItemID.None)
-                return CreateBossGoalPlan(character, fromTileX, fromTileY);
+                return CreateBossGoalPlan(character, fromTileX, fromTileY, agentPlayer);
 
             IngredientPlan materials = EvaluateItem(character, targetTool, 1, 0, new HashSet<int>());
             string targetName = Lang.GetItemNameValue(targetTool);
@@ -130,9 +131,11 @@ namespace OriaAI.Content.Agents
             };
         }
 
-        private static AgentGoalPlan CreateBossGoalPlan(AgentCharacter character, int fromTileX, int fromTileY)
+        private static AgentGoalPlan CreateBossGoalPlan(
+            AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
         {
-            AgentBossPlan boss = AgentBossProgressionSystem.CreatePlan(character, fromTileX, fromTileY);
+            AgentBossPlan boss = AgentBossProgressionSystem.CreatePlan(
+                character, fromTileX, fromTileY, agentPlayer);
             if (boss == null)
                 return new AgentGoalPlan { Goal = AgentGoalType.ExploreWorld, Summary = "Explore the world." };
 

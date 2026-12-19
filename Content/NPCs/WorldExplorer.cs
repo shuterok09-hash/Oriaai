@@ -1129,7 +1129,7 @@ namespace OriaAI.Content.NPCs
             _plannerTimer = 300 + Main.rand.Next(90);
             int currentX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(NPC.Center.X / 16f)));
             int currentY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((NPC.position.Y + NPC.height) / 16f)));
-            AgentGoalPlan plan = AgentGoalPlanner.CreatePlan(_character, currentX, currentY);
+            AgentGoalPlan plan = AgentGoalPlanner.CreatePlan(_character, currentX, currentY, _playerAvatar);
             if (plan == null)
                 return;
 
