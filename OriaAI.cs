@@ -17,6 +17,7 @@ namespace OriaAI
         private const byte TogglePausePacket = 3;
         private const byte PauseStatePacket = 4;
         private const byte RequestPauseStatePacket = 5;
+        private const byte DepositResourcesPacket = 6;
 
         public static ModKeybind OpenManagerKeybind { get; private set; }
 
@@ -73,6 +74,22 @@ namespace OriaAI
             }
 
             WorldExplorerManager.TogglePaused();
+        }
+
+        public static void RequestDeposit(Player player)
+        {
+            if (player == null || !player.active)
+                return;
+
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+            {
+                ModPacket packet = ModContent.GetInstance<OriaAI>().GetPacket();
+                packet.Write(DepositResourcesPacket);
+                packet.Send();
+                return;
+            }
+
+            WorldExplorerManager.DepositToPlayer(player);
         }
 
         public static void RequestPauseState()
@@ -135,6 +152,10 @@ namespace OriaAI
 
                 case RequestPauseStatePacket:
                     SendPauseState(whoAmI);
+                    break;
+
+                case DepositResourcesPacket:
+                    WorldExplorerManager.DepositToPlayer(Main.player[whoAmI]);
                     break;
             }
         }

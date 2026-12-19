@@ -51,6 +51,40 @@ namespace OriaAI.Content.Systems
             }
         }
 
+        public static int TotalCarriedResources
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < Main.maxNPCs; i++)
+                {
+                    NPC npc = Main.npc[i];
+                    if (npc.active && npc.ModNPC is WorldExplorer explorer)
+                        total += explorer.CarriedResourceTotal;
+                }
+
+                return total;
+            }
+        }
+
+        public static int DepositToPlayer(Player player)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient || player == null || !player.active)
+                return 0;
+
+            int deposited = 0;
+            for (int i = 0; i < Main.maxNPCs; i++)
+            {
+                NPC npc = Main.npc[i];
+                if (!npc.active || npc.ModNPC is not WorldExplorer explorer)
+                    continue;
+
+                deposited += explorer.TransferStoredResourcesTo(player);
+            }
+
+            return deposited;
+        }
+
         public static int Spawn(Player player, int requested)
         {
             if (Main.netMode == NetmodeID.MultiplayerClient || player == null || !player.active)

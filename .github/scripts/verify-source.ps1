@@ -40,6 +40,12 @@ $checks = @(
     @{ Name = 'world pause persistence'; Text = $world; Pattern = 'SaveWorldData' },
     @{ Name = 'pause packet'; Text = $root; Pattern = 'TogglePausePacket' },
     @{ Name = 'pause state sync'; Text = $root; Pattern = 'RequestPauseStatePacket' },
+    @{ Name = 'resource drop pickup'; Text = $npc; Pattern = 'CollectNearbyResourceDrops' },
+    @{ Name = 'persistent carried stock'; Text = $npc; Pattern = 'resourceStock' },
+    @{ Name = 'stock network sync'; Text = $npc; Pattern = 'SendExtraAI' },
+    @{ Name = 'player deposit packet'; Text = $root; Pattern = 'DepositResourcesPacket' },
+    @{ Name = 'player deposit action'; Text = $manager; Pattern = 'DepositToPlayer' },
+    @{ Name = 'deposit manager button'; Text = $ui; Pattern = 'Deposit carried materials' },
     @{ Name = 'pause manager button'; Text = $ui; Pattern = 'Pause / resume explorers' },
     @{ Name = 'manager keybind'; Text = $player; Pattern = 'OpenManagerKeybind' },
     @{ Name = 'chatless control'; Text = $ui; Pattern = 'Remove all explorers' }

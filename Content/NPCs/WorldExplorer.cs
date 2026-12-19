@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using Microsoft.Xna.Framework;
 using OriaAI.Content.Systems;
 using Terraria;
@@ -10,8 +12,9 @@ using Terraria.ModLoader.IO;
 namespace OriaAI.Content.NPCs
 {
     /// <summary>
-    /// First autonomous inhabitant of the world.
-    /// The behaviour is algorithmic and works without external AI services.
+    /// Autonomous explorer with a persistent field stock.
+    /// It can collect nearby dropped building materials and common ores,
+    /// but it does not yet mine tiles or craft items by itself.
     /// </summary>
     public sealed class WorldExplorer : ModNPC
     {
@@ -21,19 +24,52 @@ namespace OriaAI.Content.NPCs
         private const int MaxDecisionTime = 420;
         private const int RegionWidth = 80;
         private const int RegionHeight = 60;
+        private const float ResourceSearchRange = 480f;
+        private const float ResourceSearchVerticalRange = 150f;
+        private const int ResourceSearchInterval = 12;
+
+        private static readonly int[] ResourceItemTypes =
+        {
+            ItemID.Wood,
+            ItemID.DirtBlock,
+            ItemID.StoneBlock,
+            ItemID.CopperOre,
+            ItemID.TinOre,
+            ItemID.IronOre,
+            ItemID.LeadOre,
+            ItemID.SilverOre,
+            ItemID.TungstenOre,
+            ItemID.GoldOre,
+            ItemID.PlatinumOre
+        };
 
         private readonly HashSet<int> _knownTerrainTypes = new HashSet<int>();
         private readonly HashSet<int> _visitedRegions = new HashSet<int>();
+        private readonly Dictionary<int, int> _carriedResources = new Dictionary<int, int>();
         private Vector2 _lastPosition;
         private bool _hasLastPosition;
         private float _distanceTravelled;
         private int _memoryScanTimer;
         private int _stuckTimer;
+        private int _resourceSearchTimer;
+        private int _resourceSearchDirection;
 
         public int TerrainTypesDiscovered => _knownTerrainTypes.Count;
         public int VisitedRegions => _visitedRegions.Count;
         public int DistanceTravelledTiles => (int)(_distanceTravelled / 16f);
         public int DirectionChanges => (int)NPC.ai[2];
+
+        public int CarriedResourceTotal
+        {
+            get
+            {
+                int total = 0;
+                foreach (int amount in _carriedResources.Values)
+                    total += amount;
+
+                return total;
+            }
+        }
 
         // Reuse a built-in sprite so the mod has no binary art dependency.
         public override string Texture => $"Terraria/Images/NPC_{NPCID.Guide}";
@@ -78,7 +114,170 @@ namespace OriaAI.Content.NPCs
             }
 
             RecordExploration();
+            CollectNearbyResourceDrops();
             RunExplorationBrain();
+        }
+
+        private static bool IsResourceItem(int itemType)
+        {
+            for (int i = 0; i < ResourceItemTypes.Length; i++)
+            {
+                if (ResourceItemTypes[i] == itemType)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private void CollectNearbyResourceDrops()
+        {
+            Rectangle hitbox = NPC.Hitbox;
+
+            // This follows the tModLoader NPC pickup pattern. Only a small,
+            // explicit list of common materials is stored; weapons, coins,
+            // equipment, and player-specific loot are left alone.
+            foreach (Item item in Main.item)
+            {
+                if (!item.active || item.beingGrabbed || !IsResourceItem(item.type) || !hitbox.Intersects(item.Hitbox))
+                    continue;
+
+                int current = _carriedResources.TryGetValue(item.type, out int stored) ? stored : 0;
+                _carriedResources[item.type] = Math.Min(9999, current + item.stack);
+
+                item.active = false;
+                NetMessage.SendData(MessageID.SyncItem, number: item.whoAmI);
+                NPC.netUpdate = true;
+            }
+        }
+
+        private int FindNearbyResourceDropDirection()
+        {
+            float bestDistanceSquared = ResourceSearchRange * ResourceSearchRange;
+            int direction = 0;
+
+            foreach (Item item in Main.item)
+            {
+                if (!item.active || item.beingGrabbed || !IsResourceItem(item.type))
+                    continue;
+
+                float verticalDistance = Math.Abs(item.Center.Y - NPC.Center.Y);
+                if (verticalDistance > ResourceSearchVerticalRange)
+                    continue;
+
+                float distanceSquared = Vector2.DistanceSquared(item.Center, NPC.Center);
+                if (distanceSquared >= bestDistanceSquared)
+                    continue;
+
+                bestDistanceSquared = distanceSquared;
+                direction = item.Center.X >= NPC.Center.X ? 1 : -1;
+            }
+
+            return direction;
+        }
+
+        private void UpdateResourceTarget()
+        {
+            if (_resourceSearchTimer > 0)
+            {
+                _resourceSearchTimer--;
+                return;
+            }
+
+            _resourceSearchTimer = ResourceSearchInterval;
+            _resourceSearchDirection = FindNearbyResourceDropDirection();
+        }
+
+        public string GetStoredResourceSummary()
+        {
+            var summary = new StringBuilder();
+            int shown = 0;
+
+            for (int i = 0; i < ResourceItemTypes.Length; i++)
+            {
+                int itemType = ResourceItemTypes[i];
+                if (!_carriedResources.TryGetValue(itemType, out int amount) || amount <= 0)
+                    continue;
+
+                if (shown > 0)
+                    summary.Append(", ");
+
+                summary.Append(Lang.GetItemNameValue(itemType));
+                summary.Append(" x");
+                summary.Append(amount);
+                shown++;
+
+                if (shown >= 3)
+                    break;
+            }
+
+            if (shown == 0)
+                return "empty";
+
+            if (CarriedResourceTotal > GetShownResourceTotal(3))
+                summary.Append(", ...");
+
+            return summary.ToString();
+        }
+
+        private int GetShownResourceTotal(int maxTypes)
+        {
+            int total = 0;
+            int shown = 0;
+
+            for (int i = 0; i < ResourceItemTypes.Length && shown < maxTypes; i++)
+            {
+                if (_carriedResources.TryGetValue(ResourceItemTypes[i], out int amount) && amount > 0)
+                {
+                    total += amount;
+                    shown++;
+                }
+            }
+
+            return total;
+        }
+
+        public int TransferStoredResourcesTo(Player player)
+        {
+            if (player == null || !player.active || _carriedResources.Count == 0)
+                return 0;
+
+            int transferred = 0;
+            foreach (KeyValuePair<int, int> resource in _carriedResources)
+            {
+                if (resource.Value <= 0)
+                    continue;
+
+                player.QuickSpawnItem(player.GetSource_FromThis(), resource.Key, resource.Value);
+                transferred += resource.Value;
+            }
+
+            _carriedResources.Clear();
+            NPC.netUpdate = true;
+            return transferred;
+        }
+
+        public override void SendExtraAI(BinaryWriter writer)
+        {
+            writer.Write((byte)_carriedResources.Count);
+            foreach (KeyValuePair<int, int> resource in _carriedResources)
+            {
+                writer.Write(resource.Key);
+                writer.Write(resource.Value);
+            }
+        }
+
+        public override void ReceiveExtraAI(BinaryReader reader)
+        {
+            _carriedResources.Clear();
+            int count = reader.ReadByte();
+
+            for (int i = 0; i < count; i++)
+            {
+                int itemType = reader.ReadInt32();
+                int amount = reader.ReadInt32();
+                if (IsResourceItem(itemType) && amount > 0)
+                    _carriedResources[itemType] = Math.Min(9999, amount);
+            }
         }
 
         private void RecordExploration()
@@ -116,22 +315,33 @@ namespace OriaAI.Content.NPCs
 
         private void RunExplorationBrain()
         {
+            UpdateResourceTarget();
+
             int direction = NPC.ai[1] == 0f
                 ? (NPC.direction == 0 ? 1 : NPC.direction)
                 : Math.Sign(NPC.ai[1]);
 
-            if (NPC.ai[3] <= 0f)
-                NPC.ai[3] = Main.rand.Next(MinDecisionTime, MaxDecisionTime);
-
-            NPC.ai[0]++;
-
-            if (NPC.ai[0] >= NPC.ai[3])
+            if (_resourceSearchDirection != 0)
             {
+                // Prefer a nearby loose material drop over continuing a random patrol.
+                direction = _resourceSearchDirection;
                 NPC.ai[0] = 0f;
-                NPC.ai[3] = Main.rand.Next(MinDecisionTime, MaxDecisionTime);
-                direction = ChooseLessExploredDirection(direction);
-                NPC.ai[2]++;
-                NPC.netUpdate = true;
+            }
+            else
+            {
+                if (NPC.ai[3] <= 0f)
+                    NPC.ai[3] = Main.rand.Next(MinDecisionTime, MaxDecisionTime);
+
+                NPC.ai[0]++;
+
+                if (NPC.ai[0] >= NPC.ai[3])
+                {
+                    NPC.ai[0] = 0f;
+                    NPC.ai[3] = Main.rand.Next(MinDecisionTime, MaxDecisionTime);
+                    direction = ChooseLessExploredDirection(direction);
+                    NPC.ai[2]++;
+                    NPC.netUpdate = true;
+                }
             }
 
             Vector2 feetProbe = NPC.position + new Vector2(2f, NPC.height);
@@ -259,6 +469,18 @@ namespace OriaAI.Content.NPCs
             tag["knownTerrainTypes"] = string.Join(",", _knownTerrainTypes);
             tag["visitedRegions"] = string.Join(",", _visitedRegions);
 
+            if (_carriedResources.Count > 0)
+            {
+                var stock = new List<int>();
+                foreach (KeyValuePair<int, int> resource in _carriedResources)
+                {
+                    stock.Add(resource.Key);
+                    stock.Add(resource.Value);
+                }
+
+                tag["resourceStock"] = stock;
+            }
+
             if (!string.IsNullOrWhiteSpace(NPC.GivenName))
                 tag["agentName"] = NPC.GivenName;
         }
@@ -300,6 +522,18 @@ namespace OriaAI.Content.NPCs
                 {
                     if (int.TryParse(value, out int region))
                         _visitedRegions.Add(region);
+                }
+            }
+
+            if (tag.ContainsKey("resourceStock"))
+            {
+                IList<int> stock = tag.GetList<int>("resourceStock");
+                for (int i = 0; i + 1 < stock.Count; i += 2)
+                {
+                    int itemType = stock[i];
+                    int amount = stock[i + 1];
+                    if (IsResourceItem(itemType) && amount > 0)
+                        _carriedResources[itemType] = Math.Min(9999, amount);
                 }
             }
 

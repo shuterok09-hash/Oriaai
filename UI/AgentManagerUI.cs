@@ -25,8 +25,8 @@ namespace OriaAI.UI
             {
                 HAlign = 0.5f,
                 VAlign = 0.5f,
-                Width = new StyleDimension(480f, 0f),
-                Height = new StyleDimension(420f, 0f),
+                Width = new StyleDimension(500f, 0f),
+                Height = new StyleDimension(510f, 0f),
                 BackgroundColor = new Color(28, 38, 54, 238),
                 BorderColor = new Color(90, 120, 160, 255)
             };
@@ -41,7 +41,7 @@ namespace OriaAI.UI
             title.Top.Set(8f, 0f);
             _panel.Append(title);
 
-            var subtitle = new UIText("Autonomous explorers in this world", 0.78f)
+            var subtitle = new UIText("Explorers collect loose wood, stone and ore drops", 0.78f)
             {
                 HAlign = 0.5f,
                 TextColor = new Color(160, 184, 210)
@@ -49,7 +49,7 @@ namespace OriaAI.UI
             subtitle.Top.Set(38f, 0f);
             _panel.Append(subtitle);
 
-            _status = new UIText("", 0.78f)
+            _status = new UIText("", 0.72f)
             {
                 IsWrapped = true,
                 TextColor = Color.White
@@ -57,14 +57,15 @@ namespace OriaAI.UI
             _status.Left.Set(18f, 0f);
             _status.Top.Set(72f, 0f);
             _status.Width.Set(-36f, 1f);
-            _status.Height.Set(92f, 0f);
+            _status.Height.Set(156f, 0f);
             _panel.Append(_status);
 
-            AddButton("Create 1 explorer", 174f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
-            AddButton("Create 3 explorers", 220f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
-            AddButton("Pause / resume explorers", 266f, () => global::OriaAI.OriaAI.RequestTogglePause());
-            AddButton("Remove all explorers", 312f, () => global::OriaAI.OriaAI.RequestClear());
-            AddButton("Close", 366f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
+            AddButton("Create 1 explorer", 240f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 1));
+            AddButton("Create 3 explorers", 282f, () => global::OriaAI.OriaAI.RequestSpawn(Main.LocalPlayer, 3));
+            AddButton("Pause / resume explorers", 324f, () => global::OriaAI.OriaAI.RequestTogglePause());
+            AddButton("Deposit carried materials to my inventory", 366f, () => global::OriaAI.OriaAI.RequestDeposit(Main.LocalPlayer));
+            AddButton("Remove all explorers", 408f, () => global::OriaAI.OriaAI.RequestClear());
+            AddButton("Close", 450f, () => ModContent.GetInstance<AgentManagerUISystem>().Close());
 
             Refresh();
         }
@@ -99,6 +100,7 @@ namespace OriaAI.UI
             var report = new StringBuilder();
             report.AppendLine($"Simulation: {(WorldExplorerManager.IsPaused ? "PAUSED" : "RUNNING")}");
             report.AppendLine($"Explorers: {WorldExplorerManager.Count} / {WorldExplorerManager.MaxExplorers}");
+            report.AppendLine($"Carried materials: {WorldExplorerManager.TotalCarriedResources}");
 
             int shown = 0;
             for (int i = 0; i < Main.maxNPCs && shown < 5; i++)
@@ -109,7 +111,8 @@ namespace OriaAI.UI
 
                 shown++;
                 string name = string.IsNullOrWhiteSpace(npc.GivenName) ? $"Explorer {shown}" : npc.GivenName;
-                report.AppendLine($"{name} · {explorer.DistanceTravelledTiles} tiles · {explorer.VisitedRegions} areas · {explorer.TerrainTypesDiscovered} terrain types");
+                report.AppendLine($"{name}: {explorer.DistanceTravelledTiles} tiles · {explorer.VisitedRegions} areas");
+                report.AppendLine($"  Bag: {explorer.GetStoredResourceSummary()}");
             }
 
             if (shown == 0)
