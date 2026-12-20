@@ -795,8 +795,8 @@ namespace OriaAI.Content.Agents
                             if (!CanEquipAccessoryInSlot(player, stack.ItemType, candidateSlot))
                                 continue;
 
-                            long upgrade = GetAccessoryLoadoutScore(stack.ItemType) -
-                                GetAccessoryLoadoutScore(_equipment[candidateSlot].ItemType);
+                            long upgrade = GetAccessoryLoadoutUpgradeScore(
+                                stack.ItemType, candidateSlot);
                             if (upgrade > bestUpgrade)
                             {
                                 bestUpgrade = upgrade;
@@ -857,18 +857,215 @@ namespace OriaAI.Content.Agents
 
             for (int otherSlot = 3; otherSlot <= 9; otherSlot++)
             {
-                if (otherSlot == equipmentSlot || _equipment[otherSlot].IsEmpty || player == null)
+                if (otherSlot == equipmentSlot || _equipment[otherSlot].IsEmpty)
                     continue;
 
                 Item equippedItem = _equipment[otherSlot].CreateItem();
                 if ((equippedItem.type == candidate.type &&
                      equippedItem.prefix == candidate.prefix) ||
-                    (equippedItem.wingSlot > 0 && candidate.wingSlot > 0) ||
+                    (equippedItem.wingSlot > 0 && candidate.wingSlot > 0))
+                    return false;
+
+                if (player != null &&
                     !ItemLoader.CanAccessoryBeEquippedWith(player, equippedItem, candidate))
                     return false;
             }
 
             return true;
+        }
+
+        [Flags]
+        private enum UtilityAccessoryTags : ushort
+        {
+            None = 0,
+            Wings = 1 << 0,
+            Boots = 1 << 1,
+            Jump = 1 << 2,
+            GroundMobility = 1 << 3,
+            Protection = 1 << 4,
+            Immunity = 1 << 5,
+            Regeneration = 1 << 6,
+            Environmental = 1 << 7,
+            FallSafety = 1 << 8
+        }
+
+        // This profile deliberately covers movement, survival and environmental
+        // utility only. It does not award synergy for attack/damage accessories.
+        private static readonly Dictionary<int, UtilityAccessoryTags> VanillaUtilityAccessoryTags =
+            CreateVanillaUtilityAccessoryTags();
+
+        private static Dictionary<int, UtilityAccessoryTags> CreateVanillaUtilityAccessoryTags()
+        {
+            var tags = new Dictionary<int, UtilityAccessoryTags>();
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Boots,
+                "HermesBoots", "FlurryBoots", "SailfishBoots", "DuneriderBoots",
+                "RocketBoots", "SpectreBoots", "LightningBoots", "FrostsparkBoots",
+                "TerrasparkBoots", "AmphibianBoots", "FairyBoots", "HellfireTreads",
+                "FlameWakerBoots", "WaterWalkingBoots", "ObsidianWaterWalkingBoots",
+                "LavaWaders");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Jump,
+                "CloudinaBottle", "BlizzardinaBottle", "SandstorminaBottle",
+                "TsunamiInABottle", "FartinaJar", "BundleofBalloons",
+                "BalloonPufferfish", "ShinyRedBalloon", "HoneyBalloon", "FrogLeg");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.GroundMobility,
+                "Magiluminescence", "AnkletoftheWind", "Tabi", "MasterNinjaGear",
+                "ClimbingClaws", "ShoeSpikes", "TigerClimbingGear");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Protection,
+                "WormScarf", "BrainOfConfusion", "FrozenTurtleShell",
+                "CharmofMyths", "CrossNecklace", "StarVeil",
+                "CobaltShield", "ObsidianShield", "AnkhShield",
+                "FrozenShield", "HeroShield", "PaladinsShield", "Shackle");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Immunity,
+                "AnkhCharm", "AnkhShield", "ObsidianShield",
+                "ArcticDivingGear", "MoltenCharm", "LavaWaders",
+                "TerrasparkBoots");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Regeneration,
+                "BandofRegeneration", "CharmofMyths", "ShinyStone");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Environmental,
+                "ArcticDivingGear", "ObsidianWaterWalkingBoots", "WaterWalkingBoots",
+                "LavaWaders", "MoltenCharm", "TerrasparkBoots");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.FallSafety,
+                "LuckyHorseshoe", "BundleofBalloons", "BalloonPufferfish",
+                "ShinyRedBalloon", "HoneyBalloon");
+            return tags;
+        }
+
+        private static void AddUtilityAccessoryTags(
+            Dictionary<int, UtilityAccessoryTags> tags,
+            UtilityAccessoryTags utilityTags, params string[] itemIdNames)
+        {
+            foreach (string itemIdName in itemIdNames)
+            {
+                int itemType = GetVanillaItemType(itemIdName);
+                if (itemType <= ItemID.None)
+                    continue;
+
+                if (tags.TryGetValue(itemType, out UtilityAccessoryTags current))
+                    tags[itemType] = current | utilityTags;
+                else
+                    tags[itemType] = utilityTags;
+            }
+        }
+
+        private static UtilityAccessoryTags GetUtilityAccessoryTags(int itemType)
+        {
+            if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
+                return UtilityAccessoryTags.None;
+
+            UtilityAccessoryTags tags = VanillaUtilityAccessoryTags.TryGetValue(
+                itemType, out UtilityAccessoryTags registered)
+                ? registered
+                : UtilityAccessoryTags.None;
+
+            Item sample = ContentSamples.ItemsByType[itemType];
+            if (sample != null && sample.wingSlot > 0)
+                tags |= UtilityAccessoryTags.Wings;
+
+            return tags;
+        }
+
+        private static long GetUtilityAccessoryPairSynergy(
+            UtilityAccessoryTags left, UtilityAccessoryTags right,
+            long leftBaseScore, long rightBaseScore)
+        {
+            if (left == UtilityAccessoryTags.None || right == UtilityAccessoryTags.None)
+                return 0L;
+
+            long smallerScore = Math.Min(leftBaseScore, rightBaseScore);
+            if (smallerScore <= 0)
+                return 0L;
+
+            bool hasWings = (left & UtilityAccessoryTags.Wings) != 0 ||
+                (right & UtilityAccessoryTags.Wings) != 0;
+            bool hasBoots = (left & UtilityAccessoryTags.Boots) != 0 ||
+                (right & UtilityAccessoryTags.Boots) != 0;
+            bool hasJump = (left & UtilityAccessoryTags.Jump) != 0 ||
+                (right & UtilityAccessoryTags.Jump) != 0;
+            bool hasMobility = (left & UtilityAccessoryTags.GroundMobility) != 0 ||
+                (right & UtilityAccessoryTags.GroundMobility) != 0;
+            bool hasProtection = (left & UtilityAccessoryTags.Protection) != 0 ||
+                (right & UtilityAccessoryTags.Protection) != 0;
+            bool hasImmunity = (left & UtilityAccessoryTags.Immunity) != 0 ||
+                (right & UtilityAccessoryTags.Immunity) != 0;
+            bool hasRegeneration = (left & UtilityAccessoryTags.Regeneration) != 0 ||
+                (right & UtilityAccessoryTags.Regeneration) != 0;
+            bool hasEnvironmental = (left & UtilityAccessoryTags.Environmental) != 0 ||
+                (right & UtilityAccessoryTags.Environmental) != 0;
+
+            long synergy = 0L;
+            if (hasWings && hasBoots)
+                synergy += smallerScore * 8L / 100L;
+            if ((hasWings && hasJump) || (hasBoots && hasJump))
+                synergy += smallerScore * 4L / 100L;
+            if (hasMobility && (hasWings || hasBoots))
+                synergy += smallerScore * 3L / 100L;
+            if (hasProtection && hasImmunity)
+                synergy += smallerScore * 5L / 100L;
+            if (hasProtection && hasRegeneration)
+                synergy += smallerScore * 4L / 100L;
+            if (hasEnvironmental && (hasWings || hasBoots))
+                synergy += smallerScore * 2L / 100L;
+
+            return synergy;
+        }
+
+        private long GetAccessoryConfigurationScore(int replacementSlot, int replacementItemType)
+        {
+            var itemTypes = new int[7];
+            var baseScores = new long[7];
+            var utilityTags = new UtilityAccessoryTags[7];
+            long totalBaseScore = 0L;
+
+            for (int index = 0; index < itemTypes.Length; index++)
+            {
+                int slot = index + 3;
+                int itemType = slot == replacementSlot
+                    ? replacementItemType
+                    : _equipment[slot].ItemType;
+                itemTypes[index] = itemType;
+                if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
+                    continue;
+
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample == null || !sample.accessory || sample.vanity)
+                    continue;
+
+                baseScores[index] = GetAccessoryLoadoutScore(itemType);
+                utilityTags[index] = GetUtilityAccessoryTags(itemType);
+                totalBaseScore += baseScores[index];
+            }
+
+            long synergyScore = 0L;
+            for (int left = 0; left < itemTypes.Length; left++)
+            {
+                if (utilityTags[left] == UtilityAccessoryTags.None)
+                    continue;
+
+                for (int right = left + 1; right < itemTypes.Length; right++)
+                {
+                    if (utilityTags[right] == UtilityAccessoryTags.None)
+                        continue;
+
+                    synergyScore += GetUtilityAccessoryPairSynergy(
+                        utilityTags[left], utilityTags[right],
+                        baseScores[left], baseScores[right]);
+                }
+            }
+
+            // Prevent a crowded utility loadout from receiving an unbounded
+            // additive bonus just because several tags overlap.
+            long synergyCap = totalBaseScore / 5L;
+            return totalBaseScore + Math.Min(synergyScore, synergyCap);
+        }
+
+        public long GetAccessoryLoadoutUpgradeScore(int itemType, int replacingSlot)
+        {
+            if (replacingSlot < 3 || replacingSlot > 9)
+                return 0L;
+
+            long currentScore = GetAccessoryConfigurationScore(-1, ItemID.None);
+            long candidateScore = GetAccessoryConfigurationScore(replacingSlot, itemType);
+            return candidateScore - currentScore;
         }
 
         public long GetAccessoryLoadoutScore(int itemType) =>
