@@ -17,6 +17,7 @@ $requiredFiles = @(
     'Content/Systems/OriaAIWorldSystem.cs',
     'Content/Systems/WorldKnowledgeSystem.cs',
     'Content/Systems/WorldNavigationSystem.cs',
+    'Content/Systems/WorldHazardGlobalTile.cs',
     'Common/Players/OriaAIPlayer.cs',
     'UI/AgentManagerUI.cs',
     'UI/AgentManagerUISystem.cs',
@@ -64,6 +65,7 @@ $planner = Get-Content 'Content/Agents/AgentGoalPlanner.cs' -Raw
 $crafting = Get-Content 'Content/Agents/AgentCraftingSystem.cs' -Raw
 $bosses = Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw
 $navigation = Get-Content 'Content/Systems/WorldNavigationSystem.cs' -Raw
+$hazardObserver = Get-Content 'Content/Systems/WorldHazardGlobalTile.cs' -Raw
 $runtimeTestSystem = Get-Content 'Content/Agents/AgentRuntimeTestSystem.cs' -Raw
 $runtimeTestCommand = Get-Content 'Content/Agents/AgentRuntimeTestCommand.cs' -Raw
 
@@ -97,6 +99,15 @@ $checks = @(
     @{ Name = 'item and recipe knowledge catalogue'; Text = $knowledge; Pattern = 'ItemLoader\.ItemCount|Recipe\.numRecipes' },
     @{ Name = 'incremental world map'; Text = $worldKnowledge; Pattern = 'TilesPerTick' },
     @{ Name = 'global route planning'; Text = $navigation; Pattern = 'TryFindRoute' },
+    @{ Name = 'global navigation weights liquid and trap hazards'; Text = $navigation; Pattern = 'GetTraversalRiskPenalty|LiquidID\.Lava|LiquidID\.Shimmer|LiquidID\.Honey|TileID\.Traps|TileID\.Spikes' },
+    @{ Name = 'wired trap activation is remembered'; Text = $hazardObserver; Pattern = 'override void HitWire|RecordWireHazardActivation' },
+    @{ Name = 'dynamic hazard memory is world scoped'; Text = $hazardObserver; Pattern = 'OnWorldLoad|OnWorldUnload|ClearHazardMemory' },
+    @{ Name = 'recent wire activations affect A star risk'; Text = $navigation; Pattern = 'RecentWireActivations|RecentWireHazardDuration|DynamicHazardPenalty' },
+    @{ Name = 'moving hostile projectiles contribute a cached threat field'; Text = $navigation; Pattern = 'RefreshProjectileThreatSnapshot|ProjectileThreatTiles|ProjectilePredictionHorizonTicks|projectile\.velocity' },
+    @{ Name = 'recent damage and blockage affect route costs'; Text = $navigation; Pattern = 'RecentDamageLocations|RecentNavigationFailures|RecordDamageHazard|RecordNavigationFailure' },
+    @{ Name = 'liquid traversal accounts for player movement abilities'; Text = $navigation; Pattern = 'waterWalk \|\| traversalPlayer\.waterWalk2' },
+    @{ Name = 'actuated hazards are ignored'; Text = $navigation; Pattern = 'HasUnactuatedTile|IsActuated' },
+    @{ Name = 'unsafe landing cells are identified'; Text = $navigation; Pattern = 'IsSafeLandingAt|CriticalHazardPenalty' },
     @{ Name = 'personal recipe crafting'; Text = $crafting; Pattern = 'TryCraftDependencyStep' },
     @{ Name = 'personal loot collection'; Text = $loot; Pattern = 'LootNearbyChests\(AgentCharacter character, Player player' },
     @{ Name = 'locked chest protection'; Text = $loot; Pattern = 'Chest\.IsLocked' },
@@ -112,6 +123,12 @@ $checks = @(
     @{ Name = 'native Player down/up/use action controls'; Text = $avatar; Pattern = 'controlDown = downRequested' },
     @{ Name = 'Player intent drives item use'; Text = $brain; Pattern = '_playerUseItemRequested' },
     @{ Name = 'platform drop-through navigation'; Text = $brain; Pattern = 'IsStandingOnPlatform|shouldDrop' },
+    @{ Name = 'automatic cave drops use safe landing checks'; Text = $brain; Pattern = 'MaxSafeDropDepth = 18|IsSafeLandingAt\(centerTileX, landingY' },
+    @{ Name = 'respawn scans a wider safe area'; Text = $brain; Pattern = 'radius <= 40|safestOpenRisk' },
+    @{ Name = 'damage events invalidate unsafe routes'; Text = $brain; Pattern = 'RegisterDamageHazard|RecordDamageHazard' },
+    @{ Name = 'stuck paths are remembered and replanned'; Text = $brain; Pattern = 'RecordNavigationFailure|_navigationBlockedAttempts' },
+    @{ Name = 'failed global paths are retry throttled'; Text = $brain; Pattern = '_damageRecoveryTimer > 0 \? 30 : 180|routeFound \? 90' },
+    @{ Name = 'local movement escapes detected hazards'; Text = $brain; Pattern = 'currentRisk >= WorldNavigationSystem\.CriticalHazardPenalty' },
     @{ Name = 'rope traversal decisions'; Text = $brain; Pattern = 'IsNearRope|_playerUpRequested' },
     @{ Name = 'rope traversal intent works without grounded state'; Text = $brain; Pattern = 'GetRopeTraversalDirection\(currentY\)' },
     @{ Name = 'server-authoritative door interaction'; Text = $brain; Pattern = 'WorldGen\.OpenDoor' },
@@ -133,6 +150,17 @@ $checks = @(
     @{ Name = 'runtime test verifies Player input reset'; Text = $runtimeTestSystem; Pattern = 'native Player control reset' },
     @{ Name = 'runtime test checks native Player movement'; Text = $runtimeTestSystem; Pattern = 'native Player.Update movement' },
     @{ Name = 'runtime test checks platform movement'; Text = $runtimeTestSystem; Pattern = 'platform detection' },
+    @{ Name = 'runtime test checks liquid, spikes and trap risk'; Text = $runtimeTestSystem; Pattern = 'lava is treated as an unsafe route and landing|floor spikes are rejected as a landing|vanilla trap tiles increase navigation risk' },
+    @{ Name = 'runtime test checks lava immunity risk adaptation'; Text = $runtimeTestSystem; Pattern = 'complete lava immunity changes lava route risk' },
+    @{ Name = 'runtime test checks soft liquid path costs'; Text = $runtimeTestSystem; Pattern = 'deep honey adds a soft movement cost|deep water remains traversable with a soft cost|water-walking ability reduces deep-water traversal cost' },
+    @{ Name = 'runtime test checks disabled and wired hazards'; Text = $runtimeTestSystem; Pattern = 'actuated spikes are treated as disabled hazards|wired trap tiles receive an additional route penalty' },
+    @{ Name = 'runtime test checks dynamic wire, damage and blockage memory'; Text = $runtimeTestSystem; Pattern = 'recent wire activation creates a temporary dynamic hazard|damage location is remembered temporarily|stuck location is temporarily discouraged' },
+    @{ Name = 'runtime test checks weighted A star detours around lava'; Text = $runtimeTestSystem; Pattern = 'weighted A star selects a longer safe corridor instead of the lava cell' },
+    @{ Name = 'runtime test checks damage-driven route invalidation'; Text = $runtimeTestSystem; Pattern = 'damage memory invalidates the current route and starts recovery' },
+    @{ Name = 'runtime test checks moving hostile projectile avoidance'; Text = $runtimeTestSystem; Pattern = 'short-horizon hostile projectile path is treated as a navigation hazard' },
+    @{ Name = 'runtime test checks safe respawn selection'; Text = $runtimeTestSystem; Pattern = 'respawn search avoids solid and critical-hazard cells|respawn search chooses an active solid landing support' },
+    @{ Name = 'runtime test checks A star retry throttling'; Text = $runtimeTestSystem; Pattern = 'empty route waits for retry cooldown instead of rerunning A star' },
+    @{ Name = 'runtime test checks shimmer landing rejection'; Text = $runtimeTestSystem; Pattern = 'shimmer is rejected as a safe landing liquid' },
     @{ Name = 'runtime test checks rope movement'; Text = $runtimeTestSystem; Pattern = 'rope detection' },
     @{ Name = 'runtime test checks upward rope intent while airborne'; Text = $runtimeTestSystem; Pattern = 'rope traversal chooses upward direction while airborne' },
     @{ Name = 'runtime test checks downward rope intent while airborne'; Text = $runtimeTestSystem; Pattern = 'rope traversal chooses downward direction while airborne' },

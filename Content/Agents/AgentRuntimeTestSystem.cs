@@ -102,6 +102,12 @@ namespace OriaAI.Content.Agents
                 TestPlayerControlMapping();
                 TestPlatformDetection();
                 TestRopeDetection();
+                TestHazardRiskAssessment();
+                TestWeightedRouteAvoidsHazard();
+                TestMovingProjectileRiskAssessment();
+                TestDamageInvalidatesRoute();
+                TestSafeRespawnSelection();
+                TestNavigationRetryThrottle();
                 TestDoorInteraction();
                 TestBuffLifecycle();
                 TestBuffPotionConsumption();
@@ -250,6 +256,13 @@ namespace OriaAI.Content.Agents
             public short FrameY;
             public ushort WallType;
             public byte LiquidAmount;
+            public int LiquidType;
+            public bool RedWire;
+            public bool BlueWire;
+            public bool GreenWire;
+            public bool YellowWire;
+            public bool HasActuator;
+            public bool IsActuated;
         }
 
         private static TileSnapshot CaptureTile(int x, int y)
@@ -264,7 +277,14 @@ namespace OriaAI.Content.Agents
                 FrameX = tile.TileFrameX,
                 FrameY = tile.TileFrameY,
                 WallType = tile.WallType,
-                LiquidAmount = tile.LiquidAmount
+                LiquidAmount = tile.LiquidAmount,
+                LiquidType = tile.LiquidType,
+                RedWire = tile.RedWire,
+                BlueWire = tile.BlueWire,
+                GreenWire = tile.GreenWire,
+                YellowWire = tile.YellowWire,
+                HasActuator = tile.HasActuator,
+                IsActuated = tile.IsActuated
             };
         }
 
@@ -277,6 +297,472 @@ namespace OriaAI.Content.Agents
             tile.TileFrameY = snapshot.FrameY;
             tile.WallType = snapshot.WallType;
             tile.LiquidAmount = snapshot.LiquidAmount;
+            tile.LiquidType = snapshot.LiquidType;
+            tile.RedWire = snapshot.RedWire;
+            tile.BlueWire = snapshot.BlueWire;
+            tile.GreenWire = snapshot.GreenWire;
+            tile.YellowWire = snapshot.YellowWire;
+            tile.HasActuator = snapshot.HasActuator;
+            tile.IsActuated = snapshot.IsActuated;
+        }
+
+
+        private static void TestHazardRiskAssessment()
+        {
+            int centerX = Math.Max(5, Math.Min(Main.maxTilesX - 6, (int)(_avatar.Center.X / 16f) + 10));
+            int feetY = Math.Max(5, Math.Min(Main.maxTilesY - 6,
+                (int)((_avatar.position.Y + _avatar.height) / 16f)));
+            var snapshots = new List<TileSnapshot>();
+            bool originalLavaImmune = _avatar.lavaImmune;
+            bool originalWaterWalk = _avatar.waterWalk;
+            bool originalWaterWalk2 = _avatar.waterWalk2;
+
+            for (int x = centerX - 1; x <= centerX + 1; x++)
+                for (int y = feetY - 3; y <= feetY; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                {
+                    Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+                    tile.HasTile = false;
+                    tile.LiquidAmount = 0;
+                    tile.LiquidType = LiquidID.Water;
+                    tile.RedWire = false;
+                    tile.BlueWire = false;
+                    tile.GreenWire = false;
+                    tile.YellowWire = false;
+                    tile.HasActuator = false;
+                    tile.IsActuated = false;
+                }
+
+                _avatar.lavaImmune = false;
+                _avatar.waterWalk = false;
+                _avatar.waterWalk2 = false;
+                int clearRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(clearRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "clear corridor has low navigation risk");
+
+                Tile lava = Framing.GetTileSafely(centerX, feetY - 1);
+                lava.LiquidAmount = byte.MaxValue;
+                lava.LiquidType = LiquidID.Lava;
+                int lavaRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(lavaRisk >= WorldNavigationSystem.CriticalHazardPenalty &&
+                    !WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
+                    "lava is treated as an unsafe route and landing");
+
+                _avatar.lavaImmune = true;
+                Require(WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
+                    "complete lava immunity changes lava route risk");
+
+                _avatar.lavaImmune = false;
+                lava.LiquidAmount = 0;
+                Tile spikes = Framing.GetTileSafely(centerX, feetY);
+                spikes.HasTile = true;
+                spikes.TileType = TileID.Spikes;
+                int spikeRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(spikeRisk >= WorldNavigationSystem.CriticalHazardPenalty &&
+                    !WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
+                    "floor spikes are rejected as a landing");
+
+                spikes.HasActuator = true;
+                spikes.IsActuated = true;
+                int actuatedSpikeRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(actuatedSpikeRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "actuated spikes are treated as disabled hazards");
+                spikes.IsActuated = false;
+                spikes.HasActuator = false;
+
+                spikes.HasTile = false;
+                Tile trap = Framing.GetTileSafely(centerX + 1, feetY - 1);
+                trap.HasTile = true;
+                trap.TileType = TileID.Traps;
+                int trapRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(trapRisk >= WorldNavigationSystem.CriticalHazardPenalty,
+                    "vanilla trap tiles increase navigation risk");
+
+                trap.RedWire = true;
+                int wiredTrapRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(wiredTrapRisk >= WorldNavigationSystem.DynamicHazardPenalty,
+                    "wired trap tiles receive an additional route penalty");
+
+                trap.HasTile = false;
+                trap.RedWire = false;
+                long testTick = (long)Main.GameUpdateCount + 10000L;
+                WorldNavigationSystem.RecordWireHazardActivation(
+                    centerX + 1, feetY - 1, TileID.Traps, testTick);
+                int activeWireRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + 1L);
+                int expiredWireRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + WorldNavigationSystem.RecentWireHazardDuration + 1L);
+                Require(activeWireRisk >= WorldNavigationSystem.DynamicHazardPenalty &&
+                    expiredWireRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "recent wire activation creates a temporary dynamic hazard");
+
+                WorldNavigationSystem.ClearHazardMemory();
+                trap.HasTile = true;
+                trap.TileType = TileID.Traps;
+                trap.RedWire = false;
+                ModContent.GetInstance<WorldHazardGlobalTile>().HitWire(
+                    centerX + 1, feetY - 1, TileID.Traps);
+                int observedWireRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar);
+                Require(observedWireRisk >= WorldNavigationSystem.DynamicHazardPenalty,
+                    "GlobalTile HitWire callback records a live trap activation");
+                WorldNavigationSystem.ClearHazardMemory();
+                trap.HasTile = false;
+                trap.RedWire = false;
+
+                WorldNavigationSystem.RecordDamageHazard(centerX, feetY, testTick);
+                int damageMemoryRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + 1L);
+                int expiredDamageRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + WorldNavigationSystem.RecentDamageDuration + 1L);
+                Require(damageMemoryRisk >= WorldNavigationSystem.RecentDamagePenalty &&
+                    expiredDamageRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "damage location is remembered temporarily and then expires");
+
+                long blockageTick = testTick + WorldNavigationSystem.RecentDamageDuration + 10L;
+                WorldNavigationSystem.RecordNavigationFailure(centerX, feetY, blockageTick);
+                int blockedRouteRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, blockageTick + 1L);
+                int expiredBlockedRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, blockageTick + WorldNavigationSystem.RecentNavigationFailureDuration + 1L);
+                Require(blockedRouteRisk >= WorldNavigationSystem.NavigationFailurePenalty &&
+                    expiredBlockedRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "stuck location is temporarily discouraged by route planning");
+
+                Tile honey = Framing.GetTileSafely(centerX, feetY - 1);
+                honey.LiquidAmount = byte.MaxValue;
+                honey.LiquidType = LiquidID.Honey;
+                int honeyRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(honeyRisk > clearRisk && honeyRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "deep honey adds a soft movement cost");
+
+                honey.LiquidAmount = 0;
+                honey.LiquidType = LiquidID.Water;
+                honey.LiquidAmount = byte.MaxValue;
+                int deepWaterRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(deepWaterRisk > clearRisk && deepWaterRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "deep water remains traversable with a soft cost");
+
+                _avatar.waterWalk = true;
+                int waterWalkingRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(waterWalkingRisk < deepWaterRisk,
+                    "water-walking ability reduces deep-water traversal cost");
+                _avatar.waterWalk = false;
+
+                honey.LiquidType = LiquidID.Shimmer;
+                int shimmerRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(shimmerRisk >= WorldNavigationSystem.CriticalHazardPenalty &&
+                    !WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
+                    "shimmer is rejected as a safe landing liquid");
+            }
+            finally
+            {
+                _avatar.lavaImmune = originalLavaImmune;
+                _avatar.waterWalk = originalWaterWalk;
+                _avatar.waterWalk2 = originalWaterWalk2;
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
+        private static void TestWeightedRouteAvoidsHazard()
+        {
+            int fromX = Math.Max(12, Math.Min(Main.maxTilesX - 80,
+                (int)(_avatar.Center.X / 16f) + 20));
+            int fromY = Math.Max(15, Math.Min(Main.maxTilesY - 20,
+                (int)((_avatar.position.Y + _avatar.height) / 16f)));
+            int targetX = Math.Min(Main.maxTilesX - 8, fromX + 40);
+            int baseCellX = (fromX / WorldNavigationSystem.CellSize) *
+                WorldNavigationSystem.CellSize + WorldNavigationSystem.CellSize / 2;
+            int baseCellY = (fromY / WorldNavigationSystem.CellSize) *
+                WorldNavigationSystem.CellSize + WorldNavigationSystem.CellSize / 2;
+            int barrierX = baseCellX + WorldNavigationSystem.CellSize * 4;
+            int minX = Math.Max(3, baseCellX - 8);
+            int maxX = Math.Min(Main.maxTilesX - 4, targetX + 8);
+            int minY = Math.Max(4, baseCellY - 12);
+            int maxY = Math.Min(Main.maxTilesY - 4, baseCellY + 12);
+            var snapshots = new List<TileSnapshot>();
+
+            for (int x = minX; x <= maxX; x++)
+                for (int y = minY; y <= maxY; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                {
+                    Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+                    tile.HasTile = false;
+                    tile.LiquidAmount = 0;
+                    tile.LiquidType = LiquidID.Water;
+                    tile.RedWire = false;
+                    tile.BlueWire = false;
+                    tile.GreenWire = false;
+                    tile.YellowWire = false;
+                    tile.HasActuator = false;
+                    tile.IsActuated = false;
+                }
+
+                Tile barrier = Framing.GetTileSafely(barrierX, baseCellY - 1);
+                barrier.LiquidAmount = byte.MaxValue;
+                barrier.LiquidType = LiquidID.Lava;
+                WorldNavigationSystem.ClearHazardMemory();
+
+                var route = new List<Point>();
+                bool found = WorldNavigationSystem.TryFindRoute(
+                    fromX, fromY, targetX, fromY, route, _avatar);
+                bool hasDetour = false;
+                bool avoidsCriticalCells = found && route.Count > 0;
+                foreach (Point waypoint in route)
+                {
+                    if (Math.Abs(waypoint.Y - route[0].Y) >= WorldNavigationSystem.CellSize)
+                        hasDetour = true;
+                    if (WorldNavigationSystem.GetTraversalRiskPenalty(
+                        waypoint.X, waypoint.Y, _avatar) >= WorldNavigationSystem.CriticalHazardPenalty)
+                        avoidsCriticalCells = false;
+                }
+
+                Require(found, "weighted A star finds a route around a lava patch");
+                Require(hasDetour && avoidsCriticalCells,
+                    "weighted A star selects a longer safe corridor instead of the lava cell");
+            }
+            finally
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
+        private static void TestMovingProjectileRiskAssessment()
+        {
+            if (Main.projectile == null || Main.projectile.Length == 0)
+            {
+                Require(false, "hostile projectile array is available");
+                return;
+            }
+
+            int projectileIndex = Array.FindIndex(
+                Main.projectile, candidate => candidate != null && !candidate.active);
+            if (projectileIndex < 0)
+            {
+                Require(false, "an inactive projectile slot is available for the hazard test");
+                return;
+            }
+
+            Projectile projectile = Main.projectile[projectileIndex];
+            bool originalActive = projectile.active;
+            bool originalHostile = projectile.hostile;
+            bool originalFriendly = projectile.friendly;
+            int originalDamage = projectile.damage;
+            int originalWidth = projectile.width;
+            int originalHeight = projectile.height;
+            Vector2 originalPosition = projectile.position;
+            Vector2 originalVelocity = projectile.velocity;
+
+            try
+            {
+                int centerX = Math.Max(8, Math.Min(Main.maxTilesX - 10,
+                    (int)(_avatar.Center.X / 16f) + 10));
+                int feetY = Math.Max(5, Math.Min(Main.maxTilesY - 6,
+                    (int)((_avatar.position.Y + _avatar.height) / 16f)));
+
+                // Start outside the sampled body area and cross it within the
+                // prediction horizon. A current-position-only check must not pass.
+                projectile.active = true;
+                projectile.hostile = true;
+                projectile.friendly = false;
+                projectile.damage = 15;
+                projectile.width = 8;
+                projectile.height = 8;
+                projectile.position = new Vector2(
+                    centerX * 16f + 8f - 4f - 72f,
+                    feetY * 16f - 34f);
+                projectile.velocity = new Vector2(8f, 0f);
+
+                WorldNavigationSystem.ClearHazardMemory();
+                int risk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar);
+                Require(risk >= WorldNavigationSystem.DynamicHazardPenalty,
+                    "short-horizon hostile projectile path is treated as a navigation hazard");
+            }
+            finally
+            {
+                projectile.active = originalActive;
+                projectile.hostile = originalHostile;
+                projectile.friendly = originalFriendly;
+                projectile.damage = originalDamage;
+                projectile.width = originalWidth;
+                projectile.height = originalHeight;
+                projectile.position = originalPosition;
+                projectile.velocity = originalVelocity;
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
+        private static void TestDamageInvalidatesRoute()
+        {
+            Type brainType = typeof(AgentBrain);
+            FieldInfo routeField = brainType.GetField(
+                "_navigationRoute", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo indexField = brainType.GetField(
+                "_navigationIndex", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo refreshField = brainType.GetField(
+                "_navigationRefreshTimer", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo navigationXField = brainType.GetField(
+                "_navigationTargetX", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo navigationYField = brainType.GetField(
+                "_navigationTargetY", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo recoveryField = brainType.GetField(
+                "_damageRecoveryTimer", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo registerDamage = brainType.GetMethod(
+                "RegisterDamageHazard", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            if (routeField == null || indexField == null || refreshField == null ||
+                navigationXField == null || navigationYField == null ||
+                recoveryField == null || registerDamage == null)
+                throw new MissingMemberException("AgentBrain damage recovery test members");
+
+            object brain = _avatar.Brain;
+            var route = (List<Point>)routeField.GetValue(brain);
+            Point[] oldRoute = route.ToArray();
+            int oldIndex = (int)indexField.GetValue(brain);
+            int oldRefresh = (int)refreshField.GetValue(brain);
+            int oldNavigationX = (int)navigationXField.GetValue(brain);
+            int oldNavigationY = (int)navigationYField.GetValue(brain);
+            int oldRecovery = (int)recoveryField.GetValue(brain);
+
+            try
+            {
+                route.Clear();
+                route.Add(new Point(123, 456));
+                indexField.SetValue(brain, 0);
+                refreshField.SetValue(brain, 100);
+                navigationXField.SetValue(brain, 20);
+                navigationYField.SetValue(brain, 30);
+                WorldNavigationSystem.ClearHazardMemory();
+
+                registerDamage.Invoke(brain, null);
+
+                int centerX = (int)(_avatar.Center.X / 16f);
+                int feetY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                int damageRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar);
+                Require(route.Count == 0 &&
+                    (int)refreshField.GetValue(brain) == 0 &&
+                    (int)navigationXField.GetValue(brain) == -1 &&
+                    (int)navigationYField.GetValue(brain) == -1 &&
+                    (int)recoveryField.GetValue(brain) == 90 &&
+                    damageRisk >= WorldNavigationSystem.RecentDamagePenalty,
+                    "damage memory invalidates the current route and starts recovery");
+            }
+            finally
+            {
+                route.Clear();
+                route.AddRange(oldRoute);
+                indexField.SetValue(brain, oldIndex);
+                refreshField.SetValue(brain, oldRefresh);
+                navigationXField.SetValue(brain, oldNavigationX);
+                navigationYField.SetValue(brain, oldNavigationY);
+                recoveryField.SetValue(brain, oldRecovery);
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
+        private static void TestSafeRespawnSelection()
+        {
+            Vector2 respawn = InvokeBrain<Vector2>("FindSafeRespawnPosition");
+            int tileX = (int)((respawn.X + _avatar.width * 0.5f) / 16f);
+            int feetY = (int)((respawn.Y + _avatar.height) / 16f);
+            bool insideWorld = tileX >= 3 && tileX < Main.maxTilesX - 3 &&
+                feetY >= 4 && feetY < Main.maxTilesY - 4;
+            bool clearBody = insideWorld &&
+                !Collision.SolidCollision(respawn, _avatar.width, _avatar.height);
+            bool safeRisk = insideWorld &&
+                WorldNavigationSystem.IsSafeLandingAt(tileX, feetY, _avatar);
+            Tile support = insideWorld ? Framing.GetTileSafely(tileX, feetY) : Framing.GetTileSafely(0, 0);
+            bool stableSupport = support.HasUnactuatedTile &&
+                (Main.tileSolid[support.TileType] || Main.tileSolidTop[support.TileType]);
+
+            Require(clearBody && safeRisk,
+                "respawn search avoids solid and critical-hazard cells");
+            Require(stableSupport,
+                "respawn search chooses an active solid landing support");
+        }
+
+        private static void TestNavigationRetryThrottle()
+        {
+            Type brainType = typeof(AgentBrain);
+            FieldInfo refreshField = brainType.GetField(
+                "_navigationRefreshTimer", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo targetXField = brainType.GetField(
+                "_plannedTargetX", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo targetYField = brainType.GetField(
+                "_plannedTargetY", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo navigationXField = brainType.GetField(
+                "_navigationTargetX", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo navigationYField = brainType.GetField(
+                "_navigationTargetY", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo routeIndexField = brainType.GetField(
+                "_navigationIndex", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo routeField = brainType.GetField(
+                "_navigationRoute", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo directionMethod = brainType.GetMethod(
+                "GetGlobalNavigationDirection", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            if (refreshField == null || targetXField == null || targetYField == null ||
+                navigationXField == null || navigationYField == null ||
+                routeIndexField == null || routeField == null || directionMethod == null)
+                throw new MissingMemberException("AgentBrain navigation retry test members");
+
+            object brain = _avatar.Brain;
+            int oldRefresh = (int)refreshField.GetValue(brain);
+            int oldTargetX = (int)targetXField.GetValue(brain);
+            int oldTargetY = (int)targetYField.GetValue(brain);
+            int oldNavigationX = (int)navigationXField.GetValue(brain);
+            int oldNavigationY = (int)navigationYField.GetValue(brain);
+            int oldRouteIndex = (int)routeIndexField.GetValue(brain);
+            var route = (List<Point>)routeField.GetValue(brain);
+            Point[] oldRoute = route.ToArray();
+
+            try
+            {
+                int currentX = (int)(_avatar.Center.X / 16f);
+                int currentY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                int targetX = Math.Min(Main.maxTilesX - 2, currentX + 40);
+                int targetY = currentY;
+
+                targetXField.SetValue(brain, targetX);
+                targetYField.SetValue(brain, targetY);
+                navigationXField.SetValue(brain, targetX);
+                navigationYField.SetValue(brain, targetY);
+                refreshField.SetValue(brain, 10);
+                routeIndexField.SetValue(brain, 0);
+                route.Clear();
+
+                int expandedBefore = WorldNavigationSystem.LastExpandedNodeCount;
+                directionMethod.Invoke(brain, new object[] { false, false });
+                int refreshAfter = (int)refreshField.GetValue(brain);
+                Require(refreshAfter == 9 &&
+                    WorldNavigationSystem.LastExpandedNodeCount == expandedBefore,
+                    "empty route waits for retry cooldown instead of rerunning A star");
+            }
+            finally
+            {
+                refreshField.SetValue(brain, oldRefresh);
+                targetXField.SetValue(brain, oldTargetX);
+                targetYField.SetValue(brain, oldTargetY);
+                navigationXField.SetValue(brain, oldNavigationX);
+                navigationYField.SetValue(brain, oldNavigationY);
+                routeIndexField.SetValue(brain, oldRouteIndex);
+                route.Clear();
+                route.AddRange(oldRoute);
+            }
         }
 
         private static void TestDoorInteraction()

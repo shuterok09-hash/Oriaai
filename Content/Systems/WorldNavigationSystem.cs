@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.ID;
 
 namespace OriaAI.Content.Systems
 {
@@ -13,7 +14,25 @@ namespace OriaAI.Content.Systems
     public static class WorldNavigationSystem
     {
         public const int CellSize = 4;
+        public const int CriticalHazardPenalty = 600;
         private const int MaximumExpandedNodes = 18000;
+        private const int LavaHazardPenalty = 1800;
+        private const int TrapHazardPenalty = 1100;
+        private const int SpikeHazardPenalty = 1250;
+        public const int DynamicHazardPenalty = 1500;
+        public const int RecentDamagePenalty = 950;
+        public const int NavigationFailurePenalty = 720;
+        public const int RecentWireHazardDuration = 180;
+        public const int RecentDamageDuration = 240;
+        public const int RecentNavigationFailureDuration = 180;
+
+        private static readonly Dictionary<long, long> RecentWireActivations = new Dictionary<long, long>();
+        private static readonly Dictionary<long, long> RecentDamageLocations = new Dictionary<long, long>();
+        private static readonly Dictionary<long, long> RecentNavigationFailures = new Dictionary<long, long>();
+        private static readonly HashSet<long> ProjectileThreatTiles = new HashSet<long>();
+        private static long ProjectileThreatSnapshotTick = -1;
+        private const int ProjectilePredictionHorizonTicks = 24;
+        private const int ProjectilePredictionStepTicks = 3;
 
         private struct OpenNode
         {
@@ -30,7 +49,256 @@ namespace OriaAI.Content.Systems
 
         public static int LastExpandedNodeCount { get; private set; }
 
-        public static bool TryFindRoute(int fromTileX, int fromFeetTileY, int targetTileX, int targetTileY, List<Point> route)
+        /// <summary>
+        /// Estimates traversal risk around a coarse navigation cell. High-risk
+        /// cells remain traversable when no alternative exists, but A* prefers
+        /// clear ground and the local controller can turn away from immediate hazards.
+        /// </summary>
+        public static int GetTraversalRiskPenalty(int centerTileX, int feetTileY, Player traversalPlayer)
+        {
+            return GetTraversalRiskPenalty(centerTileX, feetTileY, traversalPlayer, (long)Main.GameUpdateCount);
+        }
+
+        /// <summary>
+        /// Deterministic overload used by the server runtime tests. The live game
+        /// path always supplies Main.GameUpdateCount through the three-argument overload.
+        /// </summary>
+        public static int GetTraversalRiskPenalty(
+            int centerTileX, int feetTileY, Player traversalPlayer, long currentTick)
+        {
+            if (centerTileX < 2 || centerTileX >= Main.maxTilesX - 2 ||
+                feetTileY < 3 || feetTileY >= Main.maxTilesY - 1)
+                return LavaHazardPenalty;
+
+            RefreshProjectileThreatSnapshot(currentTick);
+            bool lavaImmune = traversalPlayer != null && traversalPlayer.lavaImmune;
+            bool canWalkOnLiquids = traversalPlayer != null &&
+                (traversalPlayer.waterWalk || traversalPlayer.waterWalk2);
+            int penalty = 0;
+            for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
+            {
+                for (int y = feetTileY - 3; y <= feetTileY + 1; y++)
+                {
+                    long tileKey = GetTileKey(x, y);
+                    if (ProjectileThreatTiles.Contains(tileKey))
+                        penalty = Math.Max(penalty, DynamicHazardPenalty);
+                    if (HasRecentMemory(RecentWireActivations, tileKey, currentTick, RecentWireHazardDuration))
+                        penalty = Math.Max(penalty, DynamicHazardPenalty);
+                    if (HasRecentMemory(RecentDamageLocations, tileKey, currentTick, RecentDamageDuration))
+                        penalty = Math.Max(penalty, RecentDamagePenalty);
+                    if (HasRecentMemory(RecentNavigationFailures, tileKey, currentTick, RecentNavigationFailureDuration))
+                        penalty = Math.Max(penalty, NavigationFailurePenalty);
+
+                    Tile tile = Framing.GetTileSafely(x, y);
+                    if (tile.LiquidAmount > 0)
+                    {
+                        if (tile.LiquidType == LiquidID.Lava && !lavaImmune)
+                            penalty = Math.Max(penalty, LavaHazardPenalty);
+                        else if (tile.LiquidType == LiquidID.Shimmer)
+                            penalty = Math.Max(penalty, 700);
+                        else if (tile.LiquidType == LiquidID.Honey && tile.LiquidAmount >= 160)
+                            penalty = Math.Max(penalty, 180);
+                        else if (tile.LiquidType == LiquidID.Water && tile.LiquidAmount >= 224)
+                            penalty = Math.Max(penalty, canWalkOnLiquids ? 20 : 45);
+                    }
+
+                    if (!tile.HasUnactuatedTile)
+                        continue;
+
+                    ushort type = tile.TileType;
+                    if (type == TileID.Spikes || type == TileID.WoodenSpikes)
+                        penalty = Math.Max(penalty, SpikeHazardPenalty);
+                    else if (IsMechanicalHazardTile(type))
+                    {
+                        int trapPenalty = HasWire(tile) ? DynamicHazardPenalty : TrapHazardPenalty;
+                        penalty = Math.Max(penalty, trapPenalty);
+                    }
+                    else if (type == TileID.Cactus)
+                        penalty = Math.Max(penalty, 700);
+                }
+            }
+
+            return penalty;
+        }
+
+        public static bool IsSafeLandingAt(int centerTileX, int feetTileY, Player traversalPlayer)
+        {
+            return IsSafeLandingAt(centerTileX, feetTileY, traversalPlayer, (long)Main.GameUpdateCount);
+        }
+
+        public static bool IsSafeLandingAt(
+            int centerTileX, int feetTileY, Player traversalPlayer, long currentTick)
+        {
+            return GetTraversalRiskPenalty(centerTileX, feetTileY, traversalPlayer, currentTick) <
+                CriticalHazardPenalty;
+        }
+
+        public static bool IsMechanicalHazardTile(int type)
+        {
+            return type == TileID.Traps || type == TileID.GeyserTrap ||
+                type == TileID.Explosives || type == TileID.Boulder ||
+                type == TileID.BouncyBoulder;
+        }
+
+        private static bool HasWire(Tile tile)
+        {
+            return tile.RedWire || tile.BlueWire || tile.GreenWire || tile.YellowWire;
+        }
+
+        private static long GetTileKey(int x, int y)
+        {
+            return ((long)y << 32) | (uint)x;
+        }
+
+        private static bool HasRecentMemory(
+            Dictionary<long, long> memory, long key, long currentTick, int lifetime)
+        {
+            if (!memory.TryGetValue(key, out long recordedTick))
+                return false;
+
+            long age = currentTick - recordedTick;
+            if (age >= 0 && age <= lifetime)
+                return true;
+
+            memory.Remove(key);
+            return false;
+        }
+
+        public static void RecordWireHazardActivation(int x, int y, int type)
+        {
+            RecordWireHazardActivation(x, y, type, (long)Main.GameUpdateCount);
+        }
+
+        public static void RecordWireHazardActivation(int x, int y, int type, long currentTick)
+        {
+            if (x < 0 || y < 0 || x >= Main.maxTilesX || y >= Main.maxTilesY ||
+                !IsMechanicalHazardTile(type))
+                return;
+
+            RecentWireActivations[GetTileKey(x, y)] = currentTick;
+            PruneHazardMemory(currentTick);
+        }
+
+        public static void RecordDamageHazard(int centerTileX, int feetTileY)
+        {
+            RecordDamageHazard(centerTileX, feetTileY, (long)Main.GameUpdateCount);
+        }
+
+        public static void RecordDamageHazard(int centerTileX, int feetTileY, long currentTick)
+        {
+            // Remember the observed impact tile, not a wide 3x3 block. The
+            // surrounding body probe already expands this into a cautious cell,
+            // while adjacent cells stay available as escape directions.
+            if (centerTileX >= 0 && feetTileY >= 0 &&
+                centerTileX < Main.maxTilesX && feetTileY < Main.maxTilesY)
+                RecentDamageLocations[GetTileKey(centerTileX, feetTileY)] = currentTick;
+
+            PruneHazardMemory(currentTick);
+        }
+
+        public static void RecordNavigationFailure(int centerTileX, int feetTileY)
+        {
+            RecordNavigationFailure(centerTileX, feetTileY, (long)Main.GameUpdateCount);
+        }
+
+        public static void RecordNavigationFailure(int centerTileX, int feetTileY, long currentTick)
+        {
+            for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
+                for (int y = feetTileY - 1; y <= feetTileY + 1; y++)
+                    if (x >= 0 && y >= 0 && x < Main.maxTilesX && y < Main.maxTilesY)
+                        RecentNavigationFailures[GetTileKey(x, y)] = currentTick;
+
+            PruneHazardMemory(currentTick);
+        }
+
+        public static void ClearHazardMemory()
+        {
+            RecentWireActivations.Clear();
+            RecentDamageLocations.Clear();
+            RecentNavigationFailures.Clear();
+            ProjectileThreatTiles.Clear();
+            ProjectileThreatSnapshotTick = -1;
+        }
+
+        /// <summary>
+        /// Builds one short-horizon threat field per world tick. The local
+        /// controller and A* share it, avoiding a full projectile-array scan per node.
+        /// Straight-line extrapolation is intentionally conservative and short-lived;
+        /// Terraria remains authoritative for actual projectile motion and collision.
+        /// </summary>
+        private static void RefreshProjectileThreatSnapshot(long currentTick)
+        {
+            if (ProjectileThreatSnapshotTick == currentTick)
+                return;
+
+            ProjectileThreatTiles.Clear();
+            ProjectileThreatSnapshotTick = currentTick;
+            if (Main.projectile == null || Main.maxTilesX <= 0 || Main.maxTilesY <= 0)
+                return;
+
+            for (int i = 0; i < Main.projectile.Length; i++)
+            {
+                Projectile projectile = Main.projectile[i];
+                if (projectile == null || !projectile.active || !projectile.hostile ||
+                    projectile.friendly || projectile.damage <= 0 ||
+                    projectile.width <= 0 || projectile.height <= 0)
+                    continue;
+
+                for (int tick = 0; tick <= ProjectilePredictionHorizonTicks;
+                    tick += ProjectilePredictionStepTicks)
+                {
+                    float futureLeft = projectile.position.X + projectile.velocity.X * tick;
+                    float futureTop = projectile.position.Y + projectile.velocity.Y * tick;
+                    int minTileX = Math.Max(0, (int)Math.Floor(futureLeft / 16f));
+                    int minTileY = Math.Max(0, (int)Math.Floor(futureTop / 16f));
+                    int maxTileX = Math.Min(Main.maxTilesX - 1,
+                        (int)Math.Floor((futureLeft + projectile.width - 1f) / 16f));
+                    int maxTileY = Math.Min(Main.maxTilesY - 1,
+                        (int)Math.Floor((futureTop + projectile.height - 1f) / 16f));
+
+                    for (int tileX = minTileX; tileX <= maxTileX; tileX++)
+                        for (int tileY = minTileY; tileY <= maxTileY; tileY++)
+                            ProjectileThreatTiles.Add(GetTileKey(tileX, tileY));
+                }
+            }
+        }
+
+        private static void PruneHazardMemory(long currentTick)
+        {
+            PruneMemory(RecentWireActivations, currentTick, RecentWireHazardDuration);
+            PruneMemory(RecentDamageLocations, currentTick, RecentDamageDuration);
+            PruneMemory(RecentNavigationFailures, currentTick, RecentNavigationFailureDuration);
+        }
+
+        private static void PruneMemory(Dictionary<long, long> memory, long currentTick, int lifetime)
+        {
+            if (memory.Count <= 2048)
+                return;
+
+            var expired = new List<long>();
+            foreach (KeyValuePair<long, long> entry in memory)
+                if (currentTick - entry.Value > lifetime || currentTick < entry.Value)
+                    expired.Add(entry.Key);
+
+            foreach (long key in expired)
+                memory.Remove(key);
+
+            while (memory.Count > 2048)
+            {
+                long oldestKey = 0;
+                long oldestTick = long.MaxValue;
+                foreach (KeyValuePair<long, long> entry in memory)
+                {
+                    if (entry.Value >= oldestTick)
+                        continue;
+                    oldestTick = entry.Value;
+                    oldestKey = entry.Key;
+                }
+                memory.Remove(oldestKey);
+            }
+        }
+
+        public static bool TryFindRoute(int fromTileX, int fromFeetTileY, int targetTileX, int targetTileY, List<Point> route, Player traversalPlayer = null)
         {
             if (route == null)
                 return false;
@@ -44,8 +312,9 @@ namespace OriaAI.Content.Systems
             int columns = (Main.maxTilesX + CellSize - 1) / CellSize;
             int rows = (Main.maxTilesY + CellSize - 1) / CellSize;
             var openCache = new Dictionary<int, bool>();
-            if (!TryFindNearestOpenCell(fromTileX, fromFeetTileY, 4, columns, rows, openCache, out int startId) ||
-                !TryFindNearestOpenCell(targetTileX, targetTileY, 9, columns, rows, openCache, out int goalId))
+            var riskCache = new Dictionary<int, int>();
+            if (!TryFindNearestOpenCell(fromTileX, fromFeetTileY, 4, columns, rows, openCache, traversalPlayer, true, out int startId) ||
+                !TryFindNearestOpenCell(targetTileX, targetTileY, 9, columns, rows, openCache, traversalPlayer, false, out int goalId))
                 return false;
 
             if (startId == goalId)
@@ -91,7 +360,16 @@ namespace OriaAI.Content.Systems
                     if (closed.Contains(nextId) || !IsOpenCell(nextX, nextY, columns, rows, openCache))
                         continue;
 
-                    int nextCost = current.Cost + 10;
+                    if (!riskCache.TryGetValue(nextId, out int riskPenalty))
+                    {
+                        riskPenalty = GetTraversalRiskPenalty(
+                            nextX * CellSize + CellSize / 2,
+                            nextY * CellSize + CellSize / 2,
+                            traversalPlayer);
+                        riskCache[nextId] = riskPenalty;
+                    }
+
+                    int nextCost = current.Cost + 10 + riskPenalty;
                     if (costs.TryGetValue(nextId, out int oldCost) && nextCost >= oldCost)
                         continue;
                     costs[nextId] = nextCost;
@@ -102,7 +380,8 @@ namespace OriaAI.Content.Systems
             return false;
         }
 
-        private static bool TryFindNearestOpenCell(int tileX, int tileY, int maximumRadius, int columns, int rows, Dictionary<int, bool> cache, out int cellId)
+        private static bool TryFindNearestOpenCell(int tileX, int tileY, int maximumRadius, int columns, int rows,
+            Dictionary<int, bool> cache, Player traversalPlayer, bool allowCriticalRisk, out int cellId)
         {
             cellId = -1;
             int centerX = Clamp(tileX / CellSize, 0, columns - 1);
@@ -124,7 +403,14 @@ namespace OriaAI.Content.Systems
                         int id = x + y * columns;
                         if (!IsOpenCell(x, y, columns, rows, cache))
                             continue;
-                        int score = Math.Abs(offsetX) + Math.Abs(offsetY);
+
+                        int feetX = x * CellSize + CellSize / 2;
+                        int feetY = y * CellSize + CellSize / 2;
+                        int risk = GetTraversalRiskPenalty(feetX, feetY, traversalPlayer);
+                        if (!allowCriticalRisk && risk >= CriticalHazardPenalty)
+                            continue;
+
+                        int score = (Math.Abs(offsetX) + Math.Abs(offsetY)) * 100 + risk;
                         if (score < bestScore)
                         {
                             bestScore = score;
@@ -157,7 +443,7 @@ namespace OriaAI.Content.Systems
                 for (int y = feetY - 3; y < feetY; y++)
                 {
                     Tile tile = Framing.GetTileSafely(x, y);
-                    if (tile.HasTile && Main.tileSolid[tile.TileType])
+                    if (tile.HasUnactuatedTile && Main.tileSolid[tile.TileType])
                     {
                         open = false;
                         break;

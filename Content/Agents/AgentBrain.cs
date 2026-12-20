@@ -30,7 +30,7 @@ namespace OriaAI.Content.Agents
         private const int OreTargetSearchInterval = 45;
         private const int CaveSearchRangeX = 28;
         private const int CaveSearchRangeY = 16;
-        private const int MaxSafeDropDepth = 36;
+        private const int MaxSafeDropDepth = 18;
         private const int DirtMiningTicks = 36;
         private const int StoneMiningTicks = 58;
         private const int OreMiningTicks = 66;
@@ -45,6 +45,8 @@ namespace OriaAI.Content.Agents
         private float _distanceTravelled;
         private int _memoryScanTimer;
         private int _stuckTimer;
+        private int _navigationBlockedAttempts;
+        private int _damageRecoveryTimer;
         private int _resourceSearchTimer;
         private int _resourceSearchDirection;
         private int _resourceTargetItemType;
@@ -227,6 +229,7 @@ namespace OriaAI.Content.Agents
 
             if (_player.dead || _player.statLife <= 0)
             {
+                RegisterDamageHazard();
                 BeginKnockout();
                 return;
             }
@@ -235,7 +238,10 @@ namespace OriaAI.Content.Agents
             int playerMana = Math.Max(0, Math.Min(maximumMana, _player.statMana));
             bool vitalsChanged = playerLife != _character.Life || playerMana != _character.Mana;
             if (playerLife < _character.Life)
+            {
                 _character.RecordDamage(_character.Life - playerLife);
+                RegisterDamageHazard();
+            }
             else if (playerLife > _character.Life)
                 _character.Life = playerLife;
 
@@ -286,7 +292,10 @@ namespace OriaAI.Content.Agents
             if (vitalsChanged)
                 MarkStateDirty();
             if (currentLife < _character.Life)
+            {
                 _character.RecordDamage(_character.Life - currentLife);
+                RegisterDamageHazard();
+            }
             else if (currentLife > _character.Life)
                 _character.Life = currentLife;
 
@@ -299,6 +308,24 @@ namespace OriaAI.Content.Agents
             _character.Life = currentLife;
             _character.Mana = currentMana;
             _lastKnownPlayerLife = currentLife;
+        }
+
+        private void RegisterDamageHazard()
+        {
+            int centerX = Math.Max(2, Math.Min(Main.maxTilesX - 3, (int)(_player.Center.X / 16f)));
+            int feetY = Math.Max(3, Math.Min(Main.maxTilesY - 2,
+                (int)((_player.position.Y + _player.height) / 16f)));
+
+            // Damage is a real-world observation from Terraria's Player update:
+            // briefly distrust the exact area and immediately discard the old route.
+            WorldNavigationSystem.RecordDamageHazard(centerX, feetY);
+            _navigationRoute.Clear();
+            _navigationIndex = 0;
+            _navigationRefreshTimer = 0;
+            _navigationTargetX = -1;
+            _navigationTargetY = -1;
+            _damageRecoveryTimer = 90;
+            _stuckTimer = 0;
         }
 
         private void SynchronizePlayerVitalsFromCharacter()
@@ -363,13 +390,20 @@ namespace OriaAI.Content.Agents
         {
             int spawnX = Math.Max(4, Math.Min(Main.maxTilesX - 5, Main.spawnTileX));
             int spawnY = Math.Max(5, Math.Min(Main.maxTilesY - 5, Main.spawnTileY));
-            for (int radius = 0; radius <= 12; radius++)
+            Vector2 safestOpenPosition = new Vector2(
+                spawnX * 16f + 8f - _player.width * 0.5f,
+                Math.Max(4, spawnY - 4) * 16f);
+            int safestOpenRisk = int.MaxValue;
+
+            // Search a substantially wider spawn neighborhood before falling
+            // back to an open, lowest-risk position in a world with altered spawn terrain.
+            for (int radius = 0; radius <= 40; radius++)
             {
                 for (int dx = -radius; dx <= radius; dx++)
                 {
                     if (radius > 0 && Math.Abs(dx) != radius)
                         continue;
-                    for (int dy = -3; dy <= 3; dy++)
+                    for (int dy = -8; dy <= 8; dy++)
                     {
                         int x = spawnX + dx;
                         int y = spawnY + dy;
@@ -382,8 +416,19 @@ namespace OriaAI.Content.Agents
                         if (Collision.SolidCollision(candidate, _player.width, _player.height))
                             continue;
 
-                        Tile support = Framing.GetTileSafely(x, y + 1);
-                        if (!support.HasTile ||
+                        int risk = WorldNavigationSystem.GetTraversalRiskPenalty(x, y, _player);
+                        if (risk < safestOpenRisk)
+                        {
+                            safestOpenRisk = risk;
+                            safestOpenPosition = candidate;
+                        }
+                        if (risk >= WorldNavigationSystem.CriticalHazardPenalty)
+                            continue;
+
+                        // Candidate feet align with the top of tile y;
+                        // that same tile is the required landing support.
+                        Tile support = Framing.GetTileSafely(x, y);
+                        if (!support.HasUnactuatedTile ||
                             (!Main.tileSolid[support.TileType] && !Main.tileSolidTop[support.TileType]))
                             continue;
 
@@ -392,9 +437,7 @@ namespace OriaAI.Content.Agents
                 }
             }
 
-            return new Vector2(
-                spawnX * 16f + 8f - _player.width * 0.5f,
-                Math.Max(4, spawnY - 4) * 16f);
+            return safestOpenPosition;
         }
 
         public void UpdateAI()
@@ -440,6 +483,7 @@ namespace OriaAI.Content.Agents
             if (_buffPotionTimer > 0) _buffPotionTimer--;
             if (_mountRetryTimer > 0) _mountRetryTimer--;
             if (_grappleCooldown > 0) _grappleCooldown--;
+            if (_damageRecoveryTimer > 0) _damageRecoveryTimer--;
 
             UpdateAgentBuffTimers();
             TryUseBuffPotion();
@@ -584,7 +628,7 @@ namespace OriaAI.Content.Agents
             for (int x = left; x <= right; x++)
             {
                 Tile tile = Framing.GetTileSafely(x, tileY);
-                if (tile.HasTile && tile.TileType < TileID.Sets.Platforms.Length &&
+                if (tile.HasUnactuatedTile && tile.TileType < TileID.Sets.Platforms.Length &&
                     TileID.Sets.Platforms[tile.TileType])
                     return true;
             }
@@ -852,7 +896,8 @@ namespace OriaAI.Content.Agents
                 return false;
 
             Tile tile = Framing.GetTileSafely(tileX, tileY);
-            return tile.HasTile && (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]);
+            return tile.HasUnactuatedTile &&
+                (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]);
         }
 
         private bool HasSafeDropAhead(int direction)
@@ -879,7 +924,8 @@ namespace OriaAI.Content.Agents
                     for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
                     {
                         Tile tile = Framing.GetTileSafely(x, y);
-                        if (tile.HasTile && (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]))
+                        if (tile.HasUnactuatedTile &&
+                            (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]))
                         {
                             shaftIsClear = false;
                             break;
@@ -887,7 +933,7 @@ namespace OriaAI.Content.Agents
                     }
                 }
 
-                if (shaftIsClear)
+                if (shaftIsClear && WorldNavigationSystem.IsSafeLandingAt(centerTileX, landingY, _player))
                     return true;
             }
 
@@ -1395,21 +1441,38 @@ namespace OriaAI.Content.Agents
             if (_plannedTargetX < 0 || _plannedTargetY < 0)
                 return 0;
 
+            bool targetChanged = _navigationTargetX != _plannedTargetX ||
+                _navigationTargetY != _plannedTargetY;
+            if (targetChanged)
+            {
+                _navigationRoute.Clear();
+                _navigationIndex = 0;
+                _navigationRefreshTimer = 0;
+                _navigationTargetX = _plannedTargetX;
+                _navigationTargetY = _plannedTargetY;
+            }
+
             if (_navigationRefreshTimer > 0)
                 _navigationRefreshTimer--;
 
-            if (_navigationRefreshTimer <= 0 || _navigationRoute.Count == 0 ||
-                _navigationTargetX != _plannedTargetX || _navigationTargetY != _plannedTargetY)
+            // A failed search is throttled too. Without this cooldown an unreachable
+            // goal could make the full A* search run again on every game tick.
+            if (_navigationRefreshTimer <= 0)
             {
                 _navigationRoute.Clear();
                 _navigationIndex = 0;
                 int fromX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(_player.Center.X / 16f)));
                 int fromY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((_player.position.Y + _player.height) / 16f)));
-                WorldNavigationSystem.TryFindRoute(fromX, fromY, _plannedTargetX, _plannedTargetY, _navigationRoute);
+                bool routeFound = WorldNavigationSystem.TryFindRoute(
+                    fromX, fromY, _plannedTargetX, _plannedTargetY, _navigationRoute, _player);
                 _navigationIndex = _navigationRoute.Count > 1 ? 1 : 0;
-                _navigationRefreshTimer = 300;
+                _navigationRefreshTimer = routeFound
+                    ? (_damageRecoveryTimer > 0 ? 30 : 180)
+                    : 90;
                 _navigationTargetX = _plannedTargetX;
                 _navigationTargetY = _plannedTargetY;
+                if (routeFound)
+                    _navigationBlockedAttempts = 0;
             }
 
             int currentX = (int)(_player.Center.X / 16f);
@@ -1606,11 +1669,49 @@ namespace OriaAI.Content.Agents
             Vector2 feetProbe = _player.position + new Vector2(2f, _player.height);
             bool grounded = _collideY || Collision.SolidCollision(feetProbe, _player.width - 4, 4);
             int currentY = (int)((_player.position.Y + _player.height) / 16f);
+            int currentX = (int)(_player.Center.X / 16f);
+            int currentRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX, currentY, _player);
+            int forwardRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX + direction * 2, currentY, _player);
+            int reverseRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX - direction * 2, currentY, _player);
+
+            // Avoid stepping into a known hazard even when a local exploration
+            // choice or an older route points straight through it.
+            if (forwardRisk >= WorldNavigationSystem.CriticalHazardPenalty &&
+                reverseRisk + 150 < forwardRisk)
+            {
+                direction *= -1;
+                routeJump = true;
+                routeDrop = false;
+                _navigationRoute.Clear();
+                _navigationIndex = 0;
+                _navigationRefreshTimer = 0;
+                MarkStateDirty();
+            }
+
+            // When already inside a hazardous cell, bias movement toward the
+            // safer side and request an upward escape where Player controls allow it.
+            if (currentRisk >= WorldNavigationSystem.CriticalHazardPenalty)
+            {
+                int leftRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX - 2, currentY, _player);
+                int rightRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX + 2, currentY, _player);
+                if (leftRisk < rightRisk && leftRisk < currentRisk)
+                    direction = -1;
+                else if (rightRisk < leftRisk && rightRisk < currentRisk)
+                    direction = 1;
+
+                routeJump = true;
+                routeDrop = false;
+                _playerJumpRequested = true;
+                MarkStateDirty();
+            }
 
             if (_collideX)
                 _stuckTimer++;
             else
+            {
                 _stuckTimer = 0;
+                _navigationBlockedAttempts = 0;
+            }
 
             bool mining = false;
             if (_stuckTimer >= 45)
@@ -1622,10 +1723,32 @@ namespace OriaAI.Content.Agents
                 }
                 else
                 {
+                    WorldNavigationSystem.RecordNavigationFailure(currentX + direction * 2, currentY);
                     direction *= -1;
                     _playerJumpRequested = true;
                     _stuckTimer = 0;
                     _ai[0] = 0f;
+                    _navigationRoute.Clear();
+                    _navigationIndex = 0;
+                    _navigationRefreshTimer = 0;
+                    _navigationBlockedAttempts++;
+
+                    // After several failed approaches, stop insisting on the same
+                    // non-boss target and let the planner choose a safer nearby goal.
+                    if (_navigationBlockedAttempts >= 3 &&
+                        _plannedGoalType != AgentGoalType.DefeatBoss)
+                    {
+                        _plannedGoalType = AgentGoalType.ExploreWorld;
+                        _plannedGoalItemType = ItemID.None;
+                        _plannedTargetX = -1;
+                        _plannedTargetY = -1;
+                        _navigationTargetX = -1;
+                        _navigationTargetY = -1;
+                        _plannerTimer = Math.Min(_plannerTimer, 90);
+                        _character.SetGoal(AgentGoalType.ExploreWorld);
+                        _goalPlanSummary = "Route blocked repeatedly; scouting a safer approach.";
+                        _navigationBlockedAttempts = 0;
+                    }
                     MarkStateDirty();
                 }
             }
