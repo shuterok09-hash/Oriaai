@@ -1088,6 +1088,16 @@ namespace OriaAI.Content.Agents
             var sets = new List<(int Head, int Body, int Legs, long BonusScore)>(
                 BaseVanillaArmorSetBonuses);
 
+            // These vanilla pieces deliberately complete mixed set variants.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "ShadowHelmet", "AncientShadowHelmet" },
+                new[] { "ShadowScalemail", "AncientShadowScalemail" },
+                new[] { "ShadowGreaves", "AncientShadowGreaves" }, 200000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "SnowHood", "PinkSnowHood" },
+                new[] { "SnowCoat", "PinkSnowCoat" },
+                new[] { "SnowPants", "PinkSnowPants" }, 300000L);
+
             // Early wood tiers and their matching defensive pieces.
             AddVanillaArmorSetFamily(sets,
                 new[] { "RichMahoganyHelmet" },
@@ -1246,6 +1256,61 @@ namespace OriaAI.Content.Agents
             {
                 return ItemID.None;
             }
+        }
+
+        /// <summary>
+        /// Returns a partial set-completion value for a candidate armor piece.
+        /// The candidate counts as the next acquired piece; matching pieces already
+        /// equipped or held in the agent inventory increase its value. A set is
+        /// considered for assembly only when at least one other piece is already owned.
+        /// </summary>
+        public long GetArmorSetAssemblyPotentialScore(
+            int equipmentSlot, int candidateItemType, out int piecesOwnedAfterCandidate)
+        {
+            piecesOwnedAfterCandidate = 0;
+            if (equipmentSlot < 0 || equipmentSlot > 2 ||
+                candidateItemType <= ItemID.None || candidateItemType >= ItemLoader.ItemCount)
+                return 0L;
+
+            long bestPotential = 0L;
+            foreach (var set in VanillaArmorSetBonuses)
+            {
+                int expectedCandidate = equipmentSlot == 0 ? set.Head :
+                    equipmentSlot == 1 ? set.Body : set.Legs;
+                if (expectedCandidate != candidateItemType)
+                    continue;
+
+                int ownedPieces = 1;
+                if (equipmentSlot != 0 && OwnsArmorPiece(0, set.Head))
+                    ownedPieces++;
+                if (equipmentSlot != 1 && OwnsArmorPiece(1, set.Body))
+                    ownedPieces++;
+                if (equipmentSlot != 2 && OwnsArmorPiece(2, set.Legs))
+                    ownedPieces++;
+
+                // A lone candidate does not justify pursuing a complete set.
+                // Requiring a second piece avoids chasing unrelated set recipes.
+                if (ownedPieces < 2)
+                    continue;
+
+                long potential = set.BonusScore * ownedPieces / 3L;
+                if (potential > bestPotential)
+                {
+                    bestPotential = potential;
+                    piecesOwnedAfterCandidate = ownedPieces;
+                }
+            }
+
+            return bestPotential;
+        }
+
+        private bool OwnsArmorPiece(int equipmentSlot, int itemType)
+        {
+            if (equipmentSlot < 0 || equipmentSlot > 2 || itemType <= ItemID.None)
+                return false;
+
+            return _equipment[equipmentSlot].ItemType == itemType ||
+                CountItem(itemType) > 0;
         }
 
         public long GetArmorBuildUpgradeScore(int equipmentSlot, int candidateItemType)

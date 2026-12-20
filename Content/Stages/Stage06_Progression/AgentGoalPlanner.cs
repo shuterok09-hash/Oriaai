@@ -39,6 +39,8 @@ namespace OriaAI.Content.Agents
             public int ItemType;
             public int EquipmentSlot;
             public long UpgradeScore;
+            public long SetAssemblyScore;
+            public int SetPiecesOwned;
             public float MaterialScore;
             public IngredientPlan Materials;
         }
@@ -238,7 +240,14 @@ namespace OriaAI.Content.Agents
                     character.CountItem(itemType) > 0)
                     continue;
 
-                long upgradeScore = character.GetArmorBuildUpgradeScore(equipmentSlot, itemType);
+                if (character.GetEquipmentSlot(equipmentSlot).ItemType == itemType)
+                    continue;
+
+                long immediateUpgradeScore =
+                    character.GetArmorBuildUpgradeScore(equipmentSlot, itemType);
+                long setAssemblyScore = character.GetArmorSetAssemblyPotentialScore(
+                    equipmentSlot, itemType, out int setPiecesOwned);
+                long upgradeScore = immediateUpgradeScore + setAssemblyScore;
                 if (upgradeScore <= 0)
                     continue;
 
@@ -266,6 +275,8 @@ namespace OriaAI.Content.Agents
                     ItemType = itemType,
                     EquipmentSlot = equipmentSlot,
                     UpgradeScore = upgradeScore,
+                    SetAssemblyScore = setAssemblyScore,
+                    SetPiecesOwned = setPiecesOwned,
                     MaterialScore = materialScore,
                     Materials = materials
                 };
@@ -277,9 +288,13 @@ namespace OriaAI.Content.Agents
             string armorName = Lang.GetItemNameValue(best.ItemType);
             if (best.Materials.MissingItemType > ItemID.None)
             {
-                return CreateUpgradeMaterialGoal(
+                AgentGoalPlan materialGoal = CreateUpgradeMaterialGoal(
                     "Armor upgrade", best.ItemType, best.Materials.MissingItemType,
                     best.Materials.MissingAmount, fromTileX, fromTileY);
+                if (best.SetPiecesOwned >= 2 && materialGoal != null)
+                    materialGoal.Summary += " · completing a vanilla armor set (" +
+                        best.SetPiecesOwned + "/3 pieces after this upgrade).";
+                return materialGoal;
             }
 
             AgentPlayerAvatar avatar = agentPlayer as AgentPlayerAvatar;
@@ -297,7 +312,11 @@ namespace OriaAI.Content.Agents
                     Goal = AgentGoalType.CraftUpgrade,
                     GoalItemType = best.ItemType,
                     Summary = "Armor upgrade: " + craft.Summary +
-                        " Auto-equipped it where it improves the current slot."
+                        (best.SetPiecesOwned >= 2
+                            ? " This advances a vanilla armor set (" +
+                                best.SetPiecesOwned + "/3 pieces after crafting); " +
+                                "the agent will equip it when the complete build score improves."
+                            : " The agent will equip it when the complete build score improves.")
                 };
             }
 
@@ -318,7 +337,11 @@ namespace OriaAI.Content.Agents
                     TargetX = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationX : -1,
                     TargetY = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationY : -1,
                     Summary = "Armor upgrade: " + (craft.Summary ??
-                        ("craft " + armorName + " at the required station."))
+                        ("craft " + armorName + " at the required station.")) +
+                        (best.SetPiecesOwned >= 2
+                            ? " This advances a vanilla armor set (" +
+                                best.SetPiecesOwned + "/3 pieces after crafting)."
+                            : "")
                 };
 
             // An unavailable or failed recipe must not starve other progression goals.
