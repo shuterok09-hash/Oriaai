@@ -3,21 +3,28 @@ $ErrorActionPreference = 'Stop'
 $requiredFiles = @(
     'OriaAI.cs',
     'build.txt',
-    'Content/Agents/AgentCharacter.cs',
-    'Content/Agents/AgentBrain.cs',
-    'Content/Agents/AgentPlayerAvatar.cs',
-    'Content/Agents/AgentPlayerManager.cs',
-    'Content/Agents/AgentBossProgressionSystem.cs',
-    'Content/Agents/AgentCraftingSystem.cs',
-    'Content/Agents/AgentGoalPlanner.cs',
-    'Content/Agents/AgentLootSystem.cs',
-    'Content/Knowledge/TerrariaKnowledgeCatalog.cs',
-    'Content/Knowledge/WorldKnowledgeGlobalTile.cs',
-    'Content/Systems/AgentPlayerWorldSystem.cs',
-    'Content/Systems/OriaAIWorldSystem.cs',
-    'Content/Systems/WorldKnowledgeSystem.cs',
-    'Content/Systems/WorldNavigationSystem.cs',
-    'Content/Systems/WorldHazardGlobalTile.cs',
+    'Content/Stages/Stage01_PlayerFoundation/AgentCharacter.cs',
+    'Content/Stages/Stage02_PlayerControls/AgentBrain.cs',
+    'Content/Stages/Stage01_PlayerFoundation/AgentPlayerAvatar.cs',
+    'Content/Stages/Stage01_PlayerFoundation/AgentPlayerManager.cs',
+    'Content/Stages/Stage07_Campaign/AgentBossProgressionSystem.cs',
+    'Content/Stages/Stage06_Progression/AgentCraftingSystem.cs',
+    'Content/Stages/Stage06_Progression/AgentGoalPlanner.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentLootSystem.cs',
+    'Content/Stages/Stage08_WorldKnowledge/TerrariaKnowledgeCatalog.cs',
+    'Content/Stages/Stage08_WorldKnowledge/WorldKnowledgeGlobalTile.cs',
+    'Content/Stages/Stage01_PlayerFoundation/AgentPlayerWorldSystem.cs',
+    'Content/Stages/Stage09_Multiplayer/OriaAIWorldSystem.cs',
+    'Content/Stages/Stage08_WorldKnowledge/WorldKnowledgeSystem.cs',
+    'Content/Stages/Stage04_Navigation/WorldNavigationSystem.cs',
+    'Content/Stages/Stage04_Navigation/WorldHazardGlobalTile.cs',
+    'Content/Stages/StageCatalog.cs',
+    'Content/Stages/Stage03_PlayerPersistence/AgentPlayerAvatar.Persistence.cs',
+    'Content/Stages/Stage04_Navigation/AgentBrain.Navigation.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs',
+    'Content/Stages/Stage10_Validation/AgentRuntimeTestSystem.cs',
+    'Content/Stages/Stage10_Validation/AgentRuntimeTestCommand.cs',
     'Common/Players/OriaAIPlayer.cs',
     'UI/AgentManagerUI.cs',
     'UI/AgentManagerUISystem.cs',
@@ -52,22 +59,27 @@ if ($allSource -match 'ModContent\.NPCType\s*<\s*WorldExplorer\s*>|NPC\.NewNPC\s
 }
 
 $root = Get-Content 'OriaAI.cs' -Raw
-$brain = Get-Content 'Content/Agents/AgentBrain.cs' -Raw
-$avatar = Get-Content 'Content/Agents/AgentPlayerAvatar.cs' -Raw
-$manager = Get-Content 'Content/Agents/AgentPlayerManager.cs' -Raw
-$playerWorld = Get-Content 'Content/Systems/AgentPlayerWorldSystem.cs' -Raw
-$character = Get-Content 'Content/Agents/AgentCharacter.cs' -Raw
+$brain = Get-Content 'Content/Stages/Stage02_PlayerControls/AgentBrain.cs' -Raw
+$navigationBrain = Get-Content 'Content/Stages/Stage04_Navigation/AgentBrain.Navigation.cs' -Raw
+$avatar = Get-Content 'Content/Stages/Stage01_PlayerFoundation/AgentPlayerAvatar.cs' -Raw
+$avatarPersistence = Get-Content 'Content/Stages/Stage03_PlayerPersistence/AgentPlayerAvatar.Persistence.cs' -Raw
+$manager = Get-Content 'Content/Stages/Stage01_PlayerFoundation/AgentPlayerManager.cs' -Raw
+$playerWorld = Get-Content 'Content/Stages/Stage01_PlayerFoundation/AgentPlayerWorldSystem.cs' -Raw
+$character = Get-Content 'Content/Stages/Stage01_PlayerFoundation/AgentCharacter.cs' -Raw
 $ui = Get-Content 'UI/AgentManagerUI.cs' -Raw
-$loot = Get-Content 'Content/Agents/AgentLootSystem.cs' -Raw
-$knowledge = Get-Content 'Content/Knowledge/TerrariaKnowledgeCatalog.cs' -Raw
-$worldKnowledge = Get-Content 'Content/Systems/WorldKnowledgeSystem.cs' -Raw
-$planner = Get-Content 'Content/Agents/AgentGoalPlanner.cs' -Raw
-$crafting = Get-Content 'Content/Agents/AgentCraftingSystem.cs' -Raw
-$bosses = Get-Content 'Content/Agents/AgentBossProgressionSystem.cs' -Raw
-$navigation = Get-Content 'Content/Systems/WorldNavigationSystem.cs' -Raw
-$hazardObserver = Get-Content 'Content/Systems/WorldHazardGlobalTile.cs' -Raw
-$runtimeTestSystem = Get-Content 'Content/Agents/AgentRuntimeTestSystem.cs' -Raw
-$runtimeTestCommand = Get-Content 'Content/Agents/AgentRuntimeTestCommand.cs' -Raw
+$loot = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentLootSystem.cs' -Raw
+$knowledge = Get-Content 'Content/Stages/Stage08_WorldKnowledge/TerrariaKnowledgeCatalog.cs' -Raw
+$worldKnowledge = Get-Content 'Content/Stages/Stage08_WorldKnowledge/WorldKnowledgeSystem.cs' -Raw
+$planner = Get-Content 'Content/Stages/Stage06_Progression/AgentGoalPlanner.cs' -Raw
+$crafting = Get-Content 'Content/Stages/Stage06_Progression/AgentCraftingSystem.cs' -Raw
+$bosses = Get-Content 'Content/Stages/Stage07_Campaign/AgentBossProgressionSystem.cs' -Raw
+$navigation = Get-Content 'Content/Stages/Stage04_Navigation/WorldNavigationSystem.cs' -Raw
+$hazardObserver = Get-Content 'Content/Stages/Stage04_Navigation/WorldHazardGlobalTile.cs' -Raw
+$runtimeTestSystem = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntimeTestSystem.cs' -Raw
+$runtimeTestCommand = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntimeTestCommand.cs' -Raw
+$stageCatalog = Get-Content 'Content/Stages/StageCatalog.cs' -Raw
+$actionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs' -Raw
+$actionContracts = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs' -Raw
 
 $checks = @(
     @{ Name = 'AI brain is a plain C# controller'; Text = $brain; Pattern = 'class AgentBrain' },
@@ -79,6 +91,12 @@ $checks = @(
     @{ Name = 'autonomous logic runs before Player update'; Text = $playerWorld; Pattern = 'PreUpdatePlayers' },
     @{ Name = 'native Player state is captured after update'; Text = $playerWorld; Pattern = 'PostUpdatePlayers' },
     @{ Name = 'Player physics is retained for the agent'; Text = $brain; Pattern = '_player\.velocity' },
+    @{ Name = 'navigation policy is physically isolated in Stage 4'; Text = $navigationBrain; Pattern = 'partial class AgentBrain|GetGlobalNavigationDirection|RunExplorationBrain|FindSafeRespawnPosition' },
+    @{ Name = 'extended Player save/network state is isolated in Stage 3'; Text = $avatarPersistence; Pattern = 'partial class AgentPlayerAvatar|SaveExtendedPlayerState|WriteExtendedPlayerNetState|ItemIO\.Save|ItemIO\.Load' },
+    @{ Name = 'stage catalog defines ten modules and validates dependencies'; Text = $stageCatalog; Pattern = 'StageArray|ValidateArchitecture|AgentStageId|Dependencies' },
+    @{ Name = 'Stage 5 exposes a modular item-action handler registry'; Text = $actionSystem; Pattern = 'RegisterHandler|UnregisterHandler|TryExecute|Priority|MultiplayerClient' },
+    @{ Name = 'Stage 5 exposes stable handler contracts'; Text = $actionContracts; Pattern = 'IAgentItemActionHandler|AgentActionContext|AgentActionResult' },
+
     @{ Name = 'agent world save'; Text = $playerWorld; Pattern = 'SaveWorldData' },
     @{ Name = 'agent world load'; Text = $playerWorld; Pattern = 'LoadWorldData' },
     @{ Name = 'initial multiplayer roster sync'; Text = $playerWorld; Pattern = 'override void NetSend|override void NetReceive' },
@@ -91,7 +109,7 @@ $checks = @(
     @{ Name = 'personal discovery memory'; Text = $character; Pattern = 'RecordVisitedRegion' },
     @{ Name = 'personal inventory mirrored into Player'; Text = $avatar; Pattern = 'SynchronizeInventory' },
     @{ Name = 'vanilla accessory slot sync'; Text = $avatar; Pattern = 'SynchronizeVisibleEquipment' },
-    @{ Name = 'autonomous plan and navigation'; Text = $brain; Pattern = 'UpdateAutonomousPlan|GetGlobalNavigationDirection' },
+    @{ Name = 'autonomous plan and navigation'; Text = $navigationBrain; Pattern = 'UpdateAutonomousPlan|GetGlobalNavigationDirection' },
     @{ Name = 'boss combat runs from Player brain'; Text = $brain; Pattern = 'UpdateBossCombat' },
     @{ Name = 'boss attacks use native Player owner'; Text = $brain; Pattern = '_player\.whoAmI' },
     @{ Name = 'boss progression planner'; Text = $bosses; Pattern = 'downedMoonlord' },
@@ -114,27 +132,27 @@ $checks = @(
     @{ Name = 'manager UI uses Player agents'; Text = $ui; Pattern = 'AgentPlayerWorldSystem\.Agents' },
     @{ Name = 'manager UI has no NPC-shell dependency'; Text = $ui; Pattern = 'WorldExplorer|Main\.npc'; Negative = $true },
     @{ Name = 'Player inventory changes persist into agent model'; Text = $avatar; Pattern = 'CaptureCharacterState' },
-    @{ Name = 'Player vanity and dye state is serialized'; Text = $avatar; Pattern = 'SaveExtendedPlayerState|LoadExtendedPlayerState|ItemIO\.Save|ItemIO\.Load' },
-    @{ Name = 'Player modded accessory slots are preserved'; Text = $avatar; Pattern = 'ModAccessorySlotPlayer|AccessorySlotLoader|FunctionalItem|VanityItem|DyeItem' },
-    @{ Name = 'Player immunities and cooldowns are persisted'; Text = $avatar; Pattern = 'buffImmune|hurtCooldowns|immuneTime|potionDelay' },
-    @{ Name = 'extended Player state is synchronized over network'; Text = $avatar; Pattern = 'WriteExtendedPlayerNetState|ReadExtendedPlayerNetState|ItemIO\.Send|ItemIO\.Receive' },
+    @{ Name = 'Player vanity and dye state is serialized'; Text = $avatarPersistence; Pattern = 'SaveExtendedPlayerState|LoadExtendedPlayerState|ItemIO\.Save|ItemIO\.Load' },
+    @{ Name = 'Player modded accessory slots are preserved'; Text = $avatarPersistence; Pattern = 'ModAccessorySlotPlayer|AccessorySlotLoader|FunctionalItem|VanityItem|DyeItem' },
+    @{ Name = 'Player immunities and cooldowns are persisted'; Text = $avatarPersistence; Pattern = 'buffImmunities|hurtCooldowns|immuneTime|potionDelay|manaRegenDelay' },
+    @{ Name = 'extended Player state is synchronized over network'; Text = $avatarPersistence; Pattern = 'WriteExtendedPlayerNetState|ReadExtendedPlayerNetState|ItemIO\.Send|ItemIO\.Receive' },
     @{ Name = 'functional Player equipment persists into agent model'; Text = $character; Pattern = 'SetEquipmentSlot' },
     @{ Name = 'inventory hotbar selection uses personal slots'; Text = $character; Pattern = 'MoveInventorySlot' },
     @{ Name = 'native Player down/up/use action controls'; Text = $avatar; Pattern = 'controlDown = downRequested' },
     @{ Name = 'Player intent drives item use'; Text = $brain; Pattern = '_playerUseItemRequested' },
     @{ Name = 'platform drop-through navigation'; Text = $brain; Pattern = 'IsStandingOnPlatform|shouldDrop' },
-    @{ Name = 'automatic cave drops use safe landing checks'; Text = $brain; Pattern = 'MaxSafeDropDepth = 18|IsSafeLandingAt\(centerTileX, landingY' },
-    @{ Name = 'respawn scans a wider safe area'; Text = $brain; Pattern = 'radius <= 40|safestOpenRisk' },
-    @{ Name = 'damage events invalidate unsafe routes'; Text = $brain; Pattern = 'RegisterDamageHazard|RecordDamageHazard' },
+    @{ Name = 'automatic cave drops use safe landing checks'; Text = $navigationBrain; Pattern = 'MaxSafeDropDepth = 18|IsSafeLandingAt\(centerTileX, landingY' },
+    @{ Name = 'respawn scans a wider safe area'; Text = $navigationBrain; Pattern = 'radius <= 40|safestOpenRisk' },
+    @{ Name = 'damage events invalidate unsafe routes'; Text = $navigationBrain; Pattern = 'RegisterDamageHazard|RecordDamageHazard' },
     @{ Name = 'stuck paths are remembered and replanned'; Text = $brain; Pattern = 'RecordNavigationFailure|_navigationBlockedAttempts' },
-    @{ Name = 'failed global paths are retry throttled'; Text = $brain; Pattern = '_damageRecoveryTimer > 0 \? 30 : 180|routeFound \? 90' },
-    @{ Name = 'local movement escapes detected hazards'; Text = $brain; Pattern = 'currentRisk >= WorldNavigationSystem\.CriticalHazardPenalty' },
+    @{ Name = 'failed global paths are retry throttled'; Text = $navigationBrain; Pattern = '_damageRecoveryTimer > 0 \? 30 : 180|routeFound \? 90' },
+    @{ Name = 'local movement escapes detected hazards'; Text = $navigationBrain; Pattern = 'currentRisk >= WorldNavigationSystem\.CriticalHazardPenalty' },
     @{ Name = 'rope traversal decisions'; Text = $brain; Pattern = 'IsNearRope|_playerUpRequested' },
-    @{ Name = 'rope traversal intent works without grounded state'; Text = $brain; Pattern = 'GetRopeTraversalDirection\(currentY\)' },
+    @{ Name = 'rope traversal intent works without grounded state'; Text = $navigationBrain; Pattern = 'GetRopeTraversalDirection\(currentY\)' },
     @{ Name = 'server-authoritative door interaction'; Text = $brain; Pattern = 'WorldGen\.OpenDoor' },
     @{ Name = 'server-authoritative grapple launch'; Text = $brain; Pattern = 'TryLaunchGrapple|Main\.projHook' },
     @{ Name = 'surface mount usage'; Text = $brain; Pattern = 'mount\.SetMount' },
-    @{ Name = 'standard wing and rocket flight input'; Text = $brain; Pattern = 'wingTime|rocketTime' },
+    @{ Name = 'standard wing and rocket flight input'; Text = $navigationBrain; Pattern = 'wingTime|rocketTime' },
     @{ Name = 'buff timers advance for synthetic Player agents'; Text = $brain; Pattern = 'UpdateAgentBuffTimers' },
     @{ Name = 'personal buff consumables'; Text = $brain; Pattern = 'TryUseBuffPotion' },
     @{ Name = 'Player buffs persist to world saves'; Text = $brain; Pattern = 'SavePlayerBuffs|LoadPlayerBuffs' },
@@ -173,6 +191,7 @@ $checks = @(
     @{ Name = 'runtime test checks Player immunities and cooldowns'; Text = $runtimeTestSystem; Pattern = 'Player buff immunity save/load|Player hurt and potion cooldown save/load' },
     @{ Name = 'runtime test checks extended state network sync'; Text = $runtimeTestSystem; Pattern = 'Player vanity and dyes synchronize over network|Player immunity and cooldowns synchronize over network' },
     @{ Name = 'runtime test checks agent world persistence'; Text = $runtimeTestSystem; Pattern = 'world roster contains registered agent' },
+    @{ Name = 'runtime test checks Stage 5 action handler registration and priority dispatch'; Text = $runtimeTestSystem; Pattern = 'Stage 5 item action handler registration|Stage 5 action dispatch chooses highest priority handler' },
     @{ Name = 'runtime test removes its temporary agent'; Text = $playerWorld; Pattern = 'public static bool RemoveAgent' },
     @{ Name = 'runtime test restores world tiles after door test'; Text = $runtimeTestSystem; Pattern = 'RestoreTile|TileSnapshot' },
     @{ Name = 'runtime test checks buff serialization'; Text = $runtimeTestSystem; Pattern = 'Player buff state save/load' },

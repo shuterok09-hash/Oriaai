@@ -1,5 +1,6 @@
 using System.IO;
 using OriaAI.Content.Systems;
+using OriaAI.Content.Stages;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -22,6 +23,7 @@ namespace OriaAI
 
         public override void Load()
         {
+            AgentStageCatalog.ValidateArchitecture();
             OpenManagerKeybind = KeybindLoader.RegisterKeybind(this, "OpenManager", "O");
         }
 
