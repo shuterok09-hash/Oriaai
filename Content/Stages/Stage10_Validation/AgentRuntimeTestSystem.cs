@@ -836,11 +836,25 @@ namespace OriaAI.Content.Agents
             Require(machine.State == AgentDefensiveState.Exploring,
                 "defensive state machine eventually resumes exploration after recovery");
 
+            AgentDefensiveDecision verticalClimb = machine.Update(
+                1, 100, 100, true, 1, false, false, -1);
+            Require(verticalClimb.State == AgentDefensiveState.Evading &&
+                verticalClimb.VerticalDirection == -1 &&
+                !verticalClimb.HoldPosition,
+                "defensive state machine selects a verified upward route when both horizontal lanes are blocked");
+
+            AgentDefensiveDecision verticalRetreat = machine.Update(
+                1, 25, 100, true, 1, false, false, 1);
+            Require(verticalRetreat.State == AgentDefensiveState.Retreating &&
+                verticalRetreat.VerticalDirection == 1 &&
+                !verticalRetreat.HoldPosition,
+                "low-health defensive state machine accepts a checked downward escape route");
+
             AgentDefensiveDecision blocked = machine.Update(
                 1, 100, 100, true, 1, false, false);
             Require(blocked.State == AgentDefensiveState.Holding &&
                 blocked.HoldPosition && blocked.SuppressJump,
-                "defensive state machine blocks movement when no safe lane exists");
+                "defensive state machine blocks movement when no horizontal or vertical safe lane exists");
         }
 
 
