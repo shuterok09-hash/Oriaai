@@ -1,94 +1,44 @@
-# Stage 05 — Universal item actions
+# Stage 05 — Server-authoritative vanilla actions
 
-Owns the priority-ordered item-action registry and extension contract. Handlers receive an item from the agent's own inventory and execute only with server/single-player authority.
+**Status: implemented for the supported Stage 5 scope.**
 
-Implemented vanilla adapters:
+This stage owns priority-ordered item and tile action registries. Built-in handlers operate on an agent's own inventory and Player state, and world mutations run only in single-player or on the authoritative server. The registries are extension points, not a promise that every vanilla or modded item can be replayed through a synthetic Player.
+
+## Delivered item actions
+
 - Simple solid terrain blocks and background walls, with reach/occupancy checks, hook-aware consumption, inventory capture and server tile synchronization.
-- Dedicated platform placement for vanilla solid-top platforms.
-- Vanilla torch placement through TileObjectData, preserving Terraria's style, anchor and orientation rules.
-- Multi-tile vanilla workbenches, tables and chairs with full-footprint checks.
-- A separate whitelist for common vanilla crafting stations. Automatic crafting routes station placement through this registry.
-- Crafting-station use through Terraria's Player.AdjTiles API. The recipe planner checks the active agent Player's real adjacency state, including vanilla adjacency and ModTile.AdjTiles aliases, rather than approximating range with a fixed tile scan.
-- Positive buff consumables through a dedicated handler; healing potions and debuffs remain with the survival system. AgentBrain delegates successful buff use to the Stage 5 registry, which runs item hooks, applies the buff, consumes according to mod hooks and captures the agent inventory.
+- Dedicated placement for vanilla platforms and torches.
+- Whitelisted multi-tile workbenches, tables and chairs, plus common vanilla crafting stations. Placement uses `TileObjectData`, verifies the full footprint and consumes the item only after the world confirms placement.
+- Vanilla Mythril/Orichalcum Anvil placement through the crafting-station whitelist.
+- Positive timed-buff consumables through a dedicated handler. Healing items and debuffs remain owned by the survival system.
 
-Vanilla closed doors and registered vanilla 2x2 chests are handled by dedicated tile adapters. Door actions verify reach and synchronize tile state. Chest actions verify the full footprint, lock/open state, nearby human players, transfer only safe non-combat vanilla items, synchronize changed slots, and prevent repeat collection. Modded item instances are not transferred because the durable agent inventory currently stores only type/stack/prefix.
+Crafting-station availability is checked through Terraria's `Player.AdjTiles()` API, including vanilla adjacency and `ModTile.AdjTiles` aliases. The recipe planner does not approximate crafting range with a hand-written tile scan.
 
-## Fishing: unresolved owner-client integration
+## Delivered tile actions
 
-Fishing is intentionally **not enabled** for synthetic agent Players. This is not just a missing server-side hook call:
+- Opening ordinary vanilla closed doors through a dedicated tile handler with reach validation and server tile synchronization.
+- Collecting safe, useful vanilla items from registered vanilla 2x2 chests. The handler validates the full chest footprint, lock/open state, interaction range and nearby human players; it synchronizes changed slots and records searched chests to prevent duplicate collection.
+- Passive collection is restricted to useful non-combat items. Items with damage or ammunition fields are excluded.
 
-- tModLoader documents `ModPlayer.ModifyFishingAttempt`, `CatchFish`, `ModifyCaughtFish`, and `CanConsumeBait` as local-client-only hooks ([ModPlayer API](https://docs.tmodloader.net/docs/stable/class_mod_player.html)).
-- `Projectile.owner` identifies the client that owns a projectile; tModLoader says the normal projectile owner should correspond to `Main.myPlayer` ([Projectile API](https://docs.tmodloader.net/docs/stable/class_projectile.html)).
-- Agent avatars occupy separate free `Main.player` slots and are not owned by any connected client. Calling a subset of public `PlayerLoader` hook methods directly does not recreate Terraria's projectile ownership, fishing-attempt resolution, bait handling, and item synchronization as one supported pipeline ([PlayerLoader API](https://docs.tmodloader.net/docs/stable/class_player_loader.html)).
+The chest adapter does not invoke arbitrary `ModTile.RightClick` methods. Modded chest items are not transferred because the durable agent inventory currently stores only type/stack/prefix, not arbitrary `ModItem`/`GlobalItem` payloads.
 
-The mod must not temporarily replace `Main.player[Main.myPlayer]`, impersonate the human player, call local-only hooks on the dedicated server, or fabricate server-side fish drops. A correct implementation requires a supported owner-client protocol that explicitly carries the agent fishing context and validates the returned result on the server. Until that exists, fishing remains the one unimplemented core Stage 5 action.
+## Registry and extension contract
 
-## Third-party adapter integration
+Both registries support stable handler IDs, priority ordering, duplicate rejection, safe unregister and snapshot dispatch. A handler can return `Unsupported` to allow a lower-priority adapter to try; `Rejected` means the handler recognized the action but the requested target/state is invalid. Exceptions are converted to a failed action result rather than escaping the agent update loop.
 
-Register an adapter from the dependent mod's `ModSystem`, and unregister the same stable ID from `Unload`. The built-in registry only replaces OriaAI-owned IDs; it does not clear external registrations during initialization.
+Third-party mods can register an `IAgentItemActionHandler` or `IAgentTileActionHandler` from their own `ModSystem`, then unregister the same stable ID from `Unload`. Built-in initialization replaces only OriaAI-owned handler IDs and preserves earlier third-party registrations. World-changing adapters must validate their own bounds, reach, footprint, anchors, permissions and tile/entity synchronization. They must not call local-client-only hooks or mutate `Main.myPlayer`.
 
-Example shape for a consumable mod item that grants a modded buff:
+## Explicitly out of scope
 
-```csharp
-public sealed class ExampleActionSystem : ModSystem
-{
-    private const string HandlerId = "examplemod.items.grant-agent-buff";
+- **Fishing:** tModLoader marks `ModifyFishingAttempt`, `CatchFish`, `ModifyCaughtFish` and `CanConsumeBait` as local-client-only hooks. Synthetic agents occupy separate `Main.player` slots and are not owned by a connected client. Fishing therefore needs a separately designed, supported owner-client protocol. This stage does not impersonate a human player, replace `Main.player[Main.myPlayer]`, call local-only hooks on a dedicated server, or fabricate server-side catches.
+- Arbitrary `Player.ItemCheck` use paths that depend on the local cursor/player identity.
+- Automatic behavior for every modded item, `ModTile` or tile entity. These require reviewed, mod-specific adapters.
+- Transfer of modded chest contents until the agent's durable inventory can preserve complete item payloads.
 
-    public override void PostSetupContent()
-    {
-        AgentItemActionSystem.RegisterHandler(new ExampleBuffHandler());
-    }
+These are explicit engine/API and adapter boundaries, not silently simulated behaviors. Fishing remains a separate future capability and is not part of the server-authoritative Stage 5 acceptance scope.
 
-    public override void Unload()
-    {
-        AgentItemActionSystem.UnregisterHandler(HandlerId);
-    }
+## Runtime validation
 
-    private sealed class ExampleBuffHandler : IAgentItemActionHandler
-    {
-        public string Id => HandlerId;
-        public int Priority => 200;
+The dedicated-server runtime suite includes focused checks for item/tile registry ordering and lifecycle, buff consumables, vanilla doors, safe-loot filtering, chest reach/open-state/repeat-collection behavior, block/wall/platform/torch/furniture/station placement, occupied footprints, crafting adjacency and save/synchronization round trips. The suite is run by the repository's GitHub Actions workflow after building against the official stable tModLoader release.
 
-        public bool CanExecute(AgentActionContext context) =>
-            context != null &&
-            context.Item != null &&
-            !context.Item.IsAir &&
-            context.Item.consumable &&
-            context.Item.type == ModContent.ItemType<ExampleBuffItem>();
-
-        public AgentActionResult Execute(AgentActionContext context)
-        {
-            if (Main.netMode == NetmodeID.MultiplayerClient)
-                return AgentActionResult.Rejected("Agent actions are server-authoritative.");
-
-            context.Player.AddBuff(
-                ModContent.BuffType<ExampleBuff>(), 60 * 60, quiet: true);
-
-            Item item = context.Item;
-            if (ItemLoader.ConsumeItem(item, context.Player))
-            {
-                ItemLoader.OnConsumeItem(item, context.Player);
-                item.stack--;
-                if (item.stack <= 0)
-                    item.TurnToAir();
-            }
-
-            context.Avatar.CaptureCharacterState(context.Character);
-            return AgentActionResult.Success("Applied the example mod buff.");
-        }
-    }
-}
-```
-
-The example is intentionally limited to an item action that changes the agent's own Player state. World-changing adapters must additionally validate target bounds, interaction range, collision/anchors and tile/entity state, verify the world mutation before consuming the item, and synchronize the affected world area on the server. Use `Unsupported` when an item is not yours; use `Rejected` for a supported item with an invalid target. Do not call local-client-only hooks or mutate `Main.myPlayer`.
-
-
-## Server-authoritative tile actions
-
-The tile-action registry is separate from the item-action registry. Implementations receive an agent and a tile coordinate, are dispatched only on the server/single-player host, and must own their own reach, footprint, lock, permission and synchronization checks. The built-in chest adapter only accepts the top-left coordinate of a registered vanilla 2x2 chest, refuses locked/open chests and chests near real players, and transfers only vanilla items whose state is fully represented by AgentCharacter. It does not call arbitrary ModTile.RightClick methods.
-
-Third-party mods can register a custom tile-entity adapter through `AgentTileActionSystem.RegisterHandler` and unregister its stable ID in `ModSystem.Unload`. Adapter code should mutate only its own explicitly supported server-side tile entity state and must send the correct tile/entity sync. Do not assume ModTile.RightClick is a server-side interaction API.
-
-Fishing remains disabled for synthetic agent Players. tModLoader documents `ModifyFishingAttempt`, `CatchFish`, `ModifyCaughtFish`, and `CanConsumeBait` as local-client-only hooks. A synthetic agent is not `Main.myPlayer`, and no connected client owns its Player slot. The mod must not impersonate a local player or generate catches on the server, because either approach would bypass vanilla/modded hooks and multiplayer ownership checks. A supported owner-client identity/replication protocol is required before fishing can be enabled.
-
-Passive chest and ground loot is limited to useful non-combat vanilla items. Items with damage, ammo or ammo-use fields are explicitly excluded; modded items remain in containers until durable ModItem/GlobalItem serialization is supported.
+Headless tests do not replace manual graphical-client checks or longer multiplayer play sessions.
