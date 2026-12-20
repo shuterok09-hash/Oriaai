@@ -16,6 +16,7 @@ namespace OriaAI.Content.Agents
         public int PersistenceMarker;
         public static bool ThrowOnSaveForTest;
         public static int ThrowOnSaveItemType = ItemID.None;
+        public static bool EnableArmorSetBonusTest;
 
         public override bool InstancePerEntity => true;
         protected override bool CloneNewInstances => true;
@@ -37,6 +38,18 @@ namespace OriaAI.Content.Agents
         {
             var clone = (AgentRuntimeTestGlobalItem)MemberwiseClone();
             return clone;
+        }
+
+        public override string IsArmorSet(Item head, Item body, Item legs)
+        {
+            if (!EnableArmorSetBonusTest)
+                return string.Empty;
+
+            return head.type == ItemID.WoodHelmet &&
+                body.type == ItemID.WoodBreastplate &&
+                legs.type == ItemID.WoodGreaves
+                ? "OriaAI.Stage6.TestWoodSet"
+                : string.Empty;
         }
 
         public override void SaveData(Item item, TagCompound tag)

@@ -2041,6 +2041,9 @@ namespace OriaAI.Content.Agents
                 armorUpgradePlan.Summary.StartsWith("Armor upgrade:", StringComparison.Ordinal),
                 "Stage 6 plans materials or crafting for a craftable armor upgrade before continuing pickaxe progression");
 
+            TestStage6ArmorSetRecognition();
+            TestStage6AlternativeRecipeAndConditionParity();
+
             var accessoryPlannerCharacter = new AgentCharacter();
             AgentGoalPlan accessoryUpgradePlan = AgentGoalPlanner.CreateAccessoryUpgradePlan(
                 accessoryPlannerCharacter, Main.spawnTileX, Main.spawnTileY, _avatar);
@@ -2153,6 +2156,190 @@ namespace OriaAI.Content.Agents
                 ItemID.DiamondStaff &&
                 manaWeaponCharacter.PreferredCombatClass == AgentCombatClass.Magic,
                 "Stage 6 selects and infers the class of a mana weapon when sufficient personal mana is available");
+        }
+
+        private static void TestStage6ArmorSetRecognition()
+        {
+            AgentRuntimeTestGlobalItem.EnableArmorSetBonusTest = true;
+            try
+            {
+                var setCharacter = new AgentCharacter();
+                setCharacter.SetEquipmentSlot(0, ItemID.WoodHelmet, 1);
+                setCharacter.SetEquipmentSlot(1, ItemID.WoodBreastplate, 1);
+                setCharacter.SetEquipmentSlot(2, ItemID.WoodGreaves, 1);
+
+                Require(AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.WoodHelmet, ItemID.WoodBreastplate, ItemID.WoodGreaves),
+                    "Stage 6 recognizes a modded GlobalItem armor-set hook in current tModLoader");
+
+                long brokenSetUpgrade = setCharacter.GetArmorBuildUpgradeScore(
+                    0, ItemID.CopperHelmet);
+                long localHelmetUpgrade = AgentCharacter.GetEquipmentScoreForSlot(
+                    ItemID.CopperHelmet, 0) -
+                    AgentCharacter.GetEquipmentScoreForSlot(ItemID.WoodHelmet, 0);
+                Require(localHelmetUpgrade > 0 && brokenSetUpgrade < 0,
+                    "Stage 6 values the complete defensive set above a small single-slot upgrade");
+
+                setCharacter.SetInventorySlot(0, ItemID.CopperHelmet, 1);
+                int changes = setCharacter.TryAutoEquipBest(_avatar);
+                Require(changes == 0 &&
+                    setCharacter.GetEquipmentSlot(0).ItemType == ItemID.WoodHelmet,
+                    "Stage 6 preserves a complete defensive armor set during auto-equipment");
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.EnableArmorSetBonusTest = false;
+            }
+        }
+
+        private static void TestStage6AlternativeRecipeAndConditionParity()
+        {
+            Recipe groupRecipe = null;
+            int targetItemType = ItemID.None;
+            int alternativeIngredientType = ItemID.None;
+            int baseIngredientType = ItemID.None;
+            int scannedRecipes = 0;
+            int nonCombatRecipes = 0;
+            int recipesWithGroups = 0;
+            int acceptedPairs = 0;
+
+            for (int recipeIndex = 0; recipeIndex < Recipe.numRecipes; recipeIndex++)
+            {
+                Recipe recipe = Main.recipe[recipeIndex];
+                if (!AgentCraftingSystem.IsRecipeAvailable(recipe) ||
+                    recipe.createItem == null)
+                    continue;
+
+                scannedRecipes++;
+                Item output = recipe.createItem;
+                bool nonCombatOutput = output.damage <= 0 && output.ammo <= 0 &&
+                    !output.accessory &&
+                    (output.defense > 0 || output.pick > 0 || output.axe > 0 ||
+                     output.hammer > 0 || output.createTile >= 0 || output.createWall >= 0);
+                if (!nonCombatOutput)
+                    continue;
+
+                nonCombatRecipes++;
+                bool recipeIsIndexed = false;
+                foreach (RecipeKnowledge known in
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(output.type))
+                {
+                    if (known != null && known.RecipeIndex == recipeIndex)
+                    {
+                        recipeIsIndexed = true;
+                        break;
+                    }
+                }
+
+                if (!recipeIsIndexed)
+                    continue;
+
+                foreach (Item ingredient in recipe.requiredItem)
+                {
+                    if (ingredient == null || ingredient.type <= ItemID.None)
+                        continue;
+
+                    foreach (int groupId in recipe.acceptedGroups)
+                    {
+                        if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup group) ||
+                            group == null)
+                            continue;
+
+                        recipesWithGroups++;
+                        foreach (int alternative in group.ValidItems)
+                        {
+                            if (alternative <= ItemID.None || alternative == ingredient.type ||
+                                alternative >= ItemLoader.ItemCount ||
+                                !recipe.AcceptedByItemGroups(alternative, ingredient.type))
+                                continue;
+
+                            acceptedPairs++;
+                            Item alternativeItem = ContentSamples.ItemsByType[alternative];
+                            if (alternativeItem == null || alternativeItem.damage > 0 ||
+                                alternativeItem.ammo > 0 || alternativeItem.accessory)
+                                continue;
+
+                            groupRecipe = recipe;
+                            targetItemType = output.type;
+                            alternativeIngredientType = alternative;
+                            baseIngredientType = ingredient.type;
+                            break;
+                        }
+
+                        if (alternativeIngredientType > ItemID.None)
+                            break;
+                    }
+
+                    if (alternativeIngredientType > ItemID.None)
+                        break;
+                }
+
+                if (alternativeIngredientType > ItemID.None)
+                    break;
+            }
+
+            Require(groupRecipe != null && targetItemType > ItemID.None &&
+                alternativeIngredientType > ItemID.None,
+                "Stage 6 finds a live non-combat recipe with a registered alternative group " +
+                "(available=" + scannedRecipes + ", nonCombat=" + nonCombatRecipes +
+                ", grouped=" + recipesWithGroups + ", acceptedPairs=" + acceptedPairs + ")");
+            if (groupRecipe != null && alternativeIngredientType > ItemID.None)
+            {
+                var alternativeCharacter = new AgentCharacter();
+                int inventorySlot = 0;
+                foreach (Item ingredient in groupRecipe.requiredItem)
+                {
+                    if (ingredient == null || ingredient.type <= ItemID.None)
+                        continue;
+
+                    int suppliedType = ingredient.type == baseIngredientType
+                        ? alternativeIngredientType
+                        : ingredient.type;
+                    alternativeCharacter.SetInventorySlot(
+                        inventorySlot++, suppliedType, Math.Max(1, ingredient.stack));
+                }
+
+                int selected = AgentCraftingSystem.SelectIngredientType(
+                    alternativeCharacter, groupRecipe,
+                    baseIngredientType, new Dictionary<int, int>());
+                Require(selected == alternativeIngredientType,
+                    "Stage 6 selector honors tModLoader AcceptedByItemGroups for non-combat recipes");
+
+                AgentCraftResult result = AgentCraftingSystem.TryCraftDependencyStep(
+                    alternativeCharacter, targetItemType, Main.spawnTileX, Main.spawnTileY);
+                Require(result.Kind == AgentCraftResultKind.Crafted ||
+                    result.Kind == AgentCraftResultKind.NeedsStation ||
+                    result.Kind == AgentCraftResultKind.StationPlaced,
+                    "Stage 6 executes a non-combat recipe with a supplied accepted-group alternative");
+            }
+
+            bool sawNonCombatRecipe = false;
+            bool conditionsMatch = true;
+            foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.AllRecipes)
+            {
+                if (knowledge == null || knowledge.RecipeIndex < 0 ||
+                    knowledge.RecipeIndex >= Recipe.numRecipes)
+                    continue;
+
+                Recipe recipe = Main.recipe[knowledge.RecipeIndex];
+                if (recipe == null || recipe.createItem == null)
+                    continue;
+
+                Item output = recipe.createItem;
+                bool nonCombatOutput = output.damage <= 0 && output.ammo <= 0 &&
+                    !output.accessory &&
+                    (output.defense > 0 || output.pick > 0 || output.axe > 0 ||
+                     output.hammer > 0 || output.createTile >= 0 || output.createWall >= 0);
+                if (!nonCombatOutput)
+                    continue;
+
+                sawNonCombatRecipe = true;
+                conditionsMatch &= AgentCraftingSystem.IsRecipeAvailable(recipe) ==
+                    (!recipe.Disabled && RecipeLoader.RecipeAvailable(recipe));
+            }
+
+            Require(sawNonCombatRecipe && conditionsMatch,
+                "Stage 6 armor/tool planning and execution share the same live non-combat recipe-availability predicate");
         }
 
         private static void TestExtendedPlayerStateRoundTrip()
