@@ -716,6 +716,8 @@ namespace OriaAI.Content.Agents
 
             bool defensiveActive = defensiveDecision.IsDefending;
             bool defensiveHoldPosition = defensiveDecision.HoldPosition;
+            bool defensiveVerticalMovement = defensiveActive &&
+                defensiveDecision.VerticalDirection != 0;
 
             if (defensiveDecision.EnteredDefensiveState)
             {
@@ -884,7 +886,8 @@ namespace OriaAI.Content.Agents
             if (routeJump && !_collideY && (_player.wingTime > 0f || _player.rocketTime > 0))
                 _playerJumpRequested = true;
             _playerIntentVelocity = new Vector2(
-                mining || _doorActionTimer > 0 || defensiveHoldPosition
+                mining || _doorActionTimer > 0 || defensiveHoldPosition ||
+                defensiveVerticalMovement
                     ? 0f
                     : direction * WalkSpeed,
                 0f);
