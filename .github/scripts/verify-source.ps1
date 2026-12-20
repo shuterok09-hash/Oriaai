@@ -23,6 +23,9 @@ $requiredFiles = @(
     'Content/Stages/Stage04_Navigation/AgentBrain.Navigation.cs',
     'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs',
     'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentTileActionContracts.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentTileActionSystem.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentVanillaChestLootHandler.cs',
     'Content/Stages/Stage05_UniversalActions/AgentBuffConsumableHandler.cs',
     'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs',
     'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs',
@@ -82,6 +85,9 @@ $runtimeTestSystem = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntime
 $runtimeTestCommand = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntimeTestCommand.cs' -Raw
 $stageCatalog = Get-Content 'Content/Stages/StageCatalog.cs' -Raw
 $actionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs' -Raw
+$tileActionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentTileActionSystem.cs' -Raw
+$tileActionContracts = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentTileActionContracts.cs' -Raw
+$chestInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaChestLootHandler.cs' -Raw
 $placementHandlers = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs' -Raw
 $buffConsumables = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentBuffConsumableHandler.cs' -Raw
 $stationInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs' -Raw
@@ -106,6 +112,14 @@ $checks = @(
     @{ Name = 'Stage 5 accepts only positive non-healing buff consumables'; Text = $buffConsumables; Pattern = 'buffTime >= 60|healLife <= 0|healMana <= 0|Main\.debuff|ItemLoader\.UseItem|ItemLoader\.ConsumeItem' },
     @{ Name = 'Stage 2 delegates buff item use to Stage 5'; Text = $brain; Pattern = 'AgentItemActionSystem\.TryExecute\(\s*_player, 0' },
     @{ Name = 'Stage 5 tests buff consumable success and healing item rejection'; Text = $runtimeTestSystem; Pattern = 'personal buff potion is consumed|personal buff potion applies its effect|leaves healing consumables to the survival system' },
+    @{ Name = 'Stage 5 exposes a dedicated server-authoritative tile-action registry'; Text = $tileActionSystem; Pattern = 'IAgentTileActionHandler|RegisterHandler|UnregisterHandler|TryExecute|MultiplayerClient' },
+    @{ Name = 'Stage 5 exposes explicit tile action context and result contracts'; Text = $tileActionContracts; Pattern = 'AgentTileActionContext|AgentTileActionResult|AgentTileActionStatus' },
+    @{ Name = 'Stage 5 chest interaction uses vanilla chest registry and lock checks'; Text = $chestInteractions; Pattern = 'Chest\.FindChest|Chest\.IsLocked|Chest\.UsingChest|TileID\.Containers' },
+    @{ Name = 'Stage 5 validates full chest reach and syncs transferred chest slots'; Text = $chestInteractions; Pattern = 'IsInTileInteractionRange|SyncChestItem|MarkChestLootDirty|RecordSearchedChest' },
+    @{ Name = 'Stage 5 avoids losing modded chest item metadata'; Text = $chestInteractions; Pattern = 'item\.ModItem != null' },
+    @{ Name = 'Stage 5 routes chest loot through the tile action registry'; Text = $loot; Pattern = 'AgentTileActionSystem\.TryExecute|AgentVanillaChestLootHandler\.IsVanillaChest' },
+    @{ Name = 'Stage 5 tests tile action registration priority and third-party lifecycle'; Text = $runtimeTestSystem; Pattern = 'dispatches tile actions by priority|preserves earlier third-party adapters|dispatches third-party tile adapters' },
+    @{ Name = 'Stage 5 tests chest reach, item transfer and repeat protection'; Text = $runtimeTestSystem; Pattern = 'outside Terraria reach without transferring items|loots a nearby vanilla chest|chest loot is added to the agent|does not transfer the same chest contents twice' },
     @{ Name = 'Stage 5 limits generic tile placement to simple terrain'; Text = $placementHandlers; Pattern = 'TileObjectData\.GetTileData|Main\.tileFrameImportant|Main\.tileSolid|AgentSolidBlockPlacementHandler' },
     @{ Name = 'Stage 5 validates wall placement and server synchronization'; Text = $placementHandlers; Pattern = 'WallLoader\.CanPlace|WorldGen\.PlaceWall|SendTileSquare|CanUseAt' },
     @{ Name = 'Stage 5 consumes items only after successful placement'; Text = $placementHandlers; Pattern = 'ConsumeSuccessfulPlacement|ItemLoader\.ConsumeItem|ItemLoader\.OnConsumeItem|CaptureCharacterState' },

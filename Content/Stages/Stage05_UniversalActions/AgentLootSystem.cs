@@ -5,6 +5,7 @@ using Terraria.ID;
 using Terraria.ModLoader;
 using OriaAI.Content.Agents;
 using OriaAI.Content.Systems;
+using OriaAI.Content.Stages.Stage05_UniversalActions;
 
 namespace OriaAI.Content.Agents
 {
@@ -128,6 +129,7 @@ namespace OriaAI.Content.Agents
                 foreach (Item item in chest.item)
                 {
                     if (item == null || item.type <= ItemID.None || item.stack <= 0 ||
+                        item.ModItem != null ||
                         !IsUsefulItemType(item.type) ||
                         !character.CanAcceptItem(item.type, item.stack, (byte)item.prefix))
                         continue;
@@ -157,21 +159,22 @@ namespace OriaAI.Content.Agents
 
         public static int LootNearbyChests(AgentCharacter character, Player player, int rangeTiles)
         {
-            if (character == null || player == null || !player.active ||
-                Main.netMode == NetmodeID.MultiplayerClient || Main.chest == null)
+            AgentPlayerAvatar avatar = player as AgentPlayerAvatar;
+            if (character == null || avatar == null ||
+                !ReferenceEquals(avatar.Brain.Character, character) ||
+                !avatar.active || Main.netMode == NetmodeID.MultiplayerClient ||
+                Main.chest == null || rangeTiles <= 0)
                 return 0;
 
             long rangeSquared = (long)rangeTiles * rangeTiles;
-            int playerTileX = (int)(player.Center.X / 16f);
-            int playerTileY = (int)((player.position.Y + player.height) / 16f);
+            int playerTileX = (int)(avatar.Center.X / 16f);
+            int playerTileY = (int)((avatar.position.Y + avatar.height) / 16f);
             int collectedTotal = 0;
-            bool anyChestChanged = false;
 
             for (int chestIndex = 0; chestIndex < Main.chest.Length; chestIndex++)
             {
                 Chest chest = Main.chest[chestIndex];
-                if (chest == null || chest.item == null || chest.x < 1 || chest.y < 1 ||
-                    chest.x >= Main.maxTilesX - 1 || chest.y >= Main.maxTilesY - 1)
+                if (!AgentVanillaChestLootHandler.IsVanillaChest(chest, chestIndex))
                     continue;
 
                 long dx = chest.x - playerTileX;
@@ -179,67 +182,25 @@ namespace OriaAI.Content.Agents
                 if (dx * dx + dy * dy > rangeSquared)
                     continue;
 
-                if (!IsUsableChest(chest, chestIndex) ||
-                    character.HasSearchedChest(chest.x, chest.y))
-                    continue;
-
-                bool inventoryBlocked = false;
-                bool chestChanged = false;
-
-                for (int slot = 0; slot < chest.item.Length; slot++)
-                {
-                    Item item = chest.item[slot];
-                    if (item == null || item.type <= ItemID.None || item.stack <= 0 ||
-                        !IsUsefulItemType(item.type))
-                        continue;
-
-                    int originalStack = item.stack;
-                    int accepted = character.TryAddItem(item.type, originalStack, (byte)item.prefix);
-                    if (accepted <= 0)
-                    {
-                        inventoryBlocked = true;
-                        continue;
-                    }
-
-                    item.stack -= accepted;
-                    if (item.stack <= 0)
-                        item.TurnToAir();
-
-                    collectedTotal += accepted;
-                    chestChanged = true;
-
-                    if (accepted < originalStack)
-                        inventoryBlocked = true;
-
-                    if (Main.netMode == NetmodeID.Server)
-                        NetMessage.SendData(MessageID.SyncChestItem, number: chestIndex, number2: slot);
-                }
-
-                if (chestChanged)
-                    anyChestChanged = true;
-
-                // Mark fully searched chests so an agent does not keep revisiting
-                // containers that have no useful items or have been emptied.
-                if (!inventoryBlocked)
-                    character.RecordSearchedChest(chest.x, chest.y);
+                AgentTileActionResult result = AgentTileActionSystem.TryExecute(
+                    avatar, chest.x, chest.y);
+                if (result.Succeeded)
+                    collectedTotal += result.ItemsTransferred;
 
                 if (collectedTotal >= 9999)
                     break;
             }
-
-            if (anyChestChanged)
-                WorldKnowledgeSystem.MarkChestLootDirty();
 
             return collectedTotal;
         }
 
         private static bool IsUsableChest(Chest chest, int chestIndex)
         {
-            if (chest == null || chest.item == null || chest.x < 1 || chest.y < 1 ||
-                chest.x >= Main.maxTilesX - 1 || chest.y >= Main.maxTilesY - 1)
+            if (!AgentVanillaChestLootHandler.IsVanillaChest(chest, chestIndex))
                 return false;
 
-            if (Chest.IsLocked(chest.x, chest.y))
+            if (Chest.IsLocked(chest.x, chest.y) ||
+                Chest.UsingChest(chestIndex) >= 0)
                 return false;
 
             // Keep a small personal space around players: nearby chests are left for them.
@@ -248,7 +209,8 @@ namespace OriaAI.Content.Agents
             Vector2 chestCenter = new Vector2(chest.x * 16f + 16f, chest.y * 16f + 16f);
             foreach (Player player in Main.player)
             {
-                if (player == null || !player.active || player.dead)
+                if (player == null || !player.active || player.dead ||
+                    player is AgentPlayerAvatar)
                     continue;
                 if (player.chest == chestIndex ||
                     Vector2.DistanceSquared(player.Center, chestCenter) <= exclusionSquared)

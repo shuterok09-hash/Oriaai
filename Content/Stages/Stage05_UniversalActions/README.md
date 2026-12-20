@@ -73,3 +73,12 @@ public sealed class ExampleActionSystem : ModSystem
 ```
 
 The example is intentionally limited to an item action that changes the agent's own Player state. World-changing adapters must additionally validate target bounds, interaction range, collision/anchors and tile/entity state, verify the world mutation before consuming the item, and synchronize the affected world area on the server. Use `Unsupported` when an item is not yours; use `Rejected` for a supported item with an invalid target. Do not call local-client-only hooks or mutate `Main.myPlayer`.
+
+
+## Server-authoritative tile actions
+
+The tile-action registry is separate from the item-action registry. Implementations receive an agent and a tile coordinate, are dispatched only on the server/single-player host, and must own their own reach, footprint, lock, permission and synchronization checks. The built-in chest adapter only accepts the top-left coordinate of a registered vanilla 2x2 chest, refuses locked/open chests and chests near real players, and transfers only vanilla items whose state is fully represented by AgentCharacter. It does not call arbitrary ModTile.RightClick methods.
+
+Third-party mods can register a custom tile-entity adapter through `AgentTileActionSystem.RegisterHandler` and unregister its stable ID in `ModSystem.Unload`. Adapter code should mutate only its own explicitly supported server-side tile entity state and must send the correct tile/entity sync. Do not assume ModTile.RightClick is a server-side interaction API.
+
+Fishing remains disabled for synthetic agent Players. tModLoader documents `ModifyFishingAttempt`, `CatchFish`, `ModifyCaughtFish`, and `CanConsumeBait` as local-client-only hooks. A synthetic agent is not `Main.myPlayer`, and no connected client owns its Player slot. The mod must not impersonate a local player or generate catches on the server, because either approach would bypass vanilla/modded hooks and multiplayer ownership checks. A supported owner-client identity/replication protocol is required before fishing can be enabled.
