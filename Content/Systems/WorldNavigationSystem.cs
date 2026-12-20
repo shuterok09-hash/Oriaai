@@ -50,7 +50,7 @@ namespace OriaAI.Content.Systems
             int penalty = 0;
             for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
             {
-                for (int y = feetTileY - 3; y <= feetTileY; y++)
+                for (int y = feetTileY - 3; y <= feetTileY + 1; y++)
                 {
                     Tile tile = Framing.GetTileSafely(x, y);
                     if (tile.LiquidAmount > 0)
@@ -103,8 +103,8 @@ namespace OriaAI.Content.Systems
             int rows = (Main.maxTilesY + CellSize - 1) / CellSize;
             var openCache = new Dictionary<int, bool>();
             var riskCache = new Dictionary<int, int>();
-            if (!TryFindNearestOpenCell(fromTileX, fromFeetTileY, 4, columns, rows, openCache, out int startId) ||
-                !TryFindNearestOpenCell(targetTileX, targetTileY, 9, columns, rows, openCache, out int goalId))
+            if (!TryFindNearestOpenCell(fromTileX, fromFeetTileY, 4, columns, rows, openCache, traversalPlayer, allowCriticalRisk: true, out int startId) ||
+                !TryFindNearestOpenCell(targetTileX, targetTileY, 9, columns, rows, openCache, traversalPlayer, allowCriticalRisk: false, out int goalId))
                 return false;
 
             if (startId == goalId)
@@ -170,7 +170,8 @@ namespace OriaAI.Content.Systems
             return false;
         }
 
-        private static bool TryFindNearestOpenCell(int tileX, int tileY, int maximumRadius, int columns, int rows, Dictionary<int, bool> cache, out int cellId)
+        private static bool TryFindNearestOpenCell(int tileX, int tileY, int maximumRadius, int columns, int rows,
+            Dictionary<int, bool> cache, Player traversalPlayer, bool allowCriticalRisk, out int cellId)
         {
             cellId = -1;
             int centerX = Clamp(tileX / CellSize, 0, columns - 1);
@@ -192,7 +193,14 @@ namespace OriaAI.Content.Systems
                         int id = x + y * columns;
                         if (!IsOpenCell(x, y, columns, rows, cache))
                             continue;
-                        int score = Math.Abs(offsetX) + Math.Abs(offsetY);
+
+                        int feetX = x * CellSize + CellSize / 2;
+                        int feetY = y * CellSize + CellSize / 2;
+                        int risk = GetTraversalRiskPenalty(feetX, feetY, traversalPlayer);
+                        if (!allowCriticalRisk && risk >= CriticalHazardPenalty)
+                            continue;
+
+                        int score = (Math.Abs(offsetX) + Math.Abs(offsetY)) * 100 + risk;
                         if (score < bestScore)
                         {
                             bestScore = score;
