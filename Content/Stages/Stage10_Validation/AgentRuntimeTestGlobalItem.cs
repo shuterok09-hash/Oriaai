@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using Terraria;
 using Terraria.ID;
@@ -19,7 +20,12 @@ namespace OriaAI.Content.Agents
 
         public override bool AppliesToEntity(Item entity, bool lateInstantiation)
         {
-            return entity != null && entity.type == ItemID.Mushroom;
+            return string.Equals(
+                    Environment.GetEnvironmentVariable("ORIAAI_GAMETEST"),
+                    "1",
+                    StringComparison.Ordinal) &&
+                entity != null &&
+                entity.type == ItemID.Mushroom;
         }
 
         public override GlobalItem Clone(Item from, Item to)
