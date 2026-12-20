@@ -109,6 +109,7 @@ namespace OriaAI.Content.Agents
                 TestHazardRiskAssessment();
                 TestWeightedRouteAvoidsHazard();
                 TestMovingProjectileRiskAssessment();
+                TestHostileNpcThreatAwareness();
                 TestDamageInvalidatesRoute();
                 TestSafeRespawnSelection();
                 TestNavigationRetryThrottle();
@@ -646,6 +647,119 @@ namespace OriaAI.Content.Agents
                 projectile.height = originalHeight;
                 projectile.position = originalPosition;
                 projectile.velocity = originalVelocity;
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
+        private static void TestHostileNpcThreatAwareness()
+        {
+            if (Main.npc == null || Main.npc.Length == 0)
+            {
+                Require(false, "NPC array is available for hostile-awareness validation");
+                return;
+            }
+
+            int npcIndex = Array.FindIndex(
+                Main.npc, candidate => candidate != null && !candidate.active);
+            if (npcIndex < 0)
+            {
+                Require(false, "an inactive NPC slot is available for hostile-awareness validation");
+                return;
+            }
+
+            NPC npc = Main.npc[npcIndex];
+            bool originalActive = npc.active;
+            bool originalFriendly = npc.friendly;
+            bool originalTownNpc = npc.townNPC;
+            int originalDamage = npc.damage;
+            int originalLife = npc.life;
+            int originalWidth = npc.width;
+            int originalHeight = npc.height;
+            bool originalNoGravity = npc.noGravity;
+            Vector2 originalPosition = npc.position;
+            Vector2 originalVelocity = npc.velocity;
+
+            try
+            {
+                int centerX = Math.Max(10, Math.Min(Main.maxTilesX - 12,
+                    (int)(_avatar.Center.X / 16f) + 10));
+                int feetY = Math.Max(6, Math.Min(Main.maxTilesY - 8,
+                    (int)((_avatar.position.Y + _avatar.height) / 16f)));
+
+                npc.active = true;
+                npc.friendly = false;
+                npc.townNPC = false;
+                npc.damage = 24;
+                npc.life = 100;
+                npc.width = 20;
+                npc.height = 40;
+                npc.noGravity = false;
+                npc.position = new Vector2(centerX * 16f + 4f, feetY * 16f - 28f);
+                npc.velocity = Vector2.Zero;
+
+                Require(WorldNavigationSystem.IsHostileNpcThreat(npc),
+                    "ordinary hostile NPCs are recognized as defensive navigation threats");
+                WorldNavigationSystem.ClearHazardMemory();
+                int groundThreat = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    centerX, feetY, _avatar);
+                int combinedGroundRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar);
+                Require(groundThreat >= WorldNavigationSystem.HostileNpcThreatPenalty &&
+                    combinedGroundRisk >= WorldNavigationSystem.HostileNpcThreatPenalty,
+                    "ordinary ground NPCs contribute to the shared navigation threat field");
+
+                // A no-gravity NPC crossing the player's vertical lane must be
+                // forecast even while it is still outside the player's current body box.
+                npc.noGravity = true;
+                npc.position = new Vector2((centerX - 6) * 16f, (feetY - 5) * 16f);
+                npc.velocity = new Vector2(8f, 0f);
+                WorldNavigationSystem.ClearHazardMemory();
+                int flyingThreat = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    centerX, feetY, _avatar);
+                Require(flyingThreat >= WorldNavigationSystem.HostileNpcThreatPenalty,
+                    "short-horizon prediction recognizes a flying NPC crossing the player's lane");
+
+                npc.friendly = true;
+                Require(!WorldNavigationSystem.IsHostileNpcThreat(npc),
+                    "friendly NPCs are excluded from hostile threat detection");
+                npc.friendly = false;
+                npc.damage = 0;
+                Require(!WorldNavigationSystem.IsHostileNpcThreat(npc),
+                    "non-damaging NPCs are excluded from hostile threat detection");
+
+                Require(WorldNavigationSystem.SelectHostileNpcEvadeDirection(
+                        1, 0, WorldNavigationSystem.HostileNpcThreatPenalty, 0, 0, 0) == -1,
+                    "defensive navigation turns away from a hostile NPC directly ahead");
+                Require(WorldNavigationSystem.SelectHostileNpcEvadeDirection(
+                        1, WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty, 0, 0,
+                        WorldNavigationSystem.HostileNpcThreatPenalty) == -1,
+                    "defensive navigation escapes toward the safer side when already near a hostile NPC");
+                Require(WorldNavigationSystem.SelectHostileNpcEvadeDirection(
+                        1, WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty) == 1,
+                    "equal-threat lanes preserve heading instead of oscillating left and right");
+                Require(WorldNavigationSystem.ShouldSuppressJumpTowardHostileNpc(
+                        0, WorldNavigationSystem.HostileNpcThreatPenalty),
+                    "navigation suppresses jumps toward a hostile NPC occupying the forward lane");
+                Require(!WorldNavigationSystem.ShouldSuppressJumpTowardHostileNpc(0, 0),
+                    "ordinary traversal keeps its jump policy when no NPC threat is nearby");
+            }
+            finally
+            {
+                npc.active = originalActive;
+                npc.friendly = originalFriendly;
+                npc.townNPC = originalTownNpc;
+                npc.damage = originalDamage;
+                npc.life = originalLife;
+                npc.width = originalWidth;
+                npc.height = originalHeight;
+                npc.noGravity = originalNoGravity;
+                npc.position = originalPosition;
+                npc.velocity = originalVelocity;
                 WorldNavigationSystem.ClearHazardMemory();
             }
         }
