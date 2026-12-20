@@ -13,7 +13,7 @@
 - Existing upgrade planning selects the next pickaxe tier and expands recipe dependencies toward gatherable materials.
 - The goal planner also evaluates craftable head/body/leg armor upgrades against the currently equipped slot, filters disabled/unavailable recipes and chooses a material-gathering goal by upgrade value relative to material cost.
 - The goal planner also evaluates crafted accessories against the weakest of the seven functional accessory slots, filters unavailable recipes and creates material-gather goals for upgrades with a better equipment score.
-- Armor auto-equipment compares the complete head/body/legs build and recognizes registered vanilla/modded set bonuses through tModLoader's live ArmorSetBonuses registry. A local armor upgrade is rejected when it would reduce the full-build score by breaking a completed set.
+- Armor auto-equipment compares the complete head/body/legs build. It recognizes the documented vanilla progression/endgame set combinations and modded sets registered through the current tModLoader ModItem.IsArmorSet and GlobalItem.IsArmorSet hooks. A local armor upgrade is rejected when it would reduce the full-build score by breaking a completed set.
 - Functional accessory auto-equipment checks every functional slot and calls tModLoader's CanEquipAccessory and bidirectional CanAccessoryBeEquippedWith hooks, including ModItem and GlobalItem restrictions. Incompatible items and pairs remain in inventory.
 - Accessory scoring follows the agent's current combat specialization. Vanilla melee, ranged, magic and summon accessories have class affinities; modded accessories can expose their affinity through DamageType. Unknown custom classes remain adaptive instead of being assigned to an unrelated vanilla class.
 - Recipe planning and execution share live RecipeAvailable checks, inventory-aware recipe-group alternative selection and ConsumeIngredient hooks. The planner follows the executor's live recipe order, evaluates alternatives, and recurses through the same dependency choices before requesting materials.
@@ -32,7 +32,6 @@ The dedicated-server suite covers native per-item stack caps (including non-stac
 
 ## Remaining Stage 6 work
 
-- Expand build scoring beyond known class affinities and registered set completion to richer dynamic ModPlayer effects where mods provide a safe metadata contract. Arbitrary third-party runtime effects are not guessed or executed during score calculation.
+- Extend class-affinity metadata to additional modded accessory families and custom DamageClass integrations.
 - Validate long progression runs across world difficulty, evil biome and hardmode transitions.
 - Extend full item-instance persistence to additional item categories with dedicated runtime validation; the current ItemIO slice intentionally covers non-combat items with per-item ModItem/GlobalItem data.
-- Validate long progression runs across world difficulty, evil biome and hardmode transitions.

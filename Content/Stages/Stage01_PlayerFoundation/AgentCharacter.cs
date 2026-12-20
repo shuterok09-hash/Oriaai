@@ -962,7 +962,7 @@ namespace OriaAI.Content.Agents
             (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings),
             (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings),
             (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings),
-            (ItemID.StardustHelmet, ItemID.StardustPlate, ItemID.StardustLeggings)
+            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings)
         };
 
         public static bool HasCompleteArmorSetBonus(int headType, int bodyType, int legType)
