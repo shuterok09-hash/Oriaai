@@ -23,6 +23,13 @@ $requiredFiles = @(
     'Content/Stages/Stage04_Navigation/AgentBrain.Navigation.cs',
     'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs',
     'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentTileActionContracts.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentTileActionSystem.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentVanillaChestLootHandler.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentVanillaDoorActionHandler.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentBuffConsumableHandler.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs',
     'Content/Stages/Stage10_Validation/AgentRuntimeTestSystem.cs',
     'Content/Stages/Stage10_Validation/AgentRuntimeTestCommand.cs',
     'Common/Players/OriaAIPlayer.cs',
@@ -79,6 +86,13 @@ $runtimeTestSystem = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntime
 $runtimeTestCommand = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntimeTestCommand.cs' -Raw
 $stageCatalog = Get-Content 'Content/Stages/StageCatalog.cs' -Raw
 $actionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs' -Raw
+$tileActionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentTileActionSystem.cs' -Raw
+$tileActionContracts = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentTileActionContracts.cs' -Raw
+$chestInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaChestLootHandler.cs' -Raw
+$doorInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaDoorActionHandler.cs' -Raw
+$placementHandlers = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs' -Raw
+$buffConsumables = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentBuffConsumableHandler.cs' -Raw
+$stationInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs' -Raw
 $actionContracts = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs' -Raw
 
 $checks = @(
@@ -96,6 +110,39 @@ $checks = @(
     @{ Name = 'stage catalog defines ten modules and validates dependencies'; Text = $stageCatalog; Pattern = 'StageArray|ValidateArchitecture|AgentStageId|Dependencies' },
     @{ Name = 'Stage 5 exposes a modular item-action handler registry'; Text = $actionSystem; Pattern = 'RegisterHandler|UnregisterHandler|TryExecute|Priority|MultiplayerClient' },
     @{ Name = 'Stage 5 exposes stable handler contracts'; Text = $actionContracts; Pattern = 'IAgentItemActionHandler|AgentActionContext|AgentActionResult' },
+    @{ Name = 'Stage 5 registers dedicated vanilla placement and buff-consumable handlers'; Text = $actionSystem; Pattern = 'RegisterBuiltInHandlers|AgentPositiveBuffConsumableHandler|AgentVanillaCraftingStationPlacementHandler|AgentVanillaTorchPlacementHandler|AgentVanillaPlatformPlacementHandler|AgentVanillaFurniturePlacementHandler|AgentSolidBlockPlacementHandler|AgentWallPlacementHandler' },
+    @{ Name = 'Stage 5 accepts only positive non-healing buff consumables'; Text = $buffConsumables; Pattern = 'buffTime >= 60|healLife <= 0|healMana <= 0|Main\.debuff|ItemLoader\.UseItem|ItemLoader\.ConsumeItem' },
+    @{ Name = 'Stage 2 delegates buff item use to Stage 5'; Text = $brain; Pattern = 'AgentItemActionSystem\.TryExecute\(\s*_player, 0' },
+    @{ Name = 'Stage 5 tests buff consumable success and healing item rejection'; Text = $runtimeTestSystem; Pattern = 'personal buff potion is consumed|personal buff potion applies its effect|leaves healing consumables to the survival system' },
+    @{ Name = 'CI authenticates and retries the official tModLoader release lookup'; Text = (Get-Content '.github/workflows/build.yml' -Raw); Pattern = '(?s)GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}.*Authorization.*Bearer.*GH_TOKEN.*retrying in' },
+    @{ Name = 'Stage 5 exposes a dedicated server-authoritative tile-action registry'; Text = $tileActionSystem; Pattern = 'IAgentTileActionHandler|RegisterHandler|UnregisterHandler|TryExecute|MultiplayerClient' },
+    @{ Name = 'Stage 5 exposes explicit tile action context and result contracts'; Text = $tileActionContracts; Pattern = 'AgentTileActionContext|AgentTileActionResult|AgentTileActionStatus' },
+    @{ Name = 'Stage 5 chest interaction uses vanilla chest registry and lock checks'; Text = $chestInteractions; Pattern = 'Chest\.FindChest|Chest\.IsLocked|Chest\.UsingChest|TileID\.Containers' },
+    @{ Name = 'Stage 5 validates full chest reach and syncs transferred chest slots'; Text = $chestInteractions; Pattern = 'IsInTileInteractionRange|SyncChestItem|MarkChestLootDirty|RecordSearchedChest' },
+    @{ Name = 'Stage 5 avoids losing modded chest item metadata'; Text = $chestInteractions; Pattern = 'item\.ModItem != null' },
+    @{ Name = 'Stage 5 passive loot excludes combat and ammo-tagged items'; Text = $loot; Pattern = 'IsSafePassiveLootItem|damage <= 0|ammo <= 0|useAmmo <= 0' },
+    @{ Name = 'Stage 5 chest transfer checks exact passive-loot item fields'; Text = $chestInteractions; Pattern = 'IsSafePassiveLootItem\(item\)' },
+    @{ Name = 'Stage 5 tests safe utility loot and rejects combat-tagged item categories'; Text = $runtimeTestSystem; Pattern = 'accepts non-combat building materials|excludes damage-tagged items|excludes ammunition-tagged items|excludes ammo-using items' },
+    @{ Name = 'Stage 5 tests protection against looting a chest open by a player'; Text = $runtimeTestSystem; Pattern = 'refuses to loot a chest currently open by a Player' },
+    @{ Name = 'Stage 5 routes chest loot through the tile action registry'; Text = $loot; Pattern = 'AgentTileActionSystem\.TryExecute|AgentVanillaChestLootHandler\.IsVanillaChest' },
+    @{ Name = 'Stage 5 tests tile action registration priority and third-party lifecycle'; Text = $runtimeTestSystem; Pattern = 'dispatches tile actions by priority|preserves earlier third-party adapters|dispatches third-party tile adapters' },
+    @{ Name = 'Stage 5 tests chest reach, item transfer and repeat protection'; Text = $runtimeTestSystem; Pattern = 'outside Terraria reach without transferring items|loots a nearby vanilla chest|chest loot is added to the agent|does not transfer the same chest contents twice' },
+    @{ Name = 'Stage 5 limits generic tile placement to simple terrain'; Text = $placementHandlers; Pattern = 'TileObjectData\.GetTileData|Main\.tileFrameImportant|Main\.tileSolid|AgentSolidBlockPlacementHandler' },
+    @{ Name = 'Stage 5 validates wall placement and server synchronization'; Text = $placementHandlers; Pattern = 'WallLoader\.CanPlace|WorldGen\.PlaceWall|SendTileSquare|CanUseAt' },
+    @{ Name = 'Stage 5 consumes items only after successful placement'; Text = $placementHandlers; Pattern = 'ConsumeSuccessfulPlacement|ItemLoader\.ConsumeItem|ItemLoader\.OnConsumeItem|CaptureCharacterState' },
+    @{ Name = 'Stage 5 limits multi-tile placement to vanilla workbenches tables and chairs'; Text = $placementHandlers; Pattern = '(?s)(?=.*TileID\.WorkBenches)(?=.*TileID\.Tables)(?=.*TileID\.Chairs)(?=.*WorldGen\.PlaceObject)' },
+    @{ Name = 'Stage 5 validates and synchronizes complete furniture footprints'; Text = $placementHandlers; Pattern = 'CanUseObjectAt|footprint|SynchronizePlacement\(left, top, width, height\)' },
+    @{ Name = 'Stage 5 tests furniture footprint consumption and unsupported objects'; Text = $runtimeTestSystem; Pattern = 'complete footprint|consumes one furniture item|rejects containers|occupied furniture footprint' },
+    @{ Name = 'Stage 5 handles vanilla torch fixtures with TileObjectData'; Text = $placementHandlers; Pattern = 'AgentVanillaTorchPlacementHandler|TileID\.Torches|WorldGen\.PlaceObject' },
+    @{ Name = 'Stage 5 handles solid-top vanilla platforms in a dedicated handler'; Text = $placementHandlers; Pattern = 'AgentVanillaPlatformPlacementHandler|TileID\.Platforms|WorldGen\.PlaceTile' },
+    @{ Name = 'Stage 5 tests platform and torch placement, consumption and occupied cells'; Text = $runtimeTestSystem; Pattern = 'places a vanilla platform|consumes one platform|places a vanilla torch|consumes one torch|occupied platform cell|occupied torch footprint' },
+    @{ Name = 'Stage 5 provides a whitelisted vanilla crafting station handler'; Text = $placementHandlers; Pattern = 'AgentVanillaCraftingStationPlacementHandler|place-crafting-station|TileID\.Furnaces|TileID\.Anvils|WorldGen\.PlaceObject' },
+    @{ Name = 'Stage 5 routes crafting station placement through the item action registry'; Text = $crafting; Pattern = 'AgentItemActionSystem\.TryExecute|TryPlaceRequiredStation' },
+    @{ Name = 'Stage 5 passes the native agent avatar into crafting'; Text = $brain; Pattern = 'TryCraftDependencyStep\(\s*_player' },
+    @{ Name = 'Stage 5 tests full crafting station footprint and consumption'; Text = $runtimeTestSystem; Pattern = 'vanilla furnace|crafting station and captures|occupied crafting-station footprint' },
+    @{ Name = 'Stage 5 uses Terraria Player.AdjTiles for vanilla and modded station adjacency'; Text = $stationInteractions; Pattern = 'HasAnyRequiredStation|AdjTiles\(\)|adjTile\[stationType\]' },
+    @{ Name = 'Stage 6 crafting checks the Stage 5 station interaction adapter'; Text = $crafting; Pattern = 'AgentVanillaCraftingStationInteractionHandler\.HasAnyRequiredStation|FindMissingStation\(avatar' },
+    @{ Name = 'Stage 5 tests station adjacency and range rejection'; Text = $runtimeTestSystem; Pattern = 'activates vanilla crafting-station adjacency|outside Terraria adjacency range' },
 
     @{ Name = 'agent world save'; Text = $playerWorld; Pattern = 'SaveWorldData' },
     @{ Name = 'agent world load'; Text = $playerWorld; Pattern = 'LoadWorldData' },
@@ -149,7 +196,8 @@ $checks = @(
     @{ Name = 'local movement escapes detected hazards'; Text = $navigationBrain; Pattern = 'currentRisk >= WorldNavigationSystem\.CriticalHazardPenalty' },
     @{ Name = 'rope traversal decisions'; Text = $brain; Pattern = 'IsNearRope|_playerUpRequested' },
     @{ Name = 'rope traversal intent works without grounded state'; Text = $navigationBrain; Pattern = 'GetRopeTraversalDirection\(currentY\)' },
-    @{ Name = 'server-authoritative door interaction'; Text = $brain; Pattern = 'WorldGen\.OpenDoor' },
+    @{ Name = 'Stage 2 routes vanilla door intent through Stage 5'; Text = $brain; Pattern = 'AgentTileActionSystem\.TryExecute' },
+    @{ Name = 'Stage 5 opens only vanilla closed doors with reach and tile synchronization'; Text = $doorInteractions; Pattern = 'TileID\.ClosedDoor|IsInTileInteractionRange|WorldGen\.OpenDoor|SendTileSquare' },
     @{ Name = 'server-authoritative grapple launch'; Text = $brain; Pattern = 'TryLaunchGrapple|Main\.projHook' },
     @{ Name = 'surface mount usage'; Text = $brain; Pattern = 'mount\.SetMount' },
     @{ Name = 'standard wing and rocket flight input'; Text = $navigationBrain; Pattern = 'wingTime|rocketTime' },
@@ -183,7 +231,7 @@ $checks = @(
     @{ Name = 'runtime test checks upward rope intent while airborne'; Text = $runtimeTestSystem; Pattern = 'rope traversal chooses upward direction while airborne' },
     @{ Name = 'runtime test checks downward rope intent while airborne'; Text = $runtimeTestSystem; Pattern = 'rope traversal chooses downward direction while airborne' },
     @{ Name = 'runtime test checks rope target stop while airborne'; Text = $runtimeTestSystem; Pattern = 'rope traversal stops at target height' },
-    @{ Name = 'runtime test checks server door interaction'; Text = $runtimeTestSystem; Pattern = 'server-side door interaction' },
+    @{ Name = 'runtime test checks Stage 5 vanilla door range and registry dispatch'; Text = $runtimeTestSystem; Pattern = 'outside Terraria reach.*vanilla door|opens a vanilla door through the tile-action registry' },
     @{ Name = 'runtime test checks buff potion consumption'; Text = $runtimeTestSystem; Pattern = 'personal buff potion is consumed' },
     @{ Name = 'runtime test checks mount activation'; Text = $runtimeTestSystem; Pattern = 'automatic surface mount activation' },
     @{ Name = 'runtime test checks Player inventory capture'; Text = $runtimeTestSystem; Pattern = 'runtime Player inventory changes are captured by the agent' },
@@ -192,6 +240,9 @@ $checks = @(
     @{ Name = 'runtime test checks extended state network sync'; Text = $runtimeTestSystem; Pattern = 'Player vanity and dyes synchronize over network|Player immunity and cooldowns synchronize over network' },
     @{ Name = 'runtime test checks agent world persistence'; Text = $runtimeTestSystem; Pattern = 'world roster contains registered agent' },
     @{ Name = 'runtime test checks Stage 5 action handler registration and priority dispatch'; Text = $runtimeTestSystem; Pattern = 'Stage 5 item action handler registration|Stage 5 action dispatch chooses highest priority handler' },
+    @{ Name = 'Stage 5 built-in registration preserves third-party handlers'; Text = $actionSystem; Pattern = 'UnregisterHandler\("oriaai\.vanilla\.place-crafting-station"\)|UnregisterHandler\("oriaai\.vanilla\.place-wall"\)' },
+    @{ Name = 'runtime test checks third-party adapter registration survives built-in setup'; Text = $runtimeTestSystem; Pattern = 'accepts an adapter registered by another mod|preserves an earlier third-party adapter|dispatches an external adapter|lets an external mod unregister its own adapter' },
+    @{ Name = 'runtime test checks vanilla block, wall and multi-tile safety'; Text = $runtimeTestSystem; Pattern = 'Stage 5 places a vanilla solid block|Stage 5 places a vanilla wall|does not route multi-tile furniture' },
     @{ Name = 'runtime test removes its temporary agent'; Text = $playerWorld; Pattern = 'public static bool RemoveAgent' },
     @{ Name = 'runtime test restores world tiles after door test'; Text = $runtimeTestSystem; Pattern = 'RestoreTile|TileSnapshot' },
     @{ Name = 'runtime test checks buff serialization'; Text = $runtimeTestSystem; Pattern = 'Player buff state save/load' },

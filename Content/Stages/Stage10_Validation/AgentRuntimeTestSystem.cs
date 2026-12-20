@@ -7,6 +7,7 @@ using OriaAI.Content.Systems;
 using OriaAI.Content.Stages.Stage05_UniversalActions;
 using Terraria;
 using Terraria.ID;
+using Terraria.ObjectData;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Default;
 using Terraria.ModLoader.IO;
@@ -114,6 +115,11 @@ namespace OriaAI.Content.Agents
                 TestBuffPotionConsumption();
                 TestInventoryStateCapture();
                 TestItemActionRegistry();
+                TestSafeLootCategoryFilter();
+                TestTileActionRegistry();
+                TestVanillaChestTileAction();
+                TestVanillaPlacementActions();
+                TestVanillaCraftingStationAction();
                 TestExtendedPlayerStateRoundTrip();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
@@ -257,6 +263,10 @@ namespace OriaAI.Content.Agents
             public short FrameX;
             public short FrameY;
             public ushort WallType;
+            public int WallFrameX;
+            public int WallFrameY;
+            public SlopeType Slope;
+            public bool IsHalfBlock;
             public byte LiquidAmount;
             public int LiquidType;
             public bool RedWire;
@@ -279,6 +289,10 @@ namespace OriaAI.Content.Agents
                 FrameX = tile.TileFrameX,
                 FrameY = tile.TileFrameY,
                 WallType = tile.WallType,
+                WallFrameX = tile.WallFrameX,
+                WallFrameY = tile.WallFrameY,
+                Slope = tile.Slope,
+                IsHalfBlock = tile.IsHalfBlock,
                 LiquidAmount = tile.LiquidAmount,
                 LiquidType = tile.LiquidType,
                 RedWire = tile.RedWire,
@@ -298,6 +312,10 @@ namespace OriaAI.Content.Agents
             tile.TileFrameX = snapshot.FrameX;
             tile.TileFrameY = snapshot.FrameY;
             tile.WallType = snapshot.WallType;
+            tile.WallFrameX = snapshot.WallFrameX;
+            tile.WallFrameY = snapshot.WallFrameY;
+            tile.Slope = snapshot.Slope;
+            tile.IsHalfBlock = snapshot.IsHalfBlock;
             tile.LiquidAmount = snapshot.LiquidAmount;
             tile.LiquidType = snapshot.LiquidType;
             tile.RedWire = snapshot.RedWire;
@@ -306,6 +324,28 @@ namespace OriaAI.Content.Agents
             tile.YellowWire = snapshot.YellowWire;
             tile.HasActuator = snapshot.HasActuator;
             tile.IsActuated = snapshot.IsActuated;
+        }
+
+        private static void ClearPlacementTestTile(int x, int y)
+        {
+            Tile tile = Framing.GetTileSafely(x, y);
+            tile.HasTile = false;
+            tile.TileType = 0;
+            tile.TileFrameX = 0;
+            tile.TileFrameY = 0;
+            tile.WallType = 0;
+            tile.WallFrameX = 0;
+            tile.WallFrameY = 0;
+            tile.Slope = SlopeType.Solid;
+            tile.IsHalfBlock = false;
+            tile.LiquidAmount = 0;
+            tile.LiquidType = LiquidID.Water;
+            tile.RedWire = false;
+            tile.BlueWire = false;
+            tile.GreenWire = false;
+            tile.YellowWire = false;
+            tile.HasActuator = false;
+            tile.IsActuated = false;
         }
 
 
@@ -813,11 +853,25 @@ namespace OriaAI.Content.Agents
                 }
 
                 _avatar.direction = 1;
+                _avatar.position = new Vector2((doorX - 20) * 16f, doorY * 16f);
+                AgentTileActionResult outOfReach = AgentTileActionSystem.TryExecute(
+                    _avatar, doorX, doorY);
+                Require(outOfReach.Status == AgentTileActionStatus.Rejected &&
+                    TileLoader.IsClosedDoor(Framing.GetTileSafely(doorX, doorY)),
+                    "Stage 5 rejects vanilla door interactions outside Terraria reach");
+
                 _avatar.position = new Vector2(doorX * 16f - _avatar.width - 2f, doorY * 16f);
-                bool opened = InvokeBrain<bool>("TryOpenDoor", 1);
+                AgentTileActionResult doorAction = AgentTileActionSystem.TryExecute(
+                    _avatar, doorX, doorY);
                 Tile after = Framing.GetTileSafely(doorX, doorY);
-                Require(opened && (!after.HasTile || !TileLoader.IsClosedDoor(after)),
-                    "server-side door interaction");
+                Require(doorAction.Succeeded &&
+                    doorAction.HandlerId == "oriaai.vanilla.open-door" &&
+                    (!after.HasTile || !TileLoader.IsClosedDoor(after)),
+                    "Stage 5 opens a vanilla door through the tile-action registry");
+
+                // AgentBrain now plans/chooses the target but no longer mutates the door directly.
+                Require(!InvokeBrain<bool>("TryOpenDoor", 1),
+                    "Stage 2 does not perform a duplicate door interaction after Stage 5 opens it");
             }
             finally
             {
@@ -862,6 +916,41 @@ namespace OriaAI.Content.Agents
                 "personal buff potion is consumed");
             Require(Array.IndexOf(_avatar.buffType, BuffID.Swiftness) >= 0,
                 "personal buff potion applies its effect");
+
+            int healingConsumableType = ItemID.None;
+            for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+            {
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample != null && !sample.IsAir &&
+                    sample.consumable && sample.healLife > 0)
+                {
+                    healingConsumableType = itemType;
+                    break;
+                }
+            }
+
+            Require(healingConsumableType > ItemID.None,
+                "Stage 5 finds a vanilla healing consumable for the buff-handler boundary test");
+            if (healingConsumableType > ItemID.None)
+            {
+                Item originalSlot = _avatar.inventory[1] == null
+                    ? new Item()
+                    : _avatar.inventory[1].Clone();
+                try
+                {
+                    _avatar.inventory[1] = new Item(healingConsumableType, 1);
+                    AgentActionResult healingResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 1, 0, 0);
+                    Require(healingResult.Status == AgentActionStatus.Unsupported &&
+                        _avatar.inventory[1].stack == 1,
+                        "Stage 5 leaves healing consumables to the survival system");
+                }
+                finally
+                {
+                    _avatar.inventory[1] = originalSlot;
+                    _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                }
+            }
         }
 
         private static void TestInventoryStateCapture()
@@ -952,14 +1041,719 @@ namespace OriaAI.Content.Agents
                 Require(AgentItemActionSystem.UnregisterHandler(highId) &&
                     AgentItemActionSystem.UnregisterHandler(lowId),
                     "Stage 5 action handlers can be unregistered");
+
+                const string externalId = "samplemod.runtime-test.wood";
+                var external = new RuntimeWoodActionHandler(externalId, 500);
+                Require(AgentItemActionSystem.RegisterHandler(external),
+                    "Stage 5 accepts an adapter registered by another mod");
+                AgentItemActionSystem.RegisterBuiltInHandlers();
+                Require(AgentItemActionSystem.HandlerCount == 8,
+                    "Stage 5 built-in registration preserves an earlier third-party adapter without duplicates");
+
+                RuntimeWoodActionHandler.LastExecutedId = null;
+                AgentActionResult externalResult = AgentItemActionSystem.TryExecute(
+                    _avatar, 0, 789, 321);
+                Require(externalResult.Succeeded &&
+                    externalResult.HandlerId == externalId &&
+                    RuntimeWoodActionHandler.LastExecutedId == externalId,
+                    "Stage 5 dispatches an external adapter after built-in initialization");
+                Require(AgentItemActionSystem.UnregisterHandler(externalId),
+                    "Stage 5 lets an external mod unregister its own adapter");
             }
             finally
             {
                 AgentItemActionSystem.UnregisterHandler(highId);
                 AgentItemActionSystem.UnregisterHandler(lowId);
+                AgentItemActionSystem.UnregisterHandler("samplemod.runtime-test.wood");
                 _avatar.inventory[0] = original;
                 _avatar.CaptureCharacterState(_avatar.Brain.Character);
                 RuntimeWoodActionHandler.LastExecutedId = null;
+            }
+        }
+
+        private sealed class RuntimeTileActionHandler : IAgentTileActionHandler
+        {
+            private readonly string _id;
+            private readonly int _priority;
+            public static string LastExecutedId;
+
+            public RuntimeTileActionHandler(string id, int priority)
+            {
+                _id = id;
+                _priority = priority;
+            }
+
+            public string Id => _id;
+            public int Priority => _priority;
+
+            public bool CanExecute(AgentTileActionContext context) =>
+                context != null && !context.TargetTile.HasTile;
+
+            public AgentTileActionResult Execute(AgentTileActionContext context)
+            {
+                LastExecutedId = _id;
+                return AgentTileActionResult.Success(
+                    0, "tile action routed to " + _id + " at " +
+                    context.TargetX + "," + context.TargetY);
+            }
+        }
+
+        private static void TestSafeLootCategoryFilter()
+        {
+            Item materialSample = new Item(ItemID.DirtBlock, 1);
+            Require(AgentLootSystem.IsSafePassiveLootItem(materialSample),
+                "Stage 5 accepts non-combat building materials for passive collection");
+
+            Item damageTagged = new Item(ItemID.DirtBlock, 1);
+            damageTagged.damage = 1;
+            Require(!AgentLootSystem.IsSafePassiveLootItem(damageTagged),
+                "Stage 5 excludes damage-tagged items from passive collection");
+
+            Item ammoTagged = new Item(ItemID.DirtBlock, 1);
+            ammoTagged.ammo = 1;
+            Require(!AgentLootSystem.IsSafePassiveLootItem(ammoTagged),
+                "Stage 5 excludes ammunition-tagged items from passive collection");
+
+            Item ammoUser = new Item(ItemID.DirtBlock, 1);
+            ammoUser.useAmmo = 1;
+            Require(!AgentLootSystem.IsSafePassiveLootItem(ammoUser),
+                "Stage 5 excludes ammo-using items from passive collection");
+        }
+
+        private static void TestTileActionRegistry()
+        {
+            const string highId = "oriaai.runtime-test.tile.high";
+            const string lowId = "oriaai.runtime-test.tile.low";
+            const string externalId = "samplemod.runtime-test.tile";
+            int targetX = Math.Max(5, Math.Min(
+                Main.maxTilesX - 5, (int)(_avatar.Center.X / 16f) + 2));
+            int targetY = Math.Max(5, Math.Min(
+                Main.maxTilesY - 5, (int)((_avatar.position.Y + _avatar.height) / 16f) - 2));
+
+            try
+            {
+                ClearPlacementTestTile(targetX, targetY);
+                RuntimeTileActionHandler.LastExecutedId = null;
+                Require(AgentTileActionSystem.RegisterHandler(
+                    new RuntimeTileActionHandler(lowId, 10)),
+                    "Stage 5 registers tile-action handlers");
+                Require(AgentTileActionSystem.RegisterHandler(
+                    new RuntimeTileActionHandler(highId, 100)),
+                    "Stage 5 registers a second tile-action handler");
+                Require(!AgentTileActionSystem.RegisterHandler(
+                    new RuntimeTileActionHandler(highId, 500)),
+                    "Stage 5 rejects duplicate tile-action handler IDs");
+
+                AgentTileActionResult result = AgentTileActionSystem.TryExecute(
+                    _avatar, targetX, targetY);
+                Require(result.Succeeded && result.HandlerId == highId &&
+                    RuntimeTileActionHandler.LastExecutedId == highId,
+                    "Stage 5 dispatches tile actions by priority");
+
+                Require(AgentTileActionSystem.RegisterHandler(
+                    new RuntimeTileActionHandler(externalId, 500)),
+                    "Stage 5 accepts a third-party tile-action adapter");
+                AgentTileActionSystem.RegisterBuiltInHandlers();
+                Require(AgentTileActionSystem.HandlerCount == 5,
+                    "Stage 5 built-in tile-action registration preserves earlier third-party adapters");
+
+                RuntimeTileActionHandler.LastExecutedId = null;
+                AgentTileActionResult externalResult = AgentTileActionSystem.TryExecute(
+                    _avatar, targetX, targetY);
+                Require(externalResult.Succeeded && externalResult.HandlerId == externalId &&
+                    RuntimeTileActionHandler.LastExecutedId == externalId,
+                    "Stage 5 dispatches third-party tile adapters after built-in initialization");
+                Require(AgentTileActionSystem.UnregisterHandler(externalId) &&
+                    AgentTileActionSystem.UnregisterHandler(highId) &&
+                    AgentTileActionSystem.UnregisterHandler(lowId),
+                    "Stage 5 unregisters owned tile-action adapters");
+            }
+            finally
+            {
+                AgentTileActionSystem.UnregisterHandler(externalId);
+                AgentTileActionSystem.UnregisterHandler(highId);
+                AgentTileActionSystem.UnregisterHandler(lowId);
+                RuntimeTileActionHandler.LastExecutedId = null;
+            }
+        }
+
+        private static void TestVanillaChestTileAction()
+        {
+            Vector2 originalPosition = _avatar.position;
+            int chestX = Math.Max(24, Math.Min(
+                Main.maxTilesX - 12, (int)(_avatar.Center.X / 16f) + 8));
+            int chestY = Math.Max(10, Math.Min(
+                Main.maxTilesY - 12, (int)((_avatar.position.Y + _avatar.height) / 16f) - 2));
+            var snapshots = new List<TileSnapshot>();
+            for (int dx = 0; dx < 2; dx++)
+                for (int dy = 0; dy < 2; dy++)
+                    snapshots.Add(CaptureTile(chestX + dx, chestY + dy));
+
+            int chestIndex = -1;
+            Chest originalChest = null;
+            int originalAvatarChest = _avatar.chest;
+            AgentItemStack[] oldInventory = new AgentItemStack[AgentCharacter.InventorySlotCount];
+            for (int slot = 0; slot < oldInventory.Length; slot++)
+                oldInventory[slot] = _avatar.Brain.Character.GetInventorySlot(slot);
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    ClearPlacementTestTile(snapshot.X, snapshot.Y);
+
+                for (int dx = 0; dx < 2; dx++)
+                    for (int dy = 0; dy < 2; dy++)
+                    {
+                        Tile tile = Framing.GetTileSafely(chestX + dx, chestY + dy);
+                        tile.HasTile = true;
+                        tile.TileType = TileID.Containers;
+                        tile.TileFrameX = (short)(dx * 18);
+                        tile.TileFrameY = (short)(dy * 18);
+                        tile.Slope = SlopeType.Solid;
+                        tile.IsHalfBlock = false;
+                        tile.HasActuator = false;
+                        tile.IsActuated = false;
+                        tile.LiquidAmount = 0;
+                    }
+
+                chestIndex = Chest.CreateChest(chestX, chestY);
+                Require(chestIndex >= 0 && chestIndex < Main.chest.Length,
+                    "Stage 5 creates a vanilla chest fixture for tile-action tests");
+                if (chestIndex < 0 || chestIndex >= Main.chest.Length)
+                    return;
+
+                Chest chest = Main.chest[chestIndex];
+                originalChest = null;
+                Require(chest != null && chest.item != null &&
+                    chest.x == chestX && chest.y == chestY,
+                    "Stage 5 registers chest tile entity at its top-left tile");
+                if (chest == null || chest.item == null)
+                    return;
+
+                chest.item[0] = new Item(ItemID.Wood, 25);
+                chest.item[1] = new Item(ItemID.Torch, 4);
+
+                int woodBefore = _avatar.Brain.Character.CountItem(ItemID.Wood);
+                int torchBefore = _avatar.Brain.Character.CountItem(ItemID.Torch);
+
+                _avatar.position = new Vector2(
+                    (chestX - 20) * 16f,
+                    (chestY - 2) * 16f);
+                AgentTileActionResult outOfReach = AgentTileActionSystem.TryExecute(
+                    _avatar, chestX, chestY);
+                Require(outOfReach.Status == AgentTileActionStatus.Rejected &&
+                    chest.item[0].stack == 25 &&
+                    _avatar.Brain.Character.CountItem(ItemID.Wood) == woodBefore,
+                    "Stage 5 rejects chest interactions outside Terraria reach without transferring items");
+
+                _avatar.position = new Vector2(
+                    (chestX - 4) * 16f,
+                    (chestY - 2) * 16f);
+                _avatar.chest = chestIndex;
+                AgentTileActionResult openChest = AgentTileActionSystem.TryExecute(
+                    _avatar, chestX, chestY);
+                Require(openChest.Status == AgentTileActionStatus.Rejected &&
+                    chest.item[0].stack == 25,
+                    "Stage 5 refuses to loot a chest currently open by a Player");
+                _avatar.chest = -1;
+
+                AgentTileActionResult result = AgentTileActionSystem.TryExecute(
+                    _avatar, chestX, chestY);
+                Require(result.Succeeded &&
+                    result.HandlerId == "oriaai.vanilla.loot-chest" &&
+                    result.ItemsTransferred == 29,
+                    "Stage 5 loots a nearby vanilla chest through the tile-action registry");
+                Require(_avatar.Brain.Character.CountItem(ItemID.Wood) == woodBefore + 25 &&
+                    _avatar.Brain.Character.CountItem(ItemID.Torch) == torchBefore + 4,
+                    "Stage 5 chest loot is added to the agent's own inventory");
+                Require(chest.item[0].IsAir && chest.item[1].IsAir &&
+                    _avatar.Brain.Character.HasSearchedChest(chestX, chestY),
+                    "Stage 5 synchronizes chest item removal and records the searched tile entity");
+
+                AgentTileActionResult repeat = AgentTileActionSystem.TryExecute(
+                    _avatar, chestX, chestY);
+                Require(repeat.Succeeded && repeat.ItemsTransferred == 0,
+                    "Stage 5 does not transfer the same chest contents twice");
+            }
+            finally
+            {
+                if (chestIndex >= 0 && Main.chest != null &&
+                    chestIndex < Main.chest.Length)
+                    Main.chest[chestIndex] = originalChest;
+                for (int slot = 0; slot < oldInventory.Length; slot++)
+                {
+                    AgentItemStack item = oldInventory[slot];
+                    _avatar.Brain.Character.SetInventorySlot(
+                        slot, item.ItemType, item.Stack, item.Prefix);
+                }
+                _avatar.SynchronizeCharacter(_avatar.Brain.Character);
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+                _avatar.position = originalPosition;
+                _avatar.chest = originalAvatarChest;
+                if (Main.netMode == NetmodeID.Server)
+                    foreach (TileSnapshot snapshot in snapshots)
+                        NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
+            }
+        }
+
+        private static void TestVanillaPlacementActions()
+        {
+            Item originalBlock = _avatar.inventory[0] == null
+                ? new Item()
+                : _avatar.inventory[0].Clone();
+            Item originalWall = _avatar.inventory[1] == null
+                ? new Item()
+                : _avatar.inventory[1].Clone();
+            Item originalFurniture = _avatar.inventory[2] == null
+                ? new Item()
+                : _avatar.inventory[2].Clone();
+            Item originalPlatform = _avatar.inventory[3] == null
+                ? new Item()
+                : _avatar.inventory[3].Clone();
+            Item originalTorch = _avatar.inventory[4] == null
+                ? new Item()
+                : _avatar.inventory[4].Clone();
+            Vector2 originalPosition = _avatar.position;
+
+            int centerX = Math.Max(8, Math.Min(Main.maxTilesX - 10,
+                (int)(_avatar.Center.X / 16f)));
+            int feetY = Math.Max(8, Math.Min(Main.maxTilesY - 10,
+                (int)((_avatar.position.Y + _avatar.height) / 16f)));
+            int blockX = centerX + 2;
+            int wallX = centerX + 3;
+            int unsupportedObjectX = centerX + 4;
+            int platformX = centerX + 5;
+            int torchLeft = centerX + 10;
+            int torchFloorY = feetY;
+            int targetY = feetY - 1;
+
+            Item workbenchSample = new Item(ItemID.WorkBench, 2);
+            TileObjectData furnitureData = TileObjectData.GetTileData(
+                workbenchSample.createTile, workbenchSample.placeStyle);
+            bool hasFurnitureData = furnitureData != null &&
+                furnitureData.Width > 0 && furnitureData.Height > 0 &&
+                furnitureData.Origin.X >= 0 && furnitureData.Origin.Y >= 0 &&
+                furnitureData.Origin.X < furnitureData.Width &&
+                furnitureData.Origin.Y < furnitureData.Height;
+            Require(hasFurnitureData,
+                "Stage 5 resolves vanilla workbench tile-object dimensions and origin");
+
+            int furnitureLeft = centerX + 6;
+            int furnitureFloorY = feetY;
+            int furnitureTop = hasFurnitureData
+                ? furnitureFloorY - furnitureData.Height
+                : furnitureFloorY - 1;
+            int furnitureOriginX = hasFurnitureData
+                ? furnitureLeft + furnitureData.Origin.X
+                : furnitureLeft;
+            int furnitureOriginY = hasFurnitureData
+                ? furnitureTop + furnitureData.Origin.Y
+                : furnitureTop;
+
+            Item torchSample = new Item(ItemID.Torch, 2);
+            TileObjectData torchData = TileObjectData.GetTileData(
+                torchSample.createTile, torchSample.placeStyle);
+            bool hasTorchData = torchData != null &&
+                torchData.Width > 0 && torchData.Height > 0 &&
+                torchData.Origin.X >= 0 && torchData.Origin.Y >= 0 &&
+                torchData.Origin.X < torchData.Width &&
+                torchData.Origin.Y < torchData.Height;
+            Require(hasTorchData,
+                "Stage 5 resolves vanilla torch tile-object dimensions and origin");
+
+            int torchTop = hasTorchData
+                ? torchFloorY - torchData.Height
+                : torchFloorY - 1;
+            int torchOriginX = hasTorchData
+                ? torchLeft + torchData.Origin.X
+                : torchLeft;
+            int torchOriginY = hasTorchData
+                ? torchTop + torchData.Origin.Y
+                : torchTop;
+
+            var snapshots = new List<TileSnapshot>
+            {
+                CaptureTile(blockX, targetY),
+                CaptureTile(wallX, targetY),
+                CaptureTile(unsupportedObjectX, targetY),
+                CaptureTile(platformX, targetY)
+            };
+            var furnitureSnapshots = new List<TileSnapshot>();
+            if (hasFurnitureData)
+            {
+                for (int x = furnitureLeft; x < furnitureLeft + furnitureData.Width; x++)
+                    for (int y = furnitureTop; y <= furnitureFloorY; y++)
+                        furnitureSnapshots.Add(CaptureTile(x, y));
+            }
+
+            var torchSnapshots = new List<TileSnapshot>();
+            if (hasTorchData)
+            {
+                for (int x = torchLeft; x < torchLeft + torchData.Width; x++)
+                    for (int y = torchTop; y <= torchFloorY; y++)
+                        torchSnapshots.Add(CaptureTile(x, y));
+            }
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    ClearPlacementTestTile(snapshot.X, snapshot.Y);
+                foreach (TileSnapshot snapshot in furnitureSnapshots)
+                    ClearPlacementTestTile(snapshot.X, snapshot.Y);
+                foreach (TileSnapshot snapshot in torchSnapshots)
+                    ClearPlacementTestTile(snapshot.X, snapshot.Y);
+
+                if (hasFurnitureData)
+                    for (int x = furnitureLeft; x < furnitureLeft + furnitureData.Width; x++)
+                    {
+                        Tile floor = Framing.GetTileSafely(x, furnitureFloorY);
+                        floor.HasTile = true;
+                        floor.TileType = TileID.Dirt;
+                        floor.TileFrameX = 0;
+                        floor.TileFrameY = 0;
+                        floor.Slope = SlopeType.Solid;
+                        floor.IsHalfBlock = false;
+                        floor.HasActuator = false;
+                        floor.IsActuated = false;
+                    }
+
+                _avatar.inventory[0] = new Item(ItemID.DirtBlock, 2);
+                AgentActionResult blockResult = AgentItemActionSystem.TryExecute(
+                    _avatar, 0, blockX, targetY);
+                Tile placedBlock = Framing.GetTileSafely(blockX, targetY);
+                Require(blockResult.Succeeded &&
+                    blockResult.HandlerId == "oriaai.vanilla.place-solid-block" &&
+                    placedBlock.HasTile && placedBlock.TileType == TileID.Dirt,
+                    "Stage 5 places a vanilla solid block through the terrain handler");
+                Require(_avatar.inventory[0].stack == 1 &&
+                    _avatar.Brain.Character.GetInventorySlot(0).Stack == 1,
+                    "Stage 5 consumes one placed block and captures the agent inventory");
+
+                int wallItemType = ItemID.None;
+                for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+                {
+                    Item sample = ContentSamples.ItemsByType[itemType];
+                    if (sample != null && !sample.IsAir && sample.consumable &&
+                        sample.createWall > 0 && sample.createWall < WallLoader.WallCount)
+                    {
+                        wallItemType = itemType;
+                        break;
+                    }
+                }
+
+                Require(wallItemType > ItemID.None,
+                    "Stage 5 finds a vanilla placeable wall fixture");
+                if (wallItemType > ItemID.None)
+                {
+                    _avatar.inventory[1] = new Item(wallItemType, 2);
+                    int expectedWall = _avatar.inventory[1].createWall;
+                    AgentActionResult wallResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 1, wallX, targetY);
+                    Tile placedWall = Framing.GetTileSafely(wallX, targetY);
+                    Require(wallResult.Succeeded &&
+                        wallResult.HandlerId == "oriaai.vanilla.place-wall" &&
+                        placedWall.WallType == expectedWall,
+                        "Stage 5 places a vanilla wall through the wall handler");
+                    Require(_avatar.inventory[1].stack == 1 &&
+                        _avatar.Brain.Character.GetInventorySlot(1).Stack == 1,
+                        "Stage 5 consumes one placed wall and captures the agent inventory");
+                }
+
+                int chestItemType = ItemID.None;
+                for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+                {
+                    Item sample = ContentSamples.ItemsByType[itemType];
+                    if (sample != null && !sample.IsAir && sample.consumable &&
+                        sample.createTile == TileID.Containers &&
+                        TileLoader.GetTile(sample.createTile) == null)
+                    {
+                        chestItemType = itemType;
+                        break;
+                    }
+                }
+
+                Require(chestItemType > ItemID.None,
+                    "Stage 5 finds a vanilla container item outside the furniture whitelist");
+                if (chestItemType > ItemID.None)
+                {
+                    _avatar.inventory[2] = new Item(chestItemType, 1);
+                    AgentActionResult unsupportedObjectResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 2, unsupportedObjectX, targetY);
+                    Require(unsupportedObjectResult.Status == AgentActionStatus.Unsupported &&
+                        _avatar.inventory[2].stack == 1 &&
+                        !Framing.GetTileSafely(unsupportedObjectX, targetY).HasTile,
+                        "Stage 5 rejects containers instead of treating all multi-tile objects as furniture");
+                }
+
+                int platformItemType = ItemID.None;
+                for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+                {
+                    Item sample = ContentSamples.ItemsByType[itemType];
+                    if (sample != null && !sample.IsAir && sample.consumable &&
+                        sample.createTile == TileID.Platforms &&
+                        TileLoader.GetTile(sample.createTile) == null)
+                    {
+                        platformItemType = itemType;
+                        break;
+                    }
+                }
+
+                Require(platformItemType > ItemID.None,
+                    "Stage 5 finds a vanilla platform item");
+                if (platformItemType > ItemID.None)
+                {
+                    _avatar.position = new Vector2(
+                        platformX * 16f - _avatar.width - 32f,
+                        targetY * 16f - _avatar.height - 2f);
+                    _avatar.inventory[3] = new Item(platformItemType, 2);
+
+                    AgentActionResult platformResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 3, platformX, targetY);
+                    Tile placedPlatform = Framing.GetTileSafely(platformX, targetY);
+                    Require(platformResult.Succeeded &&
+                        platformResult.HandlerId == "oriaai.vanilla.place-platform" &&
+                        placedPlatform.HasTile &&
+                        placedPlatform.TileType == TileID.Platforms,
+                        "Stage 5 places a vanilla platform through the dedicated handler");
+                    Require(_avatar.inventory[3].stack == 1 &&
+                        _avatar.Brain.Character.GetInventorySlot(3).Stack == 1,
+                        "Stage 5 consumes one platform and captures the agent inventory");
+
+                    AgentActionResult occupiedPlatformResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 3, platformX, targetY);
+                    Require(occupiedPlatformResult.Status == AgentActionStatus.Rejected &&
+                        _avatar.inventory[3].stack == 1,
+                        "Stage 5 refuses to overwrite an occupied platform cell");
+                }
+
+                if (hasTorchData)
+                {
+                    for (int x = torchLeft; x < torchLeft + torchData.Width; x++)
+                    {
+                        Tile floor = Framing.GetTileSafely(x, torchFloorY);
+                        floor.HasTile = true;
+                        floor.TileType = TileID.Dirt;
+                        floor.TileFrameX = 0;
+                        floor.TileFrameY = 0;
+                        floor.Slope = SlopeType.Solid;
+                        floor.IsHalfBlock = false;
+                        floor.HasActuator = false;
+                        floor.IsActuated = false;
+                    }
+
+                    _avatar.position = new Vector2(
+                        torchLeft * 16f - _avatar.width - 16f,
+                        torchFloorY * 16f - _avatar.height - 2f);
+                    _avatar.inventory[4] = new Item(ItemID.Torch, 2);
+
+                    AgentActionResult torchResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 4, torchOriginX, torchOriginY);
+                    bool completeTorchFootprint = true;
+                    for (int x = torchLeft; x < torchLeft + torchData.Width; x++)
+                        for (int y = torchTop; y < torchTop + torchData.Height; y++)
+                        {
+                            Tile placed = Framing.GetTileSafely(x, y);
+                            if (!placed.HasTile || placed.TileType != TileID.Torches)
+                                completeTorchFootprint = false;
+                        }
+
+                    Require(torchResult.Succeeded &&
+                        torchResult.HandlerId == "oriaai.vanilla.place-torch" &&
+                        completeTorchFootprint,
+                        "Stage 5 places a vanilla torch and verifies its complete footprint");
+                    Require(_avatar.inventory[4].stack == 1 &&
+                        _avatar.Brain.Character.GetInventorySlot(4).Stack == 1,
+                        "Stage 5 consumes one torch and captures the agent inventory");
+
+                    AgentActionResult occupiedTorchResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 4, torchOriginX, torchOriginY);
+                    Require(occupiedTorchResult.Status == AgentActionStatus.Rejected &&
+                        _avatar.inventory[4].stack == 1,
+                        "Stage 5 refuses to overwrite an occupied torch footprint");
+                }
+
+                if (hasFurnitureData)
+                {
+                    _avatar.position = new Vector2(
+                        furnitureLeft * 16f - _avatar.width - 16f,
+                        furnitureFloorY * 16f - _avatar.height - 2f);
+                    _avatar.inventory[2] = new Item(ItemID.WorkBench, 2);
+
+                    AgentActionResult furnitureResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 2, furnitureOriginX, furnitureOriginY);
+                    bool completeFootprint = true;
+                    for (int x = furnitureLeft; x < furnitureLeft + furnitureData.Width; x++)
+                        for (int y = furnitureTop; y < furnitureTop + furnitureData.Height; y++)
+                        {
+                            Tile placed = Framing.GetTileSafely(x, y);
+                            if (!placed.HasTile || placed.TileType != TileID.WorkBenches)
+                                completeFootprint = false;
+                        }
+
+                    Require(furnitureResult.Succeeded &&
+                        furnitureResult.HandlerId == "oriaai.vanilla.place-furniture" &&
+                        completeFootprint,
+                        "Stage 5 places a vanilla workbench and verifies its complete footprint");
+                    Require(_avatar.inventory[2].stack == 1 &&
+                        _avatar.Brain.Character.GetInventorySlot(2).Stack == 1,
+                        "Stage 5 consumes one furniture item and captures the agent inventory");
+
+                    AgentActionResult occupiedFurnitureResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 2, furnitureOriginX, furnitureOriginY);
+                    Require(occupiedFurnitureResult.Status == AgentActionStatus.Rejected &&
+                        _avatar.inventory[2].stack == 1,
+                        "Stage 5 refuses to overwrite an occupied furniture footprint");
+                }
+            }
+            finally
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+                foreach (TileSnapshot snapshot in furnitureSnapshots)
+                    RestoreTile(snapshot);
+                foreach (TileSnapshot snapshot in torchSnapshots)
+                    RestoreTile(snapshot);
+
+                _avatar.position = originalPosition;
+                _avatar.inventory[0] = originalBlock;
+                _avatar.inventory[1] = originalWall;
+                _avatar.inventory[2] = originalFurniture;
+                _avatar.inventory[3] = originalPlatform;
+                _avatar.inventory[4] = originalTorch;
+                _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                if (Main.netMode == NetmodeID.Server)
+                {
+                    foreach (TileSnapshot snapshot in snapshots)
+                        NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
+                    foreach (TileSnapshot snapshot in furnitureSnapshots)
+                        NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
+                    foreach (TileSnapshot snapshot in torchSnapshots)
+                        NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
+                }
+            }
+        }
+
+        private static void TestVanillaCraftingStationAction()
+        {
+            Item originalStation = _avatar.inventory[3] == null
+                ? new Item()
+                : _avatar.inventory[3].Clone();
+            Item originalMythrilAnvil = _avatar.inventory[5] == null
+                ? new Item()
+                : _avatar.inventory[5].Clone();
+            Vector2 originalPosition = _avatar.position;
+
+            int centerX = Math.Max(8, Math.Min(Main.maxTilesX - 16,
+                (int)(_avatar.Center.X / 16f)));
+            int floorY = Math.Max(8, Math.Min(Main.maxTilesY - 8,
+                (int)((_avatar.position.Y + _avatar.height) / 16f)));
+            Item furnaceSample = new Item(ItemID.Furnace, 2);
+            TileObjectData data = TileObjectData.GetTileData(
+                furnaceSample.createTile, furnaceSample.placeStyle);
+            bool validData = data != null && data.Width > 0 && data.Height > 0 &&
+                data.Origin.X >= 0 && data.Origin.Y >= 0 &&
+                data.Origin.X < data.Width && data.Origin.Y < data.Height;
+            Require(validData,
+                "Stage 5 resolves vanilla furnace station dimensions and origin");
+            if (!validData)
+                return;
+
+            int left = centerX + 6;
+            int top = floorY - data.Height;
+            int originX = left + data.Origin.X;
+            int originY = top + data.Origin.Y;
+            var snapshots = new List<TileSnapshot>();
+            for (int x = left; x < left + data.Width; x++)
+                for (int y = top; y <= floorY; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    ClearPlacementTestTile(snapshot.X, snapshot.Y);
+
+                for (int x = left; x < left + data.Width; x++)
+                {
+                    Tile floor = Framing.GetTileSafely(x, floorY);
+                    floor.HasTile = true;
+                    floor.TileType = TileID.Dirt;
+                    floor.TileFrameX = 0;
+                    floor.TileFrameY = 0;
+                    floor.Slope = SlopeType.Solid;
+                    floor.IsHalfBlock = false;
+                    floor.HasActuator = false;
+                    floor.IsActuated = false;
+                }
+
+                _avatar.position = new Vector2(
+                    left * 16f - _avatar.width - 16f,
+                    floorY * 16f - _avatar.height - 2f);
+                _avatar.inventory[3] = new Item(ItemID.Furnace, 2);
+
+                AgentActionResult result = AgentItemActionSystem.TryExecute(
+                    _avatar, 3, originX, originY);
+                bool completeFootprint = true;
+                for (int x = left; x < left + data.Width; x++)
+                    for (int y = top; y < top + data.Height; y++)
+                    {
+                        Tile placed = Framing.GetTileSafely(x, y);
+                        if (!placed.HasTile || placed.TileType != furnaceSample.createTile)
+                            completeFootprint = false;
+                    }
+
+                Require(result.Succeeded &&
+                    result.HandlerId == "oriaai.vanilla.place-crafting-station" &&
+                    completeFootprint,
+                    "Stage 5 places a vanilla furnace and verifies its complete footprint");
+                Require(_avatar.inventory[3].stack == 1 &&
+                    _avatar.Brain.Character.GetInventorySlot(3).Stack == 1,
+                    "Stage 5 consumes one crafting station and captures the agent inventory");
+
+                Vector2 stationApproachPosition = _avatar.position;
+                bool nearbyStationUsable =
+                    AgentVanillaCraftingStationInteractionHandler.HasAnyRequiredStation(
+                        _avatar, new[] { TileID.Furnaces });
+                Require(nearbyStationUsable,
+                    "Stage 5 activates vanilla crafting-station adjacency through Player.AdjTiles");
+
+                _avatar.position = new Vector2(
+                    (left + 24) * 16f,
+                    stationApproachPosition.Y);
+                bool remoteStationUsable =
+                    AgentVanillaCraftingStationInteractionHandler.HasAnyRequiredStation(
+                        _avatar, new[] { TileID.Furnaces });
+                Require(!remoteStationUsable,
+                    "Stage 5 does not activate a crafting station outside Terraria adjacency range");
+                _avatar.position = stationApproachPosition;
+
+                AgentActionResult occupiedResult = AgentItemActionSystem.TryExecute(
+                    _avatar, 3, originX, originY);
+                Require(occupiedResult.Status == AgentActionStatus.Rejected &&
+                    _avatar.inventory[3].stack == 1,
+                    "Stage 5 refuses to overwrite an occupied crafting-station footprint");
+
+                Item mythrilAnvilSample = new Item(ItemID.MythrilAnvil, 1);
+                _avatar.inventory[5] = mythrilAnvilSample;
+                AgentActionResult mythrilAnvilResult = AgentItemActionSystem.TryExecute(
+                    _avatar, 5, -1, -1);
+                Require(mythrilAnvilSample.createTile == TileID.MythrilAnvil &&
+                    mythrilAnvilResult.Status == AgentActionStatus.Rejected &&
+                    mythrilAnvilResult.HandlerId == "oriaai.vanilla.place-crafting-station" &&
+                    _avatar.inventory[5].stack == 1,
+                    "Stage 5 recognizes Mythril/Orichalcum Anvil as a supported station without consuming it for an invalid target");
+            }
+            finally
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+                _avatar.position = originalPosition;
+                _avatar.inventory[3] = originalStation;
+                _avatar.inventory[5] = originalMythrilAnvil;
+                _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                if (Main.netMode == NetmodeID.Server)
+                    foreach (TileSnapshot snapshot in snapshots)
+                        NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
             }
         }
 

@@ -36,10 +36,35 @@ jobs:
       - name: Download official stable tModLoader release
         id: tml
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $headers = @{ 'User-Agent' = 'OriaAI-GitHub-Actions' }
-          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/tModLoader/tModLoader/releases/latest' -Headers $headers
+          $headers = @{
+            'User-Agent' = 'OriaAI-GitHub-Actions'
+            'Accept' = 'application/vnd.github+json'
+            'Authorization' = "Bearer $env:GH_TOKEN"
+          }
+
+          $release = $null
+          for ($attempt = 0; $attempt -lt 4; $attempt++) {
+            try {
+              $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/tModLoader/tModLoader/releases/latest' -Headers $headers
+              break
+            }
+            catch {
+              if ($attempt -ge 3) {
+                throw
+              }
+              $delaySeconds = [Math]::Pow(2, $attempt + 1)
+              Write-Warning "GitHub release API request failed; retrying in $delaySeconds seconds."
+              Start-Sleep -Seconds $delaySeconds
+            }
+          }
+          if ($null -eq $release) {
+            throw 'The official tModLoader latest release could not be resolved.'
+          }
+
           $asset = $release.assets | Where-Object { $_.name -eq 'tModLoader.zip' } | Select-Object -First 1
           if (-not $asset) {
             throw "Latest tModLoader release $($release.tag_name) has no tModLoader.zip asset."
@@ -49,7 +74,8 @@ jobs:
           $installDir = Join-Path $env:RUNNER_TEMP 'tModLoader'
           New-Item -ItemType Directory -Force -Path $installDir | Out-Null
           Write-Host "Downloading official tModLoader release $($release.tag_name)"
-          Invoke-WebRequest -Uri $asset.browser_download_url -Headers $headers -OutFile $archive
+          $downloadHeaders = @{ 'User-Agent' = 'OriaAI-GitHub-Actions' }
+          Invoke-WebRequest -Uri $asset.browser_download_url -Headers $downloadHeaders -OutFile $archive
           Expand-Archive -Path $archive -DestinationPath $installDir -Force
 
           $tmlDll = Get-ChildItem -Path $installDir -Filter 'tModLoader.dll' -File -Recurse | Select-Object -First 1

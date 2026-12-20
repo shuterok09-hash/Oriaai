@@ -8,7 +8,7 @@ All stage-owned implementation lives under this directory. `StageCatalog.cs` is 
 | 02 | Player controls | Brain orchestration and native Player controls |
 | 03 | Extended Player state | Vanity, dyes, accessory slots, immunities, cooldowns and persistence adapters |
 | 04 | Navigation and survival | A*, hazards, exploration, safe landing and recovery |
-| 05 | Universal item actions | Handler registry, vanilla actions, fishing, stations and mod adapters |
+| 05 | Universal item actions | Server-authoritative vanilla actions, station adjacency and adapter contracts |
 | 06 | Progression and equipment | Recipes, crafting, upgrades and progression goals |
 | 07 | Campaign completion | Boss plans, encounters and late-game progression |
 | 08 | World memory and learning | World map, biome/resource/structure knowledge and memory |

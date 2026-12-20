@@ -87,12 +87,33 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
         }
 
         internal static void ClearHandlers() => Handlers.Clear();
+
+        internal static void RegisterBuiltInHandlers()
+        {
+            // Another mod may register its adapter before this ModSystem is loaded.
+            // Replace only our own built-ins so third-party handlers survive regardless
+            // of mod load order. Each external mod unregisters its own stable IDs.
+            UnregisterHandler("oriaai.vanilla.place-crafting-station");
+            UnregisterHandler("oriaai.vanilla.place-torch");
+            UnregisterHandler("oriaai.vanilla.place-furniture");
+            UnregisterHandler("oriaai.vanilla.place-platform");
+            UnregisterHandler("oriaai.vanilla.place-solid-block");
+            UnregisterHandler("oriaai.vanilla.place-wall");
+            UnregisterHandler("oriaai.vanilla.use-positive-buff-consumable");
+            RegisterHandler(new AgentVanillaCraftingStationPlacementHandler());
+            RegisterHandler(new AgentVanillaTorchPlacementHandler());
+            RegisterHandler(new AgentVanillaFurniturePlacementHandler());
+            RegisterHandler(new AgentVanillaPlatformPlacementHandler());
+            RegisterHandler(new AgentSolidBlockPlacementHandler());
+            RegisterHandler(new AgentWallPlacementHandler());
+            RegisterHandler(new AgentPositiveBuffConsumableHandler());
+        }
     }
 
-    /// <summary>Resets static mod adapters when the mod collection is loaded or unloaded.</summary>
+    /// <summary>Resets static adapters and registers built-in handlers for each mod load.</summary>
     public sealed class AgentItemActionRegistrySystem : ModSystem
     {
-        public override void OnModLoad() => AgentItemActionSystem.ClearHandlers();
+        public override void OnModLoad() => AgentItemActionSystem.RegisterBuiltInHandlers();
         public override void Unload() => AgentItemActionSystem.ClearHandlers();
     }
 }
