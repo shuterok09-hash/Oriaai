@@ -2184,7 +2184,7 @@ namespace OriaAI.Content.Agents
 
                 setCharacter.SetInventorySlot(0, ItemID.CopperHelmet, 1);
                 long scoreBefore = setCharacter.GetArmorBuildUpgradeScore(0, ItemID.CopperHelmet);
-                int changes = setCharacter.TryAutoEquipBestArmor(_avatar);
+                int changes = setCharacter.TryAutoEquipBest();
                 long scoreAfter = setCharacter.GetArmorBuildUpgradeScore(0, ItemID.CopperHelmet);
                 int equippedHead = setCharacter.GetEquipmentSlot(0).ItemType;
                 Require(changes == 0 && equippedHead == ItemID.WoodHelmet,

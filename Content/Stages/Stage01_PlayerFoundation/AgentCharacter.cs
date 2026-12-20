@@ -807,13 +807,13 @@ namespace OriaAI.Content.Agents
                         continue;
                     }
 
-                    long candidateScore = equipmentSlot == 10
-                        ? GetWeaponLoadoutScore(stack.ItemType)
-                        : GetEquipmentScore(stack.ItemType, equipmentSlot);
-                    long currentEquipmentScore = equipmentSlot == 10
-                        ? GetWeaponLoadoutScore(_equipment[equipmentSlot].ItemType)
-                        : GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot);
-                    long upgradeScore = candidateScore - currentEquipmentScore;
+                    long upgradeScore = equipmentSlot <= 2
+                        ? GetArmorBuildUpgradeScore(equipmentSlot, stack.ItemType)
+                        : (equipmentSlot == 10
+                            ? GetWeaponLoadoutScore(stack.ItemType) -
+                                GetWeaponLoadoutScore(_equipment[equipmentSlot].ItemType)
+                            : GetEquipmentScore(stack.ItemType, equipmentSlot) -
+                                GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot));
                     if (upgradeScore > bestUpgrade)
                     {
                         bestUpgrade = upgradeScore;
@@ -859,7 +859,8 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 Item equippedItem = _equipment[otherSlot].CreateItem();
-                if (equippedItem.IsTheSameAs(candidate) ||
+                if ((equippedItem.type == candidate.type &&
+                     equippedItem.prefix == candidate.prefix) ||
                     (equippedItem.wingSlot > 0 && candidate.wingSlot > 0) ||
                     !ItemLoader.CanAccessoryBeEquippedWith(player, equippedItem, candidate))
                     return false;
