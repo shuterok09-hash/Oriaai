@@ -1818,13 +1818,33 @@ namespace OriaAI.Content.Agents
             craftingCharacter.SetInventorySlot(0, ItemID.Wood, 30);
             AgentCraftResult craftedWorkbench = AgentCraftingSystem.TryCraftDependencyStep(
                 craftingCharacter, ItemID.WorkBench, Main.spawnTileX, Main.spawnTileY);
+            if (craftedWorkbench.Kind != AgentCraftResultKind.Crafted)
+            {
+                IReadOnlyList<RecipeKnowledge> workbenchRecipes =
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(ItemID.WorkBench);
+                var recipeInfo = new System.Text.StringBuilder();
+                foreach (RecipeKnowledge info in workbenchRecipes)
+                {
+                    if (info == null || info.RecipeIndex < 0 || info.RecipeIndex >= Recipe.numRecipes)
+                        continue;
+                    Recipe liveRecipe = Main.recipe[info.RecipeIndex];
+                    recipeInfo.Append(" recipe#").Append(info.RecipeIndex)
+                        .Append(" available=").Append(liveRecipe != null && RecipeLoader.RecipeAvailable(liveRecipe))
+                        .Append(" requiredTiles=").Append(string.Join(",", info.RequiredTileTypes ?? Array.Empty<int>()));
+                }
+                Console.WriteLine("ORIAAI_GAMETEST_INFO: Stage 6 WorkBench craft result=" +
+                    craftedWorkbench.Kind + " summary=" + (craftedWorkbench.Summary ?? "none") +
+                    " wood=" + craftingCharacter.CountItem(ItemID.Wood) +
+                    " recipes=" + workbenchRecipes.Count + recipeInfo);
+            }
             Require(craftedWorkbench.Kind == AgentCraftResultKind.Crafted &&
                 craftedWorkbench.CraftedItemType == ItemID.WorkBench &&
                 craftedWorkbench.CraftedStack > 0 &&
                 craftingCharacter.CountItem(ItemID.Wood) < 30 &&
                 craftingCharacter.CountItem(ItemID.WorkBench) == craftedWorkbench.CraftedStack &&
                 craftingCharacter.ItemsCrafted > 0,
-                "Stage 6 crafts a vanilla workbench from the agent's personal materials");
+                "Stage 6 crafts a vanilla workbench from the agent's personal materials: " +
+                    craftedWorkbench.Kind + " — " + (craftedWorkbench.Summary ?? "no summary"));
 
             var equipmentCharacter = new AgentCharacter("Stage 6 equipment fixture");
             Item copperHelmet = ContentSamples.ItemsByType[ItemID.CopperHelmet];
