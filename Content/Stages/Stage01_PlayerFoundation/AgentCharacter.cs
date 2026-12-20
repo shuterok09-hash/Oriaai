@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Terraria;
-using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
@@ -760,9 +759,7 @@ namespace OriaAI.Content.Agents
             return true;
         }
 
-        public int TryAutoEquipBest() => TryAutoEquipBest(null);
-
-        public int TryAutoEquipBest(Player player)
+        public int TryAutoEquipBest()
         {
             int changes = 0;
             for (int pass = 0; pass < EquipmentSlotCount; pass++)
@@ -785,41 +782,79 @@ namespace OriaAI.Content.Agents
                         !IsWeaponAvailable(sample))
                         continue;
 
-                    int preferredSlot = GetPreferredEquipmentSlot(sample);
-                    if (preferredSlot < 0)
+                    int equipmentSlot = GetPreferredEquipmentSlot(sample);
+                    if (equipmentSlot < 0)
                         continue;
 
-                    if (sample.accessory)
+                    if (sample.accessory && equipmentSlot == 3)
                     {
-                        for (int candidateSlot = 3; candidateSlot <= 9; candidateSlot++)
+                        int weakestSlot = 3;
+                        long weakestScore = long.MaxValue;
+                        for (int candidate = 3; candidate <= 9; candidate++)
                         {
-                            if (!CanEquipAccessoryInSlot(player, stack.ItemType, candidateSlot))
-                                continue;
-
-                            long upgrade = GetAccessoryLoadoutScore(stack.ItemType) -
-                                GetAccessoryLoadoutScore(_equipment[candidateSlot].ItemType);
-                            if (upgrade > bestUpgrade)
+                            long currentScore = GetEquipmentScore(_equipment[candidate].ItemType, candidate);
+                            if (currentScore < weakestScore)
                             {
-                                bestUpgrade = upgrade;
-                                bestInventorySlot = inventorySlot;
-                                bestEquipmentSlot = candidateSlot;
+                                weakestScore = currentScore;
+                                weakestSlot = candidate;
                             }
                         }
-                        continue;
+                        equipmentSlot = weakestSlot;
                     }
 
-                    int equipmentSlot = preferredSlot;
-                    long candidateUpgrade = equipmentSlot <= 2
-                        ? GetArmorBuildUpgradeScore(equipmentSlot, stack.ItemType)
-                        : (equipmentSlot == 10
-                            ? GetWeaponLoadoutScore(stack.ItemType) -
-                                GetWeaponLoadoutScore(_equipment[equipmentSlot].ItemType)
-                            : GetEquipmentScore(stack.ItemType, equipmentSlot) -
-                                GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot));
-
-                    if (candidateUpgrade > bestUpgrade)
+                    long candidateScore = equipmentSlot == 10
+                        ? GetWeaponLoadoutScore(stack.ItemType)
+                        : GetEquipmentScore(stack.ItemType, equipmentSlot);
+                    long currentEquipmentScore = equipmentSlot == 10
+                        ? GetWeaponLoadoutScore(_equipment[equipmentSlot].ItemType)
+                        : GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot);
+                    long upgrade = candidateScore - currentEquipmentScore;
+                    if (upgrade > bestUpgrade)
                     {
-                        bestUpgrade = candidateUpgrade;
+                        bestUpgrade = upgrade;
+                        bestInventorySlot = inventorySlot;
+                        bestEquipmentSlot = equipmentSlot;
+                    }
+                }
+
+                if (bestInventorySlot < 0 || bestEquipmentSlot < 0 || !TryEquip(bestEquipmentSlot, bestInventorySlot))
+                    break;
+
+                changes++;
+            }
+
+            return changes;
+        }
+
+        public int TryAutoEquipBestArmor(Player player)
+        {
+            int changes = 0;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                int bestInventorySlot = -1;
+                int bestEquipmentSlot = -1;
+                long bestUpgrade = 0;
+
+                for (int inventorySlot = 0; inventorySlot < _inventory.Length; inventorySlot++)
+                {
+                    AgentItemStack stack = _inventory[inventorySlot];
+                    if (stack.IsEmpty || stack.ItemType >= ItemLoader.ItemCount)
+                        continue;
+
+                    Item sample = ContentSamples.ItemsByType[stack.ItemType];
+                    if (sample == null || sample.vanity || sample.defense <= 0 ||
+                        (sample.expertOnly && !Main.expertMode) ||
+                        (sample.masterOnly && !Main.masterMode))
+                        continue;
+
+                    int equipmentSlot = GetPreferredEquipmentSlot(sample);
+                    if (equipmentSlot < 0 || equipmentSlot > 2)
+                        continue;
+
+                    long upgrade = GetArmorBuildUpgradeScore(equipmentSlot, stack.ItemType);
+                    if (upgrade > bestUpgrade)
+                    {
+                        bestUpgrade = upgrade;
                         bestInventorySlot = inventorySlot;
                         bestEquipmentSlot = equipmentSlot;
                     }
@@ -837,186 +872,6 @@ namespace OriaAI.Content.Agents
             }
 
             return changes;
-        }
-
-        public bool CanEquipAccessoryInSlot(Player player, int itemType, int equipmentSlot)
-        {
-            if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount ||
-                equipmentSlot < 3 || equipmentSlot > 9)
-                return false;
-
-            Item candidate = new Item(itemType);
-            if (!candidate.accessory || candidate.vanity)
-                return false;
-
-            if (player != null &&
-                !ItemLoader.CanEquipAccessory(player, candidate, equipmentSlot, false))
-                return false;
-
-            for (int otherSlot = 3; otherSlot <= 9; otherSlot++)
-            {
-                if (otherSlot == equipmentSlot || _equipment[otherSlot].IsEmpty)
-                    continue;
-
-                AgentItemStack equippedStack = _equipment[otherSlot];
-                if (equippedStack.ItemType == itemType)
-                    return false;
-
-                if (player != null)
-                {
-                    Item equippedItem = equippedStack.CreateItem();
-                    if (!ItemLoader.CanAccessoryBeEquippedWith(player, equippedItem, candidate))
-                        return false;
-                }
-            }
-
-            return true;
-        }
-
-        public long GetAccessoryLoadoutScore(int itemType)
-        {
-            return GetAccessoryLoadoutScoreForItem(itemType, PreferredCombatClass);
-        }
-
-        public static long GetAccessoryLoadoutScoreForItem(
-            int itemType, AgentCombatClass preferredCombatClass)
-        {
-            long score = GetEquipmentScore(itemType, 3);
-            if (score <= 0 || preferredCombatClass == AgentCombatClass.Adaptive)
-                return score;
-
-            Item item = ContentSamples.ItemsByType[itemType];
-            if (GetCombatClassForAccessory(item) == preferredCombatClass)
-                score = score * 115L / 100L;
-
-            return score;
-        }
-
-        public static AgentCombatClass GetCombatClassForAccessory(Item item)
-        {
-            if (item == null || !item.accessory)
-                return AgentCombatClass.Adaptive;
-
-            if (item.DamageType == DamageClass.Melee ||
-                item.DamageType == DamageClass.MeleeNoSpeed)
-                return AgentCombatClass.Melee;
-            if (item.DamageType == DamageClass.Ranged)
-                return AgentCombatClass.Ranged;
-            if (item.DamageType == DamageClass.Magic)
-                return AgentCombatClass.Magic;
-            if (item.DamageType == DamageClass.Summon)
-                return AgentCombatClass.Summon;
-
-            switch (item.type)
-            {
-                case ItemID.WarriorEmblem:
-                case ItemID.MechanicalGlove:
-                case ItemID.FireGauntlet:
-                    return AgentCombatClass.Melee;
-
-                case ItemID.RangerEmblem:
-                case ItemID.SniperScope:
-                case ItemID.MagicQuiver:
-                    return AgentCombatClass.Ranged;
-
-                case ItemID.SorcererEmblem:
-                case ItemID.CelestialEmblem:
-                    return AgentCombatClass.Magic;
-
-                case ItemID.SummonerEmblem:
-                case ItemID.PygmyNecklace:
-                case ItemID.NecromanticScroll:
-                case ItemID.PapyrusScarab:
-                    return AgentCombatClass.Summon;
-
-                default:
-                    return AgentCombatClass.Adaptive;
-            }
-        }
-
-        public long GetArmorBuildUpgradeScore(int equipmentSlot, int candidateItemType)
-        {
-            if (equipmentSlot < 0 || equipmentSlot > 2 ||
-                candidateItemType < ItemID.None || candidateItemType >= ItemLoader.ItemCount)
-                return 0;
-
-            long currentScore = GetArmorBuildScore(-1, ItemID.None);
-            long candidateScore = GetArmorBuildScore(equipmentSlot, candidateItemType);
-            return candidateScore - currentScore;
-        }
-
-        private static readonly (int Head, int Body, int Legs)[] VanillaArmorSetBonuses =
-        {
-            (ItemID.ShadowHelmet, ItemID.ShadowScalemail, ItemID.ShadowGreaves),
-            (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves),
-            (ItemID.NecroHelmet, ItemID.NecroBreastplate, ItemID.NecroGreaves),
-            (ItemID.JungleHat, ItemID.JungleShirt, ItemID.JunglePants),
-            (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings),
-            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves),
-            (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings),
-            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants),
-            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants),
-            (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
-            (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
-            (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
-            (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings),
-            (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings),
-            (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings),
-            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings)
-        };
-
-        public static bool HasCompleteArmorSetBonus(int headType, int bodyType, int legType)
-        {
-            if (headType <= ItemID.None || bodyType <= ItemID.None || legType <= ItemID.None ||
-                headType >= ItemLoader.ItemCount || bodyType >= ItemLoader.ItemCount ||
-                legType >= ItemLoader.ItemCount)
-                return false;
-
-            foreach ((int head, int body, int legs) in VanillaArmorSetBonuses)
-            {
-                if (headType == head && bodyType == body && legType == legs)
-                    return true;
-            }
-
-            Item headItem = ContentSamples.ItemsByType[headType];
-            Item bodyItem = ContentSamples.ItemsByType[bodyType];
-            Item legsItem = ContentSamples.ItemsByType[legType];
-            if (headItem == null || bodyItem == null || legsItem == null)
-                return false;
-
-            // tModLoader v2026.10.3.1 exposes armor-set detection through
-            // ModItem.IsArmorSet and GlobalItem.IsArmorSet, not ArmorSetBonuses.
-            if (headItem.ModItem != null && headItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem) ||
-                bodyItem.ModItem != null && bodyItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem) ||
-                legsItem.ModItem != null && legsItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem))
-                return true;
-
-            foreach (GlobalItem globalItem in ModContent.GetContent<GlobalItem>())
-            {
-                if (!string.IsNullOrEmpty(globalItem.IsArmorSet(headItem, bodyItem, legsItem)))
-                    return true;
-            }
-
-            return false;
-        }
-
-        private long GetArmorBuildScore(int overriddenSlot, int replacementItemType)
-        {
-            int headType = overriddenSlot == 0 ? replacementItemType : _equipment[0].ItemType;
-            int bodyType = overriddenSlot == 1 ? replacementItemType : _equipment[1].ItemType;
-            int legType = overriddenSlot == 2 ? replacementItemType : _equipment[2].ItemType;
-
-            long score = GetEquipmentScore(headType, 0) +
-                GetEquipmentScore(bodyType, 1) +
-                GetEquipmentScore(legType, 2);
-
-            // A complete set is a build-level benefit, not a local item stat.
-            // Keep it in the score so a small single-slot upgrade won't silently
-            // discard a registered vanilla or modded armor set bonus.
-            if (HasCompleteArmorSetBonus(headType, bodyType, legType))
-                score += 500000L;
-
-            return score;
         }
 
         private static int GetPreferredEquipmentSlot(Item item)
@@ -1041,6 +896,86 @@ namespace OriaAI.Content.Agents
             if (equipmentSlot < 0 || equipmentSlot >= EquipmentSlotCount)
                 return 0;
             return GetEquipmentScore(itemType, equipmentSlot);
+        }
+
+        private static readonly (int Head, int Body, int Legs)[] VanillaArmorSetBonuses =
+        {
+            (ItemID.ShadowHelmet, ItemID.ShadowScalemail, ItemID.ShadowGreaves),
+            (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves),
+            (ItemID.NecroHelmet, ItemID.NecroBreastplate, ItemID.NecroGreaves),
+            (ItemID.JungleHat, ItemID.JungleShirt, ItemID.JunglePants),
+            (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings),
+            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves),
+            (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings),
+            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants),
+            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants),
+            (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
+            (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
+            (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
+            (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings),
+            (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings),
+            (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings),
+            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings)
+        };
+
+        public long GetArmorBuildUpgradeScore(int equipmentSlot, int candidateItemType)
+        {
+            if (equipmentSlot < 0 || equipmentSlot > 2 ||
+                candidateItemType < ItemID.None || candidateItemType >= ItemLoader.ItemCount)
+                return 0;
+
+            long currentScore = GetArmorBuildScore(-1, ItemID.None);
+            long candidateScore = GetArmorBuildScore(equipmentSlot, candidateItemType);
+            return candidateScore - currentScore;
+        }
+
+        public static bool HasCompleteArmorSetBonus(int headType, int bodyType, int legType)
+        {
+            if (headType <= ItemID.None || bodyType <= ItemID.None || legType <= ItemID.None ||
+                headType >= ItemLoader.ItemCount || bodyType >= ItemLoader.ItemCount ||
+                legType >= ItemLoader.ItemCount)
+                return false;
+
+            foreach ((int head, int body, int legs) in VanillaArmorSetBonuses)
+            {
+                if (headType == head && bodyType == body && legType == legs)
+                    return true;
+            }
+
+            Item headItem = ContentSamples.ItemsByType[headType];
+            Item bodyItem = ContentSamples.ItemsByType[bodyType];
+            Item legsItem = ContentSamples.ItemsByType[legType];
+            if (headItem == null || bodyItem == null || legsItem == null)
+                return false;
+
+            if ((headItem.ModItem != null && headItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem)) ||
+                (bodyItem.ModItem != null && bodyItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem)) ||
+                (legsItem.ModItem != null && legsItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem)))
+                return true;
+
+            foreach (GlobalItem globalItem in ModContent.GetContent<GlobalItem>())
+            {
+                if (!string.IsNullOrEmpty(globalItem.IsArmorSet(headItem, bodyItem, legsItem)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private long GetArmorBuildScore(int overriddenSlot, int replacementItemType)
+        {
+            int headType = overriddenSlot == 0 ? replacementItemType : _equipment[0].ItemType;
+            int bodyType = overriddenSlot == 1 ? replacementItemType : _equipment[1].ItemType;
+            int legType = overriddenSlot == 2 ? replacementItemType : _equipment[2].ItemType;
+
+            long score = GetEquipmentScore(headType, 0) +
+                GetEquipmentScore(bodyType, 1) +
+                GetEquipmentScore(legType, 2);
+
+            if (HasCompleteArmorSetBonus(headType, bodyType, legType))
+                score += 500000L;
+
+            return score;
         }
 
         private static long GetEquipmentScore(int itemType, int equipmentSlot)

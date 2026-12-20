@@ -8,7 +8,6 @@ using OriaAI.Content.Systems;
 using OriaAI.Content.Knowledge;
 using OriaAI.Content.Stages.Stage05_UniversalActions;
 using Terraria;
-using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.ObjectData;
 using Terraria.ModLoader;
@@ -2042,9 +2041,8 @@ namespace OriaAI.Content.Agents
                 armorUpgradePlan.Summary.StartsWith("Armor upgrade:", StringComparison.Ordinal),
                 "Stage 6 plans materials or crafting for a craftable armor upgrade before continuing pickaxe progression");
 
+            TestStage6ArmorSetRecognition();
             TestStage6AlternativeRecipeAndConditionParity();
-            TestStage6ArmorSetAndAccessoryCompatibility();
-            TestStage6AccessoryCombatSynergy();
 
             var accessoryPlannerCharacter = new AgentCharacter();
             AgentGoalPlan accessoryUpgradePlan = AgentGoalPlanner.CreateAccessoryUpgradePlan(
@@ -2160,7 +2158,7 @@ namespace OriaAI.Content.Agents
                 "Stage 6 selects and infers the class of a mana weapon when sufficient personal mana is available");
         }
 
-        private static void TestStage6ArmorSetAndAccessoryCompatibility()
+        private static void TestStage6ArmorSetRecognition()
         {
             AgentRuntimeTestGlobalItem.EnableArmorSetBonusTest = true;
             try
@@ -2172,7 +2170,7 @@ namespace OriaAI.Content.Agents
 
                 Require(AgentCharacter.HasCompleteArmorSetBonus(
                         ItemID.WoodHelmet, ItemID.WoodBreastplate, ItemID.WoodGreaves),
-                    "Stage 6 reads the live GlobalItem.IsArmorSet contract in current tModLoader");
+                    "Stage 6 recognizes a modded GlobalItem armor-set hook in current tModLoader");
 
                 long brokenSetUpgrade = setCharacter.GetArmorBuildUpgradeScore(
                     0, ItemID.CopperHelmet);
@@ -2180,93 +2178,18 @@ namespace OriaAI.Content.Agents
                     ItemID.CopperHelmet, 0) -
                     AgentCharacter.GetEquipmentScoreForSlot(ItemID.WoodHelmet, 0);
                 Require(localHelmetUpgrade > 0 && brokenSetUpgrade < 0,
-                    "Stage 6 values the complete set over a small isolated helmet defense increase");
+                    "Stage 6 values the complete defensive set above a small single-slot upgrade");
 
                 setCharacter.SetInventorySlot(0, ItemID.CopperHelmet, 1);
-                int changes = setCharacter.TryAutoEquipBest();
+                int changes = setCharacter.TryAutoEquipBestArmor(_avatar);
                 Require(changes == 0 &&
                     setCharacter.GetEquipmentSlot(0).ItemType == ItemID.WoodHelmet,
-                    "Stage 6 auto-equipment preserves a complete armor-set bonus");
+                    "Stage 6 preserves a complete defensive armor set during auto-equipment");
             }
             finally
             {
                 AgentRuntimeTestGlobalItem.EnableArmorSetBonusTest = false;
             }
-
-            var slotRejectedCharacter = new AgentCharacter("Stage 6 accessory slot hook fixture");
-            slotRejectedCharacter.SetInventorySlot(0, ItemID.LuckyHorseshoe, 1);
-            AgentRuntimeTestGlobalItem.RejectAccessorySlotItemType = ItemID.LuckyHorseshoe;
-            try
-            {
-                int changes = slotRejectedCharacter.TryAutoEquipBest(_avatar);
-                Require(changes == 0 &&
-                    slotRejectedCharacter.GetEquipmentSlot(3).IsEmpty &&
-                    slotRejectedCharacter.GetEquipmentSlot(9).IsEmpty,
-                    "Stage 6 respects ModItem/GlobalItem accessory slot rejection hooks");
-            }
-            finally
-            {
-                AgentRuntimeTestGlobalItem.RejectAccessorySlotItemType = ItemID.None;
-            }
-
-            var pairRejectedCharacter = new AgentCharacter("Stage 6 accessory pair hook fixture");
-            pairRejectedCharacter.SetInventorySlot(0, ItemID.LuckyHorseshoe, 1);
-            pairRejectedCharacter.SetInventorySlot(1, ItemID.HermesBoots, 1);
-            AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.LuckyHorseshoe;
-            AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.HermesBoots;
-            try
-            {
-                pairRejectedCharacter.TryAutoEquipBest(_avatar);
-                int equippedAccessories = 0;
-                for (int slot = 3; slot <= 9; slot++)
-                {
-                    if (!pairRejectedCharacter.GetEquipmentSlot(slot).IsEmpty)
-                        equippedAccessories++;
-                }
-
-                Require(equippedAccessories == 1,
-                    "Stage 6 respects bidirectional ModItem/GlobalItem accessory-pair compatibility");
-            }
-            finally
-            {
-                AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.None;
-                AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.None;
-            }
-        }
-
-        private static void TestStage6AccessoryCombatSynergy()
-        {
-            Item warriorEmblem = ContentSamples.ItemsByType[ItemID.WarriorEmblem];
-            Item rangerEmblem = ContentSamples.ItemsByType[ItemID.RangerEmblem];
-            Item sorcererEmblem = ContentSamples.ItemsByType[ItemID.SorcererEmblem];
-            Item summonerEmblem = ContentSamples.ItemsByType[ItemID.SummonerEmblem];
-
-            Require(warriorEmblem != null && rangerEmblem != null &&
-                sorcererEmblem != null && summonerEmblem != null &&
-                warriorEmblem.accessory && rangerEmblem.accessory &&
-                sorcererEmblem.accessory && summonerEmblem.accessory,
-                "Stage 6 resolves the four vanilla combat-class emblems as accessories");
-
-            Require(AgentCharacter.GetCombatClassForAccessory(warriorEmblem) == AgentCombatClass.Melee &&
-                AgentCharacter.GetCombatClassForAccessory(rangerEmblem) == AgentCombatClass.Ranged &&
-                AgentCharacter.GetCombatClassForAccessory(sorcererEmblem) == AgentCombatClass.Magic &&
-                AgentCharacter.GetCombatClassForAccessory(summonerEmblem) == AgentCombatClass.Summon,
-                "Stage 6 recognizes melee, ranged, magic and summon accessory affinities");
-
-            Require(AgentCharacter.GetAccessoryLoadoutScoreForItem(
-                    ItemID.RangerEmblem, AgentCombatClass.Ranged) >
-                AgentCharacter.GetAccessoryLoadoutScoreForItem(
-                    ItemID.RangerEmblem, AgentCombatClass.Melee),
-                "Stage 6 scores a class-matching accessory above the same item for a different specialization");
-
-            var classBuild = new AgentCharacter("Stage 6 ranged accessory build fixture");
-            classBuild.SetEquipmentSlot(10, ItemID.Musket, 1);
-            classBuild.TryAddItem(ItemID.MusketBall, 30);
-            Require(classBuild.PreferredCombatClass == AgentCombatClass.Ranged &&
-                classBuild.GetAccessoryLoadoutScore(ItemID.RangerEmblem) >
-                AgentCharacter.GetAccessoryLoadoutScoreForItem(
-                    ItemID.RangerEmblem, AgentCombatClass.Melee),
-                "Stage 6 derives accessory synergy from the agent's current combat specialization");
         }
 
         private static void TestStage6AlternativeRecipeAndConditionParity()
