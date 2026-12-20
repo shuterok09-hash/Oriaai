@@ -345,11 +345,16 @@ namespace OriaAI.Content.Agents
             foreach (int groupId in recipe.acceptedGroups)
             {
                 if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup group) ||
-                    group == null || !group.ValidItems.Contains(ingredientType))
+                    group == null)
                     continue;
 
                 foreach (int alternative in group.ValidItems)
                 {
+                    // Ask the recipe's released tModLoader API whether this
+                    // inventory item satisfies the actual ingredient/group pair.
+                    if (!recipe.AcceptedByItemGroups(alternative, ingredientType))
+                        continue;
+
                     int used = reserved.TryGetValue(alternative, out int amount) ? amount : 0;
                     int count = character.CountItem(alternative) - used;
                     if (count > bestCount)

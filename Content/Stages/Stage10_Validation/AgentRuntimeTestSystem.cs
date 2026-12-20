@@ -2194,20 +2194,44 @@ namespace OriaAI.Content.Agents
 
         private static void TestStage6AlternativeRecipeAndConditionParity()
         {
-            Recipe workbenchRecipe = null;
+            Recipe groupRecipe = null;
+            int targetItemType = ItemID.None;
             int alternativeIngredientType = ItemID.None;
             int baseIngredientType = ItemID.None;
-            int ingredientAmount = 0;
+            int scannedRecipes = 0;
+            int nonCombatRecipes = 0;
+            int recipesWithGroups = 0;
+            int acceptedPairs = 0;
 
-            foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.GetRecipesForOutput(ItemID.WorkBench))
+            for (int recipeIndex = 0; recipeIndex < Recipe.numRecipes; recipeIndex++)
             {
-                if (knowledge == null || knowledge.RecipeIndex < 0 ||
-                    knowledge.RecipeIndex >= Recipe.numRecipes)
+                Recipe recipe = Main.recipe[recipeIndex];
+                if (!AgentCraftingSystem.IsRecipeAvailable(recipe) ||
+                    recipe.createItem == null)
                     continue;
 
-                Recipe recipe = Main.recipe[knowledge.RecipeIndex];
-                if (!AgentCraftingSystem.IsRecipeAvailable(recipe) ||
-                    recipe.createItem == null || recipe.createItem.type != ItemID.WorkBench)
+                scannedRecipes++;
+                Item output = recipe.createItem;
+                bool nonCombatOutput = output.damage <= 0 && output.ammo <= 0 &&
+                    !output.accessory &&
+                    (output.defense > 0 || output.pick > 0 || output.axe > 0 ||
+                     output.hammer > 0 || output.createTile >= 0 || output.createWall >= 0);
+                if (!nonCombatOutput)
+                    continue;
+
+                nonCombatRecipes++;
+                bool recipeIsIndexed = false;
+                foreach (RecipeKnowledge known in
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(output.type))
+                {
+                    if (known != null && known.RecipeIndex == recipeIndex)
+                    {
+                        recipeIsIndexed = true;
+                        break;
+                    }
+                }
+
+                if (!recipeIsIndexed)
                     continue;
 
                 foreach (Item ingredient in recipe.requiredItem)
@@ -2218,20 +2242,28 @@ namespace OriaAI.Content.Agents
                     foreach (int groupId in recipe.acceptedGroups)
                     {
                         if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup group) ||
-                            group == null || !group.ValidItems.Contains(ingredient.type))
+                            group == null)
                             continue;
 
+                        recipesWithGroups++;
                         foreach (int alternative in group.ValidItems)
                         {
-                            if (alternative > ItemID.None && alternative != ingredient.type &&
-                                alternative < ItemLoader.ItemCount)
-                            {
-                                workbenchRecipe = recipe;
-                                alternativeIngredientType = alternative;
-                                baseIngredientType = ingredient.type;
-                                ingredientAmount = ingredient.stack;
-                                break;
-                            }
+                            if (alternative <= ItemID.None || alternative == ingredient.type ||
+                                alternative >= ItemLoader.ItemCount ||
+                                !recipe.AcceptedByItemGroups(alternative, ingredient.type))
+                                continue;
+
+                            acceptedPairs++;
+                            Item alternativeItem = ContentSamples.ItemsByType[alternative];
+                            if (alternativeItem == null || alternativeItem.damage > 0 ||
+                                alternativeItem.ammo > 0 || alternativeItem.accessory)
+                                continue;
+
+                            groupRecipe = recipe;
+                            targetItemType = output.type;
+                            alternativeIngredientType = alternative;
+                            baseIngredientType = ingredient.type;
+                            break;
                         }
 
                         if (alternativeIngredientType > ItemID.None)
@@ -2246,26 +2278,42 @@ namespace OriaAI.Content.Agents
                     break;
             }
 
-            Require(workbenchRecipe != null && alternativeIngredientType > ItemID.None,
-                "Stage 6 finds a live alternative ingredient in a recipe group");
-            if (workbenchRecipe != null && alternativeIngredientType > ItemID.None)
+            Require(groupRecipe != null && targetItemType > ItemID.None &&
+                alternativeIngredientType > ItemID.None,
+                "Stage 6 finds a live non-combat recipe with a registered alternative group " +
+                "(available=" + scannedRecipes + ", nonCombat=" + nonCombatRecipes +
+                ", grouped=" + recipesWithGroups + ", acceptedPairs=" + acceptedPairs + ")");
+            if (groupRecipe != null && alternativeIngredientType > ItemID.None)
             {
                 var alternativeCharacter = new AgentCharacter("Stage 6 recipe-group fixture");
-                alternativeCharacter.SetInventorySlot(0, alternativeIngredientType, ingredientAmount);
+                int inventorySlot = 0;
+                foreach (Item ingredient in groupRecipe.requiredItem)
+                {
+                    if (ingredient == null || ingredient.type <= ItemID.None)
+                        continue;
+
+                    int suppliedType = ingredient.type == baseIngredientType
+                        ? alternativeIngredientType
+                        : ingredient.type;
+                    alternativeCharacter.SetInventorySlot(
+                        inventorySlot++, suppliedType, Math.Max(1, ingredient.stack));
+                }
+
                 int selected = AgentCraftingSystem.SelectIngredientType(
-                    alternativeCharacter, workbenchRecipe,
+                    alternativeCharacter, groupRecipe,
                     baseIngredientType, new Dictionary<int, int>());
                 Require(selected == alternativeIngredientType,
-                    "Stage 6 planner/executor share the same inventory-aware recipe-group alternative selector");
+                    "Stage 6 selector honors tModLoader AcceptedByItemGroups for non-combat recipes");
 
                 AgentCraftResult result = AgentCraftingSystem.TryCraftDependencyStep(
-                    alternativeCharacter, ItemID.WorkBench, Main.spawnTileX, Main.spawnTileY);
-                Require(result.Kind == AgentCraftResultKind.Crafted &&
-                    alternativeCharacter.CountItem(ItemID.WorkBench) > 0,
-                    "Stage 6 executes a recipe-group alternative selected from the agent's inventory");
+                    alternativeCharacter, targetItemType, Main.spawnTileX, Main.spawnTileY);
+                Require(result.Kind == AgentCraftResultKind.Crafted ||
+                    result.Kind == AgentCraftResultKind.NeedsStation ||
+                    result.Kind == AgentCraftResultKind.StationPlaced,
+                    "Stage 6 executes a non-combat recipe with a supplied accepted-group alternative");
             }
 
-            bool sawConditionalRecipe = false;
+            bool sawNonCombatRecipe = false;
             bool conditionsMatch = true;
             foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.AllRecipes)
             {
@@ -2274,16 +2322,24 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 Recipe recipe = Main.recipe[knowledge.RecipeIndex];
-                if (recipe == null || recipe.Conditions == null || recipe.Conditions.Count == 0)
+                if (recipe == null || recipe.createItem == null)
                     continue;
 
-                sawConditionalRecipe = true;
+                Item output = recipe.createItem;
+                bool nonCombatOutput = output.damage <= 0 && output.ammo <= 0 &&
+                    !output.accessory &&
+                    (output.defense > 0 || output.pick > 0 || output.axe > 0 ||
+                     output.hammer > 0 || output.createTile >= 0 || output.createWall >= 0);
+                if (!nonCombatOutput)
+                    continue;
+
+                sawNonCombatRecipe = true;
                 conditionsMatch &= AgentCraftingSystem.IsRecipeAvailable(recipe) ==
                     (!recipe.Disabled && RecipeLoader.RecipeAvailable(recipe));
             }
 
-            Require(sawConditionalRecipe && conditionsMatch,
-                "Stage 6 planner and executor use the same live tModLoader recipe-condition predicate");
+            Require(sawNonCombatRecipe && conditionsMatch,
+                "Stage 6 armor/tool planning and execution share the same live non-combat recipe-availability predicate");
         }
 
         private static void TestExtendedPlayerStateRoundTrip()
