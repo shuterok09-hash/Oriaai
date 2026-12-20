@@ -85,7 +85,15 @@ namespace OriaAI.Content.Agents
                 item.ammo <= 0 &&
                 item.useAmmo <= 0 &&
                 !item.accessory &&
-                (item.ModItem != null || item.Globals.Length > 0);
+                (item.ModItem != null || HasGlobalItemInstance(item));
+        }
+
+        private static bool HasGlobalItemInstance(Item item)
+        {
+            foreach (GlobalItem global in item.Globals)
+                if (global != null)
+                    return true;
+            return false;
         }
 
         public static ulong CalculateItemDataFingerprint(Item item)
@@ -306,7 +314,6 @@ namespace OriaAI.Content.Agents
                 }
             }
 
-            AgentItemStack current = _inventory[slot];
             bool changed = current.ItemType != next.ItemType ||
                 current.Stack != next.Stack ||
                 current.Prefix != next.Prefix ||
@@ -371,7 +378,6 @@ namespace OriaAI.Content.Agents
                 }
             }
 
-            AgentItemStack current = _equipment[slot];
             bool changed = current.ItemType != next.ItemType ||
                 current.Stack != next.Stack ||
                 current.Prefix != next.Prefix ||
