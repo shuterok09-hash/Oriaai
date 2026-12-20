@@ -26,7 +26,10 @@ namespace OriaAI.Content.Agents
                     "1",
                     StringComparison.Ordinal) &&
                 entity != null &&
-                entity.type == ItemID.Mushroom;
+                (entity.type == ItemID.Mushroom ||
+                 entity.type == ItemID.Goggles ||
+                 entity.type == ItemID.RedDye ||
+                 entity.type == ItemID.CompanionCube);
         }
 
         public override GlobalItem Clone(Item from, Item to)
