@@ -846,6 +846,9 @@ namespace OriaAI.Content.Agents
             if (candidate == null || !candidate.accessory || candidate.vanity)
                 return false;
 
+            if (player != null && !player.IsItemSlotUnlockedAndUsable(equipmentSlot))
+                return false;
+
             if (player != null &&
                 !ItemLoader.CanEquipAccessory(player, candidate, equipmentSlot, false))
                 return false;
