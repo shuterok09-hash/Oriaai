@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using OriaAI.Content.Systems;
+using OriaAI.Content.Stages.Stage05_UniversalActions;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -112,6 +113,7 @@ namespace OriaAI.Content.Agents
                 TestBuffLifecycle();
                 TestBuffPotionConsumption();
                 TestInventoryStateCapture();
+                TestItemActionRegistry();
                 TestExtendedPlayerStateRoundTrip();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
@@ -884,6 +886,82 @@ namespace OriaAI.Content.Agents
             }
         }
 
+
+        private sealed class RuntimeWoodActionHandler : IAgentItemActionHandler
+        {
+            private readonly string _id;
+            private readonly int _priority;
+            public static string LastExecutedId;
+
+            public RuntimeWoodActionHandler(string id, int priority)
+            {
+                _id = id;
+                _priority = priority;
+            }
+
+            public string Id => _id;
+            public int Priority => _priority;
+
+            public bool CanExecute(AgentActionContext context)
+            {
+                return context != null && context.Item != null &&
+                    !context.Item.IsAir && context.Item.type == ItemID.Wood;
+            }
+
+            public AgentActionResult Execute(AgentActionContext context)
+            {
+                LastExecutedId = _id;
+                return AgentActionResult.Success(
+                    "wood action routed to " + _id + " at " + context.TargetX + "," + context.TargetY);
+            }
+        }
+
+        private static void TestItemActionRegistry()
+        {
+            Item original = _avatar.inventory[0] == null
+                ? new Item()
+                : _avatar.inventory[0].Clone();
+            const string highId = "oriaai.runtime-test.wood.high";
+            const string lowId = "oriaai.runtime-test.wood.low";
+
+            try
+            {
+                _avatar.inventory[0] = new Item(ItemID.Wood, 1);
+                var high = new RuntimeWoodActionHandler(highId, 100);
+                var low = new RuntimeWoodActionHandler(lowId, 10);
+                RuntimeWoodActionHandler.LastExecutedId = null;
+
+                Require(AgentItemActionSystem.RegisterHandler(low),
+                    "Stage 5 item action handler registration");
+                Require(AgentItemActionSystem.RegisterHandler(high),
+                    "Stage 5 second item action handler registration");
+                Require(!AgentItemActionSystem.RegisterHandler(
+                    new RuntimeWoodActionHandler(highId, 500)),
+                    "Stage 5 duplicate action handler IDs are rejected");
+
+                AgentActionResult result = AgentItemActionSystem.TryExecute(_avatar, 0, 123, 456);
+                Require(result != null && result.Succeeded &&
+                    result.HandlerId == highId &&
+                    RuntimeWoodActionHandler.LastExecutedId == highId,
+                    "Stage 5 action dispatch chooses highest priority handler");
+
+                AgentActionResult invalidSlot = AgentItemActionSystem.TryExecute(
+                    _avatar, AgentCharacter.InventorySlotCount, 123, 456);
+                Require(invalidSlot.Status == AgentActionStatus.Rejected,
+                    "Stage 5 action dispatch rejects non-inventory slots");
+                Require(AgentItemActionSystem.UnregisterHandler(highId) &&
+                    AgentItemActionSystem.UnregisterHandler(lowId),
+                    "Stage 5 action handlers can be unregistered");
+            }
+            finally
+            {
+                AgentItemActionSystem.UnregisterHandler(highId);
+                AgentItemActionSystem.UnregisterHandler(lowId);
+                _avatar.inventory[0] = original;
+                _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                RuntimeWoodActionHandler.LastExecutedId = null;
+            }
+        }
 
         private static void TestExtendedPlayerStateRoundTrip()
         {
