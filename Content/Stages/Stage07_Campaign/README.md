@@ -11,6 +11,8 @@
 - Reverses away from an approaching threat when the opposite lane is materially safer.
 - If already near a threat, chooses a lower-risk side; equal-risk lanes preserve the current heading to avoid left/right oscillation.
 - Suppresses a jump when the forward lane is occupied by a hostile NPC, avoiding accidental movement toward an overhead/flying threat.
+- At 35% health or lower, a nearby hostile temporarily takes priority over resource collection and exploration. The agent retreats into a clear lane for a short recovery window, does not mine/open doors/jump during that retreat, and holds position when both directions are threatened.
+- The retreat direction is re-evaluated as threats move; a terrain hazard blocks an otherwise unsafe retreat lane.
 
 ## Runtime validation
 
@@ -21,7 +23,8 @@ The dedicated-server suite checks:
 - retreat direction when the forward lane is threatened;
 - choosing a safer side when already close to a hostile;
 - stable heading when both escape lanes have equal risk;
-- jump suppression when a hostile is in the forward lane.
+- jump suppression when a hostile is in the forward lane;
+- low-health retreat activation thresholds, clear-lane selection and holding position when both lanes are threatened.
 
 ## Acceptance boundary
 
