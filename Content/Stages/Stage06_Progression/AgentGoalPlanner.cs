@@ -42,6 +42,15 @@ namespace OriaAI.Content.Agents
             public IngredientPlan Materials;
         }
 
+        private sealed class AccessoryUpgradeCandidate
+        {
+            public int ItemType;
+            public int EquipmentSlot;
+            public long UpgradeScore;
+            public float MaterialScore;
+            public IngredientPlan Materials;
+        }
+
         public static AgentGoalPlan CreatePlan(
             AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
         {
@@ -57,6 +66,11 @@ namespace OriaAI.Content.Agents
                 character, fromTileX, fromTileY, agentPlayer);
             if (armorPlan != null)
                 return armorPlan;
+
+            AgentGoalPlan accessoryPlan = CreateAccessoryUpgradePlan(
+                character, fromTileX, fromTileY, agentPlayer);
+            if (accessoryPlan != null)
+                return accessoryPlan;
 
             int targetTool = SelectNextPickaxe(character.BestPickaxePower);
             if (targetTool < 0 || targetTool == ItemID.None)
@@ -253,8 +267,8 @@ namespace OriaAI.Content.Agents
             string armorName = Lang.GetItemNameValue(best.ItemType);
             if (best.Materials.MissingItemType > ItemID.None)
             {
-                return CreateArmorMaterialGoal(
-                    best.ItemType, best.Materials.MissingItemType,
+                return CreateUpgradeMaterialGoal(
+                    "Armor upgrade", best.ItemType, best.Materials.MissingItemType,
                     best.Materials.MissingAmount, fromTileX, fromTileY);
             }
 
@@ -280,9 +294,9 @@ namespace OriaAI.Content.Agents
             if (craft.Kind == AgentCraftResultKind.MissingMaterials &&
                 craft.MissingItemType > ItemID.None)
             {
-                return CreateArmorMaterialGoal(
-                    best.ItemType, craft.MissingItemType, craft.MissingAmount,
-                    fromTileX, fromTileY);
+                return CreateUpgradeMaterialGoal(
+                    "Armor upgrade", best.ItemType, craft.MissingItemType,
+                    craft.MissingAmount, fromTileX, fromTileY);
             }
 
             if (craft.Kind == AgentCraftResultKind.NeedsStation ||
@@ -298,6 +312,135 @@ namespace OriaAI.Content.Agents
                 };
 
             // An unavailable or failed recipe must not starve other progression goals.
+            return null;
+        }
+
+        internal static AgentGoalPlan CreateAccessoryUpgradePlan(
+            AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
+        {
+            if (character == null || !TerrariaKnowledgeCatalog.IsBuilt)
+                return null;
+
+            int weakestSlot = 3;
+            long weakestScore = long.MaxValue;
+            for (int slot = 3; slot <= 9; slot++)
+            {
+                long score = AgentCharacter.GetEquipmentScoreForSlot(
+                    character.GetEquipmentSlot(slot).ItemType, slot);
+                if (score < weakestScore)
+                {
+                    weakestScore = score;
+                    weakestSlot = slot;
+                }
+            }
+
+            AccessoryUpgradeCandidate best = null;
+            for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+            {
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample == null || !sample.accessory || sample.vanity ||
+                    character.CountItem(itemType) > 0)
+                    continue;
+
+                bool alreadyEquipped = false;
+                for (int slot = 3; slot <= 9; slot++)
+                {
+                    if (character.GetEquipmentSlot(slot).ItemType == itemType)
+                    {
+                        alreadyEquipped = true;
+                        break;
+                    }
+                }
+                if (alreadyEquipped)
+                    continue;
+
+                long currentScore = AgentCharacter.GetEquipmentScoreForSlot(
+                    character.GetEquipmentSlot(weakestSlot).ItemType, weakestSlot);
+                long candidateScore = AgentCharacter.GetEquipmentScoreForSlot(
+                    itemType, weakestSlot);
+                long upgradeScore = candidateScore - currentScore;
+                if (upgradeScore <= 0)
+                    continue;
+
+                IReadOnlyList<RecipeKnowledge> recipes =
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(itemType);
+                if (!HasAvailableRecipe(recipes))
+                    continue;
+
+                IngredientPlan materials = EvaluateItem(
+                    character, itemType, 1, 0, new HashSet<int>());
+                if (materials == null)
+                    continue;
+
+                float materialScore = Math.Max(0.1f, materials.Score);
+                float priority = (float)upgradeScore / materialScore;
+                float bestPriority = best == null
+                    ? float.MinValue
+                    : (float)best.UpgradeScore / Math.Max(0.1f, best.MaterialScore);
+
+                if (priority <= bestPriority)
+                    continue;
+
+                best = new AccessoryUpgradeCandidate
+                {
+                    ItemType = itemType,
+                    UpgradeScore = upgradeScore,
+                    MaterialScore = materialScore,
+                    Materials = materials
+                };
+            }
+
+            if (best == null)
+                return null;
+
+            string accessoryName = Lang.GetItemNameValue(best.ItemType);
+            if (best.Materials.MissingItemType > ItemID.None)
+            {
+                return CreateUpgradeMaterialGoal(
+                    "Accessory upgrade", best.ItemType, best.Materials.MissingItemType,
+                    best.Materials.MissingAmount, fromTileX, fromTileY);
+            }
+
+            AgentPlayerAvatar avatar = agentPlayer as AgentPlayerAvatar;
+            AgentCraftResult craft = avatar != null &&
+                object.ReferenceEquals(avatar.Brain?.Character, character)
+                    ? AgentCraftingSystem.TryCraftDependencyStep(
+                        avatar, best.ItemType, fromTileX, fromTileY)
+                    : AgentCraftingSystem.TryCraftDependencyStep(
+                        character, best.ItemType, fromTileX, fromTileY);
+
+            if (craft.Kind == AgentCraftResultKind.Crafted)
+            {
+                character.TryAutoEquipBest();
+                return new AgentGoalPlan
+                {
+                    Goal = AgentGoalType.CraftUpgrade,
+                    GoalItemType = best.ItemType,
+                    Summary = "Accessory upgrade: " + craft.Summary +
+                        " Auto-equipped it where it improves the current slot."
+                };
+            }
+
+            if (craft.Kind == AgentCraftResultKind.MissingMaterials &&
+                craft.MissingItemType > ItemID.None)
+            {
+                return CreateUpgradeMaterialGoal(
+                    "Accessory upgrade", best.ItemType, craft.MissingItemType,
+                    craft.MissingAmount, fromTileX, fromTileY);
+            }
+
+            if (craft.Kind == AgentCraftResultKind.NeedsStation ||
+                craft.Kind == AgentCraftResultKind.StationPlaced)
+                return new AgentGoalPlan
+                {
+                    Goal = AgentGoalType.CraftUpgrade,
+                    GoalItemType = best.ItemType,
+                    TargetX = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationX : -1,
+                    TargetY = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationY : -1,
+                    Summary = "Accessory upgrade: " + (craft.Summary ??
+                        ("craft " + accessoryName + " at the required station."))
+                };
+
             return null;
         }
 
@@ -333,8 +476,9 @@ namespace OriaAI.Content.Agents
             return false;
         }
 
-        private static AgentGoalPlan CreateArmorMaterialGoal(
-            int armorItemType, int materialType, int amount, int fromTileX, int fromTileY)
+        private static AgentGoalPlan CreateUpgradeMaterialGoal(
+            string upgradeLabel, int upgradeItemType, int materialType,
+            int amount, int fromTileX, int fromTileY)
         {
             int targetX = -1;
             int targetY = -1;
@@ -359,9 +503,9 @@ namespace OriaAI.Content.Agents
                 GatherAmount = safeAmount,
                 TargetX = targetX,
                 TargetY = targetY,
-                Summary = "Armor upgrade: gather " + safeAmount + " " +
+                Summary = upgradeLabel + ": gather " + safeAmount + " " +
                     Lang.GetItemNameValue(materialType) + " to craft " +
-                    Lang.GetItemNameValue(armorItemType) +
+                    Lang.GetItemNameValue(upgradeItemType) +
                     (targetX >= 0 ? " · world target " + targetX + "," + targetY : " · explore for this material")
             };
         }
