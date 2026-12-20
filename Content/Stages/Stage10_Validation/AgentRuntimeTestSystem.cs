@@ -2310,6 +2310,7 @@ namespace OriaAI.Content.Agents
                     bool fallbackSaveCompleted = false;
                     TagCompound fallbackSave = null;
                     AgentRuntimeTestGlobalItem.ThrowOnSaveForTest = true;
+                    AgentRuntimeTestGlobalItem.ThrowOnSaveItemType = ItemID.Goggles;
                     try
                     {
                         fallbackSave = _avatar.SaveAgentData();
@@ -2322,6 +2323,7 @@ namespace OriaAI.Content.Agents
                     finally
                     {
                         AgentRuntimeTestGlobalItem.ThrowOnSaveForTest = false;
+                        AgentRuntimeTestGlobalItem.ThrowOnSaveItemType = ItemID.None;
                     }
 
                     AgentPlayerAvatar fallbackRestored = null;
