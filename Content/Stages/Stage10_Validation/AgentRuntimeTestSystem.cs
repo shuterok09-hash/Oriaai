@@ -2437,6 +2437,12 @@ namespace OriaAI.Content.Agents
                 alternativeCharacter.TryAddItem(
                     alternativeIngredientType, Math.Max(100, ingredientAmount * 100));
 
+                int plannedMissing = AgentGoalPlanner.GetFirstMissingMaterialForItem(
+                    alternativeCharacter, outputType);
+                Require(plannedMissing == ItemID.None,
+                    "Stage 6 progression planner resolves the same live recipe-group alternative as execution: " +
+                    "missing=" + plannedMissing + ", output=" + outputType);
+
                 int selected = AgentCraftingSystem.SelectIngredientType(
                     alternativeCharacter, selectedRecipe, baseIngredientType,
                     new Dictionary<int, int>());

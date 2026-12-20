@@ -12,7 +12,7 @@
 - Batch crafting scales every ingredient reservation before mutation, reports the complete material deficit, and propagates inventory/hook failures instead of hiding them as an unavailable recipe.
 - Existing upgrade planning selects the next pickaxe tier and expands recipe dependencies toward gatherable materials.
 - The goal planner compares head/body/leg armor as one defensive build, recognizes documented vanilla armor sets and modded sets through the current tModLoader ModItem.IsArmorSet and GlobalItem.IsArmorSet hooks, and preserves a completed set when a small local defense upgrade would break it.
-- Defensive armor and mining-tool material plans evaluate live recipes in execution order and share recipe availability, inventory-aware ingredient-group alternatives and ConsumeIngredient hooks with the crafting executor.
+- All progression recipe plans—mining tools, armor, accessories and weapons—evaluate live recipes in execution order and share recipe availability/conditions, inventory-aware ingredient-group alternatives and ConsumeIngredient hooks with the crafting executor.
 - Accessory planning and auto-equipment score class-aligned items against the agent's current combat specialization, recognize vanilla melee/ranged/magic/summon emblems and supported accessories, and honor modded accessories that declare a vanilla DamageType.
 - Accessory equipment checks the current tModLoader CanEquipAccessory and bidirectional CanAccessoryBeEquippedWith hooks, so slot restrictions and incompatible accessory pairs are respected.
 - Existing auto-equipment selection equips a stronger available armor piece and keeps the replaced piece in the agent's inventory.

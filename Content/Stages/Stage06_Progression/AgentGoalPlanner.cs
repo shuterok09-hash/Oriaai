@@ -90,7 +90,7 @@ namespace OriaAI.Content.Agents
             if (targetTool < 0 || targetTool == ItemID.None)
                 return CreateBossGoalPlan(character, fromTileX, fromTileY, agentPlayer);
 
-            IngredientPlan materials = EvaluateNonCombatItem(character, targetTool, 1, 0, new HashSet<int>());
+            IngredientPlan materials = EvaluateItem(character, targetTool, 1, 0, new HashSet<int>());
             string targetName = Lang.GetItemNameValue(targetTool);
             if (materials == null || materials.MissingItemType <= ItemID.None)
             {
@@ -247,7 +247,7 @@ namespace OriaAI.Content.Agents
                 if (!HasAvailableRecipe(recipes))
                     continue;
 
-                IngredientPlan materials = EvaluateNonCombatItem(
+                IngredientPlan materials = EvaluateItem(
                     character, itemType, 1, 0, new HashSet<int>());
                 if (materials == null)
                     continue;
@@ -745,102 +745,18 @@ namespace OriaAI.Content.Agents
             character.SetProgressionStage(stage);
         }
 
-        private static IngredientPlan EvaluateItem(AgentCharacter character, int itemType, int requiredAmount, int depth, HashSet<int> recursion)
+        internal static int GetFirstMissingMaterialForItem(
+            AgentCharacter character, int itemType)
         {
-            int owned = character.CountItem(itemType);
-            int missing = Math.Max(0, requiredAmount - owned);
-            if (missing == 0)
-                return new IngredientPlan { Score = 0f };
-            if (depth >= MaximumRecipeDepth || recursion.Contains(itemType))
-                return CreateLeafPlan(itemType, missing);
+            if (character == null || itemType <= ItemID.None)
+                return ItemID.None;
 
-            IReadOnlyList<RecipeKnowledge> recipes = TerrariaKnowledgeCatalog.GetRecipesForOutput(itemType);
-            if (recipes.Count == 0)
-                return CreateLeafPlan(itemType, missing);
-
-            recursion.Add(itemType);
-            IngredientPlan bestRecipePlan = null;
-            foreach (RecipeKnowledge recipe in recipes)
-            {
-                if (recipe == null || recipe.OutputStack <= 0 ||
-                    recipe.RecipeIndex < 0 || recipe.RecipeIndex >= Recipe.numRecipes)
-                    continue;
-
-                Recipe liveRecipe = Main.recipe[recipe.RecipeIndex];
-                if (liveRecipe == null || liveRecipe.Disabled ||
-                    !RecipeLoader.RecipeAvailable(liveRecipe))
-                    continue;
-
-                int craftCount = (missing + recipe.OutputStack - 1) / recipe.OutputStack;
-                float score = recipe.ConditionCount * 1.8f + recipe.RequiredTileTypes.Length * 0.35f;
-                int firstMissingItem = ItemID.None;
-                int firstMissingAmount = 0;
-                float firstMissingScore = float.MaxValue;
-
-                for (int ingredientIndex = 0; ingredientIndex < recipe.IngredientItemTypes.Length; ingredientIndex++)
-                {
-                    int ingredientType = recipe.IngredientItemTypes[ingredientIndex];
-                    int ingredientAmount = recipe.IngredientStacks[ingredientIndex] * craftCount;
-                    int[] alternatives = GetIngredientAlternatives(recipe, ingredientIndex, ingredientType);
-                    IngredientPlan bestAlternative = null;
-
-                    foreach (int alternativeType in alternatives)
-                    {
-                        IngredientPlan alternativePlan = EvaluateItem(
-                            character, alternativeType, ingredientAmount, depth + 1, recursion);
-                        if (bestAlternative == null || alternativePlan.Score < bestAlternative.Score)
-                            bestAlternative = alternativePlan;
-                    }
-
-                    if (bestAlternative == null)
-                        continue;
-                    score += bestAlternative.Score;
-                    if (bestAlternative.MissingItemType > ItemID.None && bestAlternative.Score < firstMissingScore)
-                    {
-                        firstMissingScore = bestAlternative.Score;
-                        firstMissingItem = bestAlternative.MissingItemType;
-                        firstMissingAmount = bestAlternative.MissingAmount;
-                    }
-                }
-
-                var candidate = new IngredientPlan
-                {
-                    Score = score,
-                    MissingItemType = firstMissingItem,
-                    MissingAmount = firstMissingAmount
-                };
-                if (bestRecipePlan == null || candidate.Score < bestRecipePlan.Score)
-                    bestRecipePlan = candidate;
-            }
-
-            recursion.Remove(itemType);
-            return bestRecipePlan ?? CreateLeafPlan(itemType, missing);
+            IngredientPlan plan = EvaluateItem(
+                character, itemType, 1, 0, new HashSet<int>());
+            return plan?.MissingItemType ?? ItemID.None;
         }
 
-        private static int[] GetIngredientAlternatives(RecipeKnowledge recipe, int ingredientIndex, int ingredientType)
-        {
-            var alternatives = new HashSet<int>();
-            foreach (int groupId in recipe.IngredientGroups)
-            {
-                if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup group) ||
-                    group == null || !group.ValidItems.Contains(ingredientType))
-                    continue;
-
-                foreach (int itemType in group.ValidItems)
-                {
-                    if (itemType > ItemID.None)
-                        alternatives.Add(itemType);
-                }
-            }
-
-            if (alternatives.Count == 0)
-                alternatives.Add(ingredientType);
-            var result = new int[alternatives.Count];
-            alternatives.CopyTo(result);
-            return result;
-        }
-
-        private static IngredientPlan EvaluateNonCombatItem(
+        private static IngredientPlan EvaluateItem(
             AgentCharacter character, int itemType, int requiredAmount, int depth,
             HashSet<int> recursion)
         {
@@ -859,9 +775,9 @@ namespace OriaAI.Content.Agents
             recursion.Add(itemType);
             IngredientPlan firstMissingPlan = null;
 
-            // This evaluator is intentionally limited to defensive armor and mining tools.
-            // It follows the live recipe order and shares the executor's condition,
-            // recipe-group alternative and ConsumeIngredient handling.
+            // Match the crafting executor exactly: current live recipes in registry order,
+            // current world/recipe conditions, inventory-aware accepted-group alternative,
+            // ConsumeIngredient hooks, complete reservations and recursive dependencies.
             foreach (RecipeKnowledge knowledge in recipes)
             {
                 if (knowledge == null || knowledge.RecipeIndex < 0 ||
@@ -870,7 +786,8 @@ namespace OriaAI.Content.Agents
 
                 Recipe recipe = Main.recipe[knowledge.RecipeIndex];
                 if (!AgentCraftingSystem.IsRecipeAvailable(recipe) ||
-                    recipe.createItem == null || recipe.createItem.type != itemType)
+                    recipe.createItem == null || recipe.createItem.IsAir ||
+                    recipe.createItem.type != itemType)
                     continue;
 
                 int outputPerCraft = Math.Max(1, recipe.createItem.stack);
@@ -912,7 +829,7 @@ namespace OriaAI.Content.Agents
                     }
 
                     reserved[selectedType] = (int)totalRequired;
-                    IngredientPlan ingredientPlan = EvaluateNonCombatItem(
+                    IngredientPlan ingredientPlan = EvaluateItem(
                         character, selectedType, (int)totalRequired, depth + 1, recursion);
                     score += ingredientPlan.Score;
 
@@ -934,6 +851,8 @@ namespace OriaAI.Content.Agents
                     MissingAmount = firstMissingAmount
                 };
 
+                // The executor tries live recipes in this same order and returns as soon
+                // as one dependency chain is satisfiable. Do the same for planning.
                 if (!hasMissingMaterials)
                 {
                     recursion.Remove(itemType);
