@@ -97,6 +97,8 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
         {
             // Preserve registrations from other mods regardless of mod load order.
             UnregisterHandler("oriaai.vanilla.loot-chest");
+            UnregisterHandler("oriaai.vanilla.open-door");
+            RegisterHandler(new AgentVanillaDoorActionHandler());
             RegisterHandler(new AgentVanillaChestLootHandler());
         }
     }

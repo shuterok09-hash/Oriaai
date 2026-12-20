@@ -853,11 +853,25 @@ namespace OriaAI.Content.Agents
                 }
 
                 _avatar.direction = 1;
+                _avatar.position = new Vector2((doorX - 20) * 16f, doorY * 16f);
+                AgentTileActionResult outOfReach = AgentTileActionSystem.TryExecute(
+                    _avatar, doorX, doorY);
+                Require(outOfReach.Status == AgentTileActionStatus.Rejected &&
+                    TileLoader.IsClosedDoor(Framing.GetTileSafely(doorX, doorY)),
+                    "Stage 5 rejects vanilla door interactions outside Terraria reach");
+
                 _avatar.position = new Vector2(doorX * 16f - _avatar.width - 2f, doorY * 16f);
-                bool opened = InvokeBrain<bool>("TryOpenDoor", 1);
+                AgentTileActionResult doorAction = AgentTileActionSystem.TryExecute(
+                    _avatar, doorX, doorY);
                 Tile after = Framing.GetTileSafely(doorX, doorY);
-                Require(opened && (!after.HasTile || !TileLoader.IsClosedDoor(after)),
-                    "server-side door interaction");
+                Require(doorAction.Succeeded &&
+                    doorAction.HandlerId == "oriaai.vanilla.open-door" &&
+                    (!after.HasTile || !TileLoader.IsClosedDoor(after)),
+                    "Stage 5 opens a vanilla door through the tile-action registry");
+
+                // AgentBrain now plans/chooses the target but no longer mutates the door directly.
+                Require(!InvokeBrain<bool>("TryOpenDoor", 1),
+                    "Stage 2 does not perform a duplicate door interaction after Stage 5 opens it");
             }
             finally
             {
@@ -1140,7 +1154,7 @@ namespace OriaAI.Content.Agents
                     new RuntimeTileActionHandler(externalId, 500)),
                     "Stage 5 accepts a third-party tile-action adapter");
                 AgentTileActionSystem.RegisterBuiltInHandlers();
-                Require(AgentTileActionSystem.HandlerCount == 4,
+                Require(AgentTileActionSystem.HandlerCount == 5,
                     "Stage 5 built-in tile-action registration preserves earlier third-party adapters");
 
                 RuntimeTileActionHandler.LastExecutedId = null;

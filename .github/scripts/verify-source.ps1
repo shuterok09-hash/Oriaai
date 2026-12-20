@@ -26,6 +26,7 @@ $requiredFiles = @(
     'Content/Stages/Stage05_UniversalActions/AgentTileActionContracts.cs',
     'Content/Stages/Stage05_UniversalActions/AgentTileActionSystem.cs',
     'Content/Stages/Stage05_UniversalActions/AgentVanillaChestLootHandler.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentVanillaDoorActionHandler.cs',
     'Content/Stages/Stage05_UniversalActions/AgentBuffConsumableHandler.cs',
     'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs',
     'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs',
@@ -88,6 +89,7 @@ $actionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentItemAc
 $tileActionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentTileActionSystem.cs' -Raw
 $tileActionContracts = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentTileActionContracts.cs' -Raw
 $chestInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaChestLootHandler.cs' -Raw
+$doorInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaDoorActionHandler.cs' -Raw
 $placementHandlers = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs' -Raw
 $buffConsumables = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentBuffConsumableHandler.cs' -Raw
 $stationInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs' -Raw
@@ -194,7 +196,8 @@ $checks = @(
     @{ Name = 'local movement escapes detected hazards'; Text = $navigationBrain; Pattern = 'currentRisk >= WorldNavigationSystem\.CriticalHazardPenalty' },
     @{ Name = 'rope traversal decisions'; Text = $brain; Pattern = 'IsNearRope|_playerUpRequested' },
     @{ Name = 'rope traversal intent works without grounded state'; Text = $navigationBrain; Pattern = 'GetRopeTraversalDirection\(currentY\)' },
-    @{ Name = 'server-authoritative door interaction'; Text = $brain; Pattern = 'WorldGen\.OpenDoor' },
+    @{ Name = 'Stage 2 routes vanilla door intent through Stage 5'; Text = $brain; Pattern = 'AgentTileActionSystem\.TryExecute' },
+    @{ Name = 'Stage 5 opens only vanilla closed doors with reach and tile synchronization'; Text = $doorInteractions; Pattern = 'TileID\.ClosedDoor|IsInTileInteractionRange|WorldGen\.OpenDoor|SendTileSquare' },
     @{ Name = 'server-authoritative grapple launch'; Text = $brain; Pattern = 'TryLaunchGrapple|Main\.projHook' },
     @{ Name = 'surface mount usage'; Text = $brain; Pattern = 'mount\.SetMount' },
     @{ Name = 'standard wing and rocket flight input'; Text = $navigationBrain; Pattern = 'wingTime|rocketTime' },
@@ -228,7 +231,7 @@ $checks = @(
     @{ Name = 'runtime test checks upward rope intent while airborne'; Text = $runtimeTestSystem; Pattern = 'rope traversal chooses upward direction while airborne' },
     @{ Name = 'runtime test checks downward rope intent while airborne'; Text = $runtimeTestSystem; Pattern = 'rope traversal chooses downward direction while airborne' },
     @{ Name = 'runtime test checks rope target stop while airborne'; Text = $runtimeTestSystem; Pattern = 'rope traversal stops at target height' },
-    @{ Name = 'runtime test checks server door interaction'; Text = $runtimeTestSystem; Pattern = 'server-side door interaction' },
+    @{ Name = 'runtime test checks Stage 5 vanilla door range and registry dispatch'; Text = $runtimeTestSystem; Pattern = 'outside Terraria reach.*vanilla door|opens a vanilla door through the tile-action registry' },
     @{ Name = 'runtime test checks buff potion consumption'; Text = $runtimeTestSystem; Pattern = 'personal buff potion is consumed' },
     @{ Name = 'runtime test checks mount activation'; Text = $runtimeTestSystem; Pattern = 'automatic surface mount activation' },
     @{ Name = 'runtime test checks Player inventory capture'; Text = $runtimeTestSystem; Pattern = 'runtime Player inventory changes are captured by the agent' },

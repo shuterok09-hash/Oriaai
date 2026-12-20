@@ -11,7 +11,7 @@ Implemented vanilla adapters:
 - Crafting-station use through Terraria's Player.AdjTiles API. The recipe planner checks the active agent Player's real adjacency state, including vanilla adjacency and ModTile.AdjTiles aliases, rather than approximating range with a fixed tile scan.
 - Positive buff consumables through a dedicated handler; healing potions and debuffs remain with the survival system. AgentBrain delegates successful buff use to the Stage 5 registry, which runs item hooks, applies the buff, consumes according to mod hooks and captures the agent inventory.
 
-Arbitrary containers, doors, mechanisms, traps, modded tiles and unreviewed multi-tile objects remain unsupported and need dedicated adapters and regression fixtures.
+Vanilla closed doors are handled by a dedicated tile adapter with reach validation and server tile synchronization. Arbitrary containers, trapdoors, mechanisms, traps, modded doors/tiles and unreviewed multi-tile objects remain unsupported and need dedicated adapters and regression fixtures.
 
 Fishing is deliberately not simulated by the dedicated server. tModLoader marks important fishing hooks such as ModifyFishingAttempt and CanConsumeBait as local-client-only, and player-owned projectile creation must run on the client that owns the source. A synthetic agent Player is not Main.myPlayer; fabricating that identity or rolling fish drops on the server would bypass vanilla/modded hooks and create incorrect multiplayer behavior. Fishing needs a separate owner-client protocol or supported tModLoader adapter before it can be enabled safely.
 

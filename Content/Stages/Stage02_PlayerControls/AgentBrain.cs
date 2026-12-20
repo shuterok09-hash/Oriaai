@@ -620,30 +620,16 @@ namespace OriaAI.Content.Agents
 
             for (int y = Math.Max(1, topY - 1); y <= Math.Min(Main.maxTilesY - 2, feetY); y++)
             {
-                int x = frontX;
-                if (x < 1 || x >= Main.maxTilesX - 1)
+                if (frontX < 1 || frontX >= Main.maxTilesX - 1)
                     continue;
 
-                Tile tile = Framing.GetTileSafely(x, y);
-                if (!tile.HasTile || !TileLoader.IsClosedDoor(tile))
-                    continue;
-
-                ushort closedType = tile.TileType;
-                WorldGen.OpenDoor(x, y, direction);
-                Tile opened = Framing.GetTileSafely(x, y);
-                if (opened.HasTile && opened.TileType == closedType)
-                {
-                    WorldGen.OpenDoor(x, y, -direction);
-                    opened = Framing.GetTileSafely(x, y);
-                }
-
-                if (opened.HasTile && opened.TileType == closedType)
+                AgentTileActionResult result = AgentTileActionSystem.TryExecute(
+                    _player, frontX, y);
+                if (!result.Succeeded)
                     continue;
 
                 _doorActionTimer = 24;
                 MarkStateDirty();
-                if (Main.netMode == NetmodeID.Server)
-                    NetMessage.SendTileSquare(-1, x, y, 4);
                 return true;
             }
 
