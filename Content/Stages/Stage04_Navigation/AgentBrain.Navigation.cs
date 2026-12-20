@@ -691,8 +691,16 @@ namespace OriaAI.Content.Agents
                         direction, forwardNpcRisk, reverseNpcRisk);
             }
 
-            bool leftLaneSafe = IsSafeDefensiveLane(-1, currentX, currentY, grounded);
-            bool rightLaneSafe = IsSafeDefensiveLane(1, currentX, currentY, grounded);
+            bool needsLaneAssessment =
+                hasNearbyNpcThreat || _defensiveStateMachine.IsDefending;
+            bool leftLaneSafe = true;
+            bool rightLaneSafe = true;
+            if (needsLaneAssessment)
+            {
+                leftLaneSafe = IsSafeDefensiveLane(-1, currentX, currentY, grounded);
+                rightLaneSafe = IsSafeDefensiveLane(1, currentX, currentY, grounded);
+            }
+
             AgentDefensiveDecision defensiveDecision = _defensiveStateMachine.Update(
                 direction,
                 _character.Life,
