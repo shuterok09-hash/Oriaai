@@ -84,7 +84,6 @@ namespace OriaAI.Content.Agents
                 item.shoot <= ProjectileID.None &&
                 item.ammo <= 0 &&
                 item.useAmmo <= 0 &&
-                !item.accessory &&
                 (item.ModItem != null || HasGlobalItemInstance(item));
         }
 
@@ -912,31 +911,36 @@ namespace OriaAI.Content.Agents
             var tags = new Dictionary<int, UtilityAccessoryTags>();
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Boots,
                 "HermesBoots", "FlurryBoots", "SailfishBoots", "SandBoots",
-                "RocketBoots", "SpectreBoots", "LightningBoots", "FrostsparkBoots",
-                "TerrasparkBoots", "AmphibianBoots", "FairyBoots", "HellfireTreads",
-                "FlameWakerBoots", "WaterWalkingBoots", "ObsidianWaterWalkingBoots",
-                "LavaWaders");
+                "DuneriderBoots", "RocketBoots", "SpectreBoots", "LightningBoots",
+                "FrostsparkBoots", "TerrasparkBoots", "AmphibianBoots", "FairyBoots",
+                "HellfireTreads", "FlameWakerBoots", "WaterWalkingBoots",
+                "ObsidianWaterWalkingBoots", "LavaWaders");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Jump,
                 "CloudinaBottle", "BlizzardinaBottle", "SandstorminaBottle",
                 "TsunamiInABottle", "FartinaJar", "BundleofBalloons", "CloudinaBalloon",
-                "BalloonPufferfish", "ShinyRedBalloon", "HoneyBalloon", "FrogLeg");
+                "BalloonPufferfish", "ShinyRedBalloon", "HoneyBalloon",
+                "FrogLeg", "FrogGear", "AmphibianBoots");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.GroundMobility,
                 "Magiluminescence", "AnkletoftheWind", "Tabi", "MasterNinjaGear",
-                "ClimbingClaws", "ShoeSpikes", "TigerClimbingGear");
+                "ClimbingClaws", "ShoeSpikes", "TigerClimbingGear",
+                "IceSkates", "FrogFlipper");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Protection,
                 "WormScarf", "BrainOfConfusion", "FrozenTurtleShell",
                 "CharmofMyths", "CrossNecklace", "StarVeil",
                 "CobaltShield", "ObsidianShield", "AnkhShield",
                 "FrozenShield", "HeroShield", "PaladinsShield", "Shackle");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Immunity,
-                "AnkhCharm", "AnkhShield", "ObsidianShield",
-                "ArcticDivingGear", "MoltenCharm", "LavaWaders",
+                "AnkhCharm", "AnkhShield", "ObsidianShield", "Bezoar", "Vitamins",
+                "Nazar", "ArmorPolish", "TrifoldMap", "FastClock", "Megaphone",
+                "Blindfold", "ArcticDivingGear", "MoltenCharm", "LavaWaders",
                 "TerrasparkBoots");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Regeneration,
                 "BandofRegeneration", "CharmofMyths", "ShinyStone");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Environmental,
-                "ArcticDivingGear", "ObsidianWaterWalkingBoots", "WaterWalkingBoots",
-                "LavaWaders", "MoltenCharm", "TerrasparkBoots");
+                "ArcticDivingGear", "DivingGear", "JellyfishDivingGear",
+                "ObsidianWaterWalkingBoots", "WaterWalkingBoots", "LavaWaders",
+                "MoltenCharm", "TerrasparkBoots", "Flipper", "FrogFlipper",
+                "NeptuneShell", "MoonShell", "IceSkates");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.FallSafety,
                 "LuckyHorseshoe", "BundleofBalloons", "BalloonPufferfish",
                 "ShinyRedBalloon", "HoneyBalloon", "CloudinaBalloon");
@@ -958,6 +962,31 @@ namespace OriaAI.Content.Agents
                 else
                     tags[itemType] = utilityTags;
             }
+        }
+
+        public static bool ValidateVanillaUtilityAccessoryCatalog(out string diagnostic)
+        {
+            foreach (KeyValuePair<int, UtilityAccessoryTags> entry in VanillaUtilityAccessoryTags)
+            {
+                if (entry.Key <= ItemID.None || entry.Key >= ItemLoader.ItemCount ||
+                    entry.Value == UtilityAccessoryTags.None)
+                {
+                    diagnostic = "Invalid utility accessory registry entry for item " + entry.Key + ".";
+                    return false;
+                }
+
+                Item sample = ContentSamples.ItemsByType[entry.Key];
+                if (sample == null || sample.IsAir || !sample.accessory)
+                {
+                    diagnostic = "Utility profile item " + entry.Key +
+                        " is not a loaded accessory in the current content catalog.";
+                    return false;
+                }
+            }
+
+            diagnostic = "Validated " + VanillaUtilityAccessoryTags.Count +
+                " vanilla movement/survival accessory profiles.";
+            return VanillaUtilityAccessoryTags.Count > 0;
         }
 
         private static UtilityAccessoryTags GetUtilityAccessoryTags(int itemType)
@@ -1010,6 +1039,14 @@ namespace OriaAI.Content.Agents
                 left, right, UtilityAccessoryTags.FallSafety, UtilityAccessoryTags.Jump);
             bool fallSafetyAndMobility = HasUtilityTagPair(
                 left, right, UtilityAccessoryTags.FallSafety, UtilityAccessoryTags.GroundMobility);
+            bool mobilityAndJump = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.GroundMobility, UtilityAccessoryTags.Jump);
+            bool immunityAndEnvironmental = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Immunity, UtilityAccessoryTags.Environmental);
+            bool protectionAndFallSafety = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Protection, UtilityAccessoryTags.FallSafety);
+            bool regenerationAndImmunity = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Regeneration, UtilityAccessoryTags.Immunity);
 
             long synergy = 0L;
             if (wingsAndBoots)
@@ -1022,6 +1059,14 @@ namespace OriaAI.Content.Agents
                 synergy += smallerScore * 5L / 100L;
             if (protectionAndRegeneration)
                 synergy += smallerScore * 4L / 100L;
+            if (mobilityAndJump)
+                synergy += smallerScore * 3L / 100L;
+            if (immunityAndEnvironmental)
+                synergy += smallerScore * 3L / 100L;
+            if (regenerationAndImmunity)
+                synergy += smallerScore * 2L / 100L;
+            if (protectionAndFallSafety)
+                synergy += smallerScore * 2L / 100L;
             if (environmentAndWings || environmentAndBoots)
                 synergy += smallerScore * 2L / 100L;
             if (fallSafetyAndJump || fallSafetyAndMobility)
@@ -1568,6 +1613,53 @@ namespace OriaAI.Content.Agents
             long currentScore = GetArmorBuildScore(-1, ItemID.None);
             long candidateScore = GetArmorBuildScore(equipmentSlot, candidateItemType);
             return candidateScore - currentScore;
+        }
+
+        public static bool ValidateVanillaArmorSetCatalog(out string diagnostic)
+        {
+            if (VanillaArmorSetBonuses == null || VanillaArmorSetBonuses.Length == 0)
+            {
+                diagnostic = "The vanilla armor-set registry is empty.";
+                return false;
+            }
+
+            for (int i = 0; i < VanillaArmorSetBonuses.Length; i++)
+            {
+                var set = VanillaArmorSetBonuses[i];
+                if (set.Head <= ItemID.None || set.Body <= ItemID.None || set.Legs <= ItemID.None ||
+                    set.Head >= ItemLoader.ItemCount || set.Body >= ItemLoader.ItemCount ||
+                    set.Legs >= ItemLoader.ItemCount || set.BonusScore <= 0)
+                {
+                    diagnostic = "Invalid vanilla armor-set registry entry at index " + i + ".";
+                    return false;
+                }
+
+                Item head = ContentSamples.ItemsByType[set.Head];
+                Item body = ContentSamples.ItemsByType[set.Body];
+                Item legs = ContentSamples.ItemsByType[set.Legs];
+                if (head == null || head.IsAir || head.headSlot < 0 ||
+                    body == null || body.IsAir || body.bodySlot < 0 ||
+                    legs == null || legs.IsAir || legs.legSlot < 0)
+                {
+                    diagnostic = "Vanilla armor-set entry " + i +
+                        " no longer resolves to head/body/leg slots in the live content catalog.";
+                    return false;
+                }
+
+                for (int previous = 0; previous < i; previous++)
+                {
+                    var earlier = VanillaArmorSetBonuses[previous];
+                    if (earlier.Head == set.Head && earlier.Body == set.Body && earlier.Legs == set.Legs)
+                    {
+                        diagnostic = "Duplicate vanilla armor-set entry at index " + i + ".";
+                        return false;
+                    }
+                }
+            }
+
+            diagnostic = "Validated " + VanillaArmorSetBonuses.Length +
+                " vanilla defensive armor-set variants against the live content catalog.";
+            return true;
         }
 
         public static bool HasCompleteArmorSetBonus(int headType, int bodyType, int legType)
