@@ -1834,6 +1834,64 @@ namespace OriaAI.Content.Agents
             Require(legacyCharacter.CountItem(ItemID.Mushroom) == 5 &&
                 legacyCharacter.GetInventorySlot(0).ItemData == null,
                 "Stage 6 keeps schema v4 scalar inventory saves compatible");
+
+            var damagedItemDataSave = new TagCompound
+            {
+                ["schemaVersion"] = 5,
+                ["inventory"] = new List<int> { 0, ItemID.Mushroom, 5, 0 },
+                ["inventoryItemData"] = new List<TagCompound>
+                {
+                    new TagCompound
+                    {
+                        ["slot"] = 0,
+                        ["item"] = new TagCompound()
+                    }
+                }
+            };
+            var recoveredDamagedItemData = new AgentCharacter();
+            recoveredDamagedItemData.Load(damagedItemDataSave);
+            Require(recoveredDamagedItemData.CountItem(ItemID.Mushroom) == 5 &&
+                recoveredDamagedItemData.GetInventorySlot(0).ItemData == null,
+                "Stage 6 falls back to compact item identity when a saved ItemIO payload is damaged");
+
+            var saveFailureSource = new AgentCharacter();
+            var saveFailureItem = new Item(ItemID.Mushroom, 3);
+            saveFailureItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 1357;
+            Require(saveFailureSource.SetInventorySlot(0, saveFailureItem),
+                "Stage 6 prepares a non-combat item for save-hook failure validation");
+
+            TagCompound fallbackSave = null;
+            bool fallbackSaveCompleted = false;
+            AgentRuntimeTestGlobalItem.ThrowOnSaveForTest = true;
+            try
+            {
+                fallbackSave = saveFailureSource.Save();
+                fallbackSaveCompleted = true;
+            }
+            catch
+            {
+                // The assertion below reports an unexpected save failure.
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.ThrowOnSaveForTest = false;
+            }
+
+            bool compactFallbackPresent = false;
+            bool itemDataExtensionEmpty = false;
+            if (fallbackSave != null)
+            {
+                IList<int> compactInventory = fallbackSave.GetList<int>("inventory");
+                compactFallbackPresent = compactInventory.Count >= 4 &&
+                    compactInventory[0] == 0 &&
+                    compactInventory[1] == ItemID.Mushroom &&
+                    compactInventory[2] == 3;
+                itemDataExtensionEmpty =
+                    fallbackSave.GetList<TagCompound>("inventoryItemData").Count == 0;
+            }
+
+            Require(fallbackSaveCompleted && compactFallbackPresent && itemDataExtensionEmpty,
+                "Stage 6 keeps compact inventory saves working when a mod GlobalItem SaveData hook fails");
         }
 
 
