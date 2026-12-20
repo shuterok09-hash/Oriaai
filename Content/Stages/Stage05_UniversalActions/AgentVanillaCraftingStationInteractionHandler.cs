@@ -12,7 +12,7 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
     public static class AgentVanillaCraftingStationInteractionHandler
     {
         public static bool HasAnyRequiredStation(
-            AgentPlayerAvatar avatar, int[] requiredTileTypes)
+            AgentPlayerAvatar avatar, ushort[] requiredTileTypes)
         {
             if (avatar == null || !avatar.active || avatar.dead || avatar.ghost ||
                 requiredTileTypes == null || requiredTileTypes.Length == 0 ||
@@ -26,9 +26,9 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
             // Do not approximate the station radius with a hand-written tile scan.
             avatar.AdjTiles();
 
-            foreach (int stationType in requiredTileTypes)
+            foreach (ushort stationType in requiredTileTypes)
             {
-                if (stationType < 0 || stationType >= adjacentTiles.Length)
+                if (stationType >= adjacentTiles.Length)
                     continue;
                 if (adjacentTiles[stationType])
                     return true;
