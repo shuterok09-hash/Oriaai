@@ -12,6 +12,7 @@
 - Batch crafting scales every ingredient reservation before mutation, reports the complete material deficit, and propagates inventory/hook failures instead of hiding them as an unavailable recipe.
 - Existing upgrade planning selects the next pickaxe tier and expands recipe dependencies toward gatherable materials.
 - The goal planner compares head/body/leg armor as one defensive build, recognizes documented vanilla armor sets and modded sets through the current tModLoader ModItem.IsArmorSet and GlobalItem.IsArmorSet hooks, and preserves a completed set when a small local defense upgrade would break it.
+- Defensive armor and mining-tool material plans evaluate live recipes in execution order and share recipe availability, inventory-aware ingredient-group alternatives and ConsumeIngredient hooks with the crafting executor.
 - Existing auto-equipment selection equips a stronger available armor piece and keeps the replaced piece in the agent's inventory.
 - Weapon selection compares approximate damage per attack interval, requires compatible ammunition for ammo-dependent weapons, and excludes mana weapons the agent cannot currently use. Auto-equipment leaves unavailable ammo/mana weapons in inventory until their resource requirement is met.
 - A lightweight combat specialization is derived from the currently usable equipped weapon (or the strongest usable weapon before one is equipped). Matching-class weapons receive a modest affinity in weapon selection and auto-equipment; the preference is derived at runtime and adds no save/network fields.
@@ -28,7 +29,7 @@ The dedicated-server suite covers native per-item stack caps (including non-stac
 
 ## Remaining Stage 6 work
 
-- Extend class awareness from weapon affinity to complete armor/set-bonus and accessory-synergy evaluation. Current class-aware weapon planning is a first slice, not a full build optimizer.
-- Evaluate alternate recipes and recipe conditions consistently between planning and execution.
+- Expand vanilla armor-set coverage and add additional dedicated-server fixtures for complex modded armor-set hook combinations.
+- Extend the non-combat recipe planner to more condition-specific defensive armor and mining-tool progression paths.
 - Extend full item-instance persistence to additional item categories with dedicated runtime validation; the current ItemIO slice intentionally covers non-combat items with per-item ModItem/GlobalItem data.
 - Validate long progression runs across world difficulty, evil biome and hardmode transitions.
