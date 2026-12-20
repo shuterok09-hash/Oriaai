@@ -333,10 +333,10 @@ namespace OriaAI.Content.Agents
 
                 if (!identityMatches)
                 {
-                    Item fallback = CreateSafeExtendedItemFallback(
+                    // Never trust a successfully deserialized payload whose
+                    // identity differs from the compact record.
+                    loaded = CreateSafeExtendedItemFallback(
                         savedType, savedStack, savedPrefix);
-                    if (fallback != null)
-                        loaded = fallback;
                 }
 
                 target[start + i] = loaded ?? new Item();
