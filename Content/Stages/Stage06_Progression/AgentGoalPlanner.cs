@@ -36,6 +36,7 @@ namespace OriaAI.Content.Agents
         private sealed class ArmorUpgradeCandidate
         {
             public int ItemType;
+            public int EquipmentSlot;
             public long UpgradeScore;
             public float MaterialScore;
             public IngredientPlan Materials;
