@@ -267,7 +267,8 @@ namespace OriaAI.Content.Agents
                 {
                     Goal = AgentGoalType.CraftUpgrade,
                     GoalItemType = best.ItemType,
-                    Summary = craft.Summary + " Auto-equipped the armor upgrade where it improves the current slot."
+                    Summary = "Armor upgrade: " + craft.Summary +
+                        " Auto-equipped it where it improves the current slot."
                 };
             }
 
@@ -285,8 +286,8 @@ namespace OriaAI.Content.Agents
                 GoalItemType = best.ItemType,
                 TargetX = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationX : -1,
                 TargetY = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationY : -1,
-                Summary = craft.Summary ?? ("Armor upgrade: craft " + armorName +
-                    " at the required station.")
+                Summary = "Armor upgrade: " + (craft.Summary ??
+                    ("craft " + armorName + " at the required station."))
             };
         }
 
