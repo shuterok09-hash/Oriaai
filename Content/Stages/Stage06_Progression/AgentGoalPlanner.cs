@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Terraria;
 using Terraria.ID;
+using Terraria.ModLoader;
 using OriaAI.Content.Knowledge;
 using OriaAI.Content.Systems;
 
@@ -32,6 +33,15 @@ namespace OriaAI.Content.Agents
             public int MissingAmount;
         }
 
+        private sealed class ArmorUpgradeCandidate
+        {
+            public int ItemType;
+            public int EquipmentSlot;
+            public long UpgradeScore;
+            public float MaterialScore;
+            public IngredientPlan Materials;
+        }
+
         public static AgentGoalPlan CreatePlan(
             AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
         {
@@ -41,6 +51,13 @@ namespace OriaAI.Content.Agents
                 TerrariaKnowledgeCatalog.Build();
 
             UpdateProgressionStage(character);
+            character.TryAutoEquipBest();
+
+            AgentGoalPlan armorPlan = CreateArmorUpgradePlan(
+                character, fromTileX, fromTileY);
+            if (armorPlan != null)
+                return armorPlan;
+
             int targetTool = SelectNextPickaxe(character.BestPickaxePower);
             if (targetTool < 0 || targetTool == ItemID.None)
                 return CreateBossGoalPlan(character, fromTileX, fromTileY, agentPlayer);
@@ -180,6 +197,164 @@ namespace OriaAI.Content.Agents
             };
         }
 
+        private static AgentGoalPlan CreateArmorUpgradePlan(
+            AgentCharacter character, int fromTileX, int fromTileY)
+        {
+            ArmorUpgradeCandidate best = null;
+
+            for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+            {
+                Item sample = ContentSamples.ItemsByType[itemType];
+                int equipmentSlot = GetArmorEquipmentSlot(sample);
+                if (equipmentSlot < 0 || sample.vanity || sample.defense <= 0 ||
+                    character.CountItem(itemType) > 0)
+                    continue;
+
+                long currentScore = AgentCharacter.GetEquipmentScoreForSlot(
+                    character.GetEquipmentSlot(equipmentSlot).ItemType, equipmentSlot);
+                long candidateScore = AgentCharacter.GetEquipmentScoreForSlot(
+                    itemType, equipmentSlot);
+                long upgradeScore = candidateScore - currentScore;
+                if (upgradeScore <= 0)
+                    continue;
+
+                IReadOnlyList<RecipeKnowledge> recipes =
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(itemType);
+                if (!HasAvailableRecipe(recipes))
+                    continue;
+
+                IngredientPlan materials = EvaluateItem(
+                    character, itemType, 1, 0, new HashSet<int>());
+                if (materials == null)
+                    continue;
+
+                float materialScore = Math.Max(0.1f, materials.Score);
+                float priority = (float)upgradeScore / materialScore;
+                float bestPriority = best == null
+                    ? float.MinValue
+                    : (float)best.UpgradeScore / Math.Max(0.1f, best.MaterialScore);
+
+                if (priority <= bestPriority)
+                    continue;
+
+                best = new ArmorUpgradeCandidate
+                {
+                    ItemType = itemType,
+                    EquipmentSlot = equipmentSlot,
+                    UpgradeScore = upgradeScore,
+                    MaterialScore = materialScore,
+                    Materials = materials
+                };
+            }
+
+            if (best == null)
+                return null;
+
+            string armorName = Lang.GetItemNameValue(best.ItemType);
+            if (best.Materials.MissingItemType > ItemID.None)
+            {
+                return CreateArmorMaterialGoal(
+                    best.ItemType, best.Materials.MissingItemType,
+                    best.Materials.MissingAmount, fromTileX, fromTileY);
+            }
+
+            AgentCraftResult craft = AgentCraftingSystem.TryCraftDependencyStep(
+                character, best.ItemType, fromTileX, fromTileY);
+            if (craft.Kind == AgentCraftResultKind.Crafted)
+            {
+                character.TryAutoEquipBest();
+                return new AgentGoalPlan
+                {
+                    Goal = AgentGoalType.CraftUpgrade,
+                    GoalItemType = best.ItemType,
+                    Summary = craft.Summary + " Auto-equipped the armor upgrade where it improves the current slot."
+                };
+            }
+
+            if (craft.Kind == AgentCraftResultKind.MissingMaterials &&
+                craft.MissingItemType > ItemID.None)
+            {
+                return CreateArmorMaterialGoal(
+                    best.ItemType, craft.MissingItemType, craft.MissingAmount,
+                    fromTileX, fromTileY);
+            }
+
+            return new AgentGoalPlan
+            {
+                Goal = AgentGoalType.CraftUpgrade,
+                GoalItemType = best.ItemType,
+                TargetX = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationX : -1,
+                TargetY = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationY : -1,
+                Summary = craft.Summary ?? ("Armor upgrade: craft " + armorName +
+                    " at the required station.")
+            };
+        }
+
+        private static int GetArmorEquipmentSlot(Item item)
+        {
+            if (item == null)
+                return -1;
+            if (item.headSlot >= 0)
+                return 0;
+            if (item.bodySlot >= 0)
+                return 1;
+            if (item.legSlot >= 0)
+                return 2;
+            return -1;
+        }
+
+        private static bool HasAvailableRecipe(IReadOnlyList<RecipeKnowledge> recipes)
+        {
+            if (recipes == null)
+                return false;
+
+            foreach (RecipeKnowledge knowledge in recipes)
+            {
+                if (knowledge == null || knowledge.RecipeIndex < 0 ||
+                    knowledge.RecipeIndex >= Recipe.numRecipes)
+                    continue;
+
+                Recipe recipe = Main.recipe[knowledge.RecipeIndex];
+                if (recipe != null && !recipe.Disabled && RecipeLoader.RecipeAvailable(recipe))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static AgentGoalPlan CreateArmorMaterialGoal(
+            int armorItemType, int materialType, int amount, int fromTileX, int fromTileY)
+        {
+            int targetX = -1;
+            int targetY = -1;
+            if (WorldKnowledgeSystem.TryFindNearestOre(
+                materialType, fromTileX, fromTileY, out WorldResourceLocation ore))
+            {
+                targetX = ore.X;
+                targetY = ore.Y;
+            }
+            else if (WorldKnowledgeSystem.TryFindNearestChestWithItem(
+                materialType, fromTileX, fromTileY, out int chestX, out int chestY))
+            {
+                targetX = chestX;
+                targetY = chestY;
+            }
+
+            int safeAmount = Math.Max(1, amount);
+            return new AgentGoalPlan
+            {
+                Goal = AgentGoalType.GatherResource,
+                GoalItemType = materialType,
+                GatherAmount = safeAmount,
+                TargetX = targetX,
+                TargetY = targetY,
+                Summary = "Armor upgrade: gather " + safeAmount + " " +
+                    Lang.GetItemNameValue(materialType) + " to craft " +
+                    Lang.GetItemNameValue(armorItemType) +
+                    (targetX >= 0 ? " · world target " + targetX + "," + targetY : " · explore for this material")
+            };
+        }
+
         private static int SelectNextPickaxe(int currentPower)
         {
             if (!Main.hardMode)
@@ -310,7 +485,13 @@ namespace OriaAI.Content.Agents
             IngredientPlan bestRecipePlan = null;
             foreach (RecipeKnowledge recipe in recipes)
             {
-                if (recipe == null || recipe.OutputStack <= 0)
+                if (recipe == null || recipe.OutputStack <= 0 ||
+                    recipe.RecipeIndex < 0 || recipe.RecipeIndex >= Recipe.numRecipes)
+                    continue;
+
+                Recipe liveRecipe = Main.recipe[recipe.RecipeIndex];
+                if (liveRecipe == null || liveRecipe.Disabled ||
+                    !RecipeLoader.RecipeAvailable(liveRecipe))
                     continue;
 
                 int craftCount = (missing + recipe.OutputStack - 1) / recipe.OutputStack;
