@@ -630,21 +630,20 @@ namespace OriaAI.Content.Agents
 
             int remaining = Math.Min(item.stack, InventorySlotCount * itemMaxStack);
             int original = remaining;
-            Item template = item.Clone();
 
-            // Do not merge per-entity mod data into another stack. Keeping each
-            // serialized instance separate is safer than silently losing state.
+            // This overload takes ownership of the supplied post-hook Item.
+            // Keep the original instance in the final slot so its exact ModItem/
+            // GlobalItem state survives; only clone when a stack must be split.
+            // Each per-entity data-bearing stack remains isolated (never merged).
             for (int i = 0; i < _inventory.Length && remaining > 0; i++)
             {
                 if (!_inventory[i].IsEmpty)
                     continue;
 
                 int accepted = Math.Min(remaining, itemMaxStack);
-                template.stack = accepted;
-                _inventory[i] = new AgentItemStack(template);
-                // Clone once from the source Item. Re-cloning a per-entity GlobalItem
-                // can lose its registered instance on some tModLoader item paths.
-                template = item.Clone();
+                Item stored = remaining > accepted ? item.Clone() : item;
+                stored.stack = accepted;
+                _inventory[i] = new AgentItemStack(stored);
                 remaining -= accepted;
             }
 
