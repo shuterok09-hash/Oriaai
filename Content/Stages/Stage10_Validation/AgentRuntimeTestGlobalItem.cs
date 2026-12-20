@@ -19,6 +19,7 @@ namespace OriaAI.Content.Agents
         public static int RejectAccessorySlotItemType = ItemID.None;
         public static int RejectAccessoryPairFirst = ItemID.None;
         public static int RejectAccessoryPairSecond = ItemID.None;
+        public static bool RejectAccessoryPairOnlyInFirstDirection;
         public static bool EnableArmorSetBonusTest;
 
         public override bool InstancePerEntity => true;
@@ -51,9 +52,9 @@ namespace OriaAI.Content.Agents
                 return string.Empty;
 
             return head.type == ItemID.WoodHelmet &&
-                body.type == ItemID.WoodBreastplate &&
+                body.type == ItemID.CopperChainmail &&
                 legs.type == ItemID.WoodGreaves
-                ? "OriaAI.Stage6.TestWoodSet"
+                ? "OriaAI.Stage6.TestMixedArmorSet"
                 : string.Empty;
         }
 
@@ -73,7 +74,9 @@ namespace OriaAI.Content.Agents
                 incomingItem.type == RejectAccessoryPairSecond;
             bool reverse = equippedItem.type == RejectAccessoryPairSecond &&
                 incomingItem.type == RejectAccessoryPairFirst;
-            return !direct && !reverse;
+            return RejectAccessoryPairOnlyInFirstDirection
+                ? !direct
+                : !direct && !reverse;
         }
 
         public override void SaveData(Item item, TagCompound tag)

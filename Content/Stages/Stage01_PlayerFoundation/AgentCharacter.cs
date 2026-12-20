@@ -777,7 +777,9 @@ namespace OriaAI.Content.Agents
                         continue;
 
                     Item sample = ContentSamples.ItemsByType[stack.ItemType];
-                    if (sample == null || sample.vanity)
+                    if (sample == null || sample.vanity ||
+                        (sample.expertOnly && !Main.expertMode) ||
+                        (sample.masterOnly && !Main.masterMode))
                         continue;
 
                     if (sample.damage > 0 && !sample.consumable && sample.ammo <= 0 &&
@@ -845,7 +847,9 @@ namespace OriaAI.Content.Agents
                 return false;
 
             Item candidate = new Item(itemType);
-            if (candidate == null || candidate.IsAir || !candidate.accessory || candidate.vanity)
+            if (candidate == null || candidate.IsAir || !candidate.accessory || candidate.vanity ||
+                (candidate.expertOnly && !Main.expertMode) ||
+                (candidate.masterOnly && !Main.masterMode))
                 return false;
 
             if (player != null && !player.IsItemSlotUnlockedAndUsable(equipmentSlot))
@@ -861,13 +865,13 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 Item equippedItem = _equipment[otherSlot].CreateItem();
-                if ((equippedItem.type == candidate.type &&
-                     equippedItem.prefix == candidate.prefix) ||
+                if (equippedItem.type == candidate.type ||
                     (equippedItem.wingSlot > 0 && candidate.wingSlot > 0))
                     return false;
 
                 if (player != null &&
-                    !ItemLoader.CanAccessoryBeEquippedWith(player, equippedItem, candidate))
+                    (!ItemLoader.CanAccessoryBeEquippedWith(player, equippedItem, candidate) ||
+                     !ItemLoader.CanAccessoryBeEquippedWith(player, candidate, equippedItem)))
                     return false;
             }
 
@@ -1233,9 +1237,7 @@ namespace OriaAI.Content.Agents
             (ItemID.ShadewoodHelmet, ItemID.ShadewoodBreastplate, ItemID.ShadewoodGreaves, 100000L),
 
             // Pre-Hardmode defensive and utility sets.
-            (ItemID.ShadowHelmet, ItemID.ShadowScalemail, ItemID.ShadowGreaves, 200000L),
             (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves, 200000L),
-            (ItemID.NecroHelmet, ItemID.NecroBreastplate, ItemID.NecroGreaves, 150000L),
             (ItemID.JungleHat, ItemID.JungleShirt, ItemID.JunglePants, 150000L),
             (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings, 150000L),
             (ItemID.CrimsonHelmet, ItemID.CrimsonScalemail, ItemID.CrimsonGreaves, 450000L),
@@ -1272,10 +1274,6 @@ namespace OriaAI.Content.Agents
             (ItemID.ChlorophyteVisor, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
 
             // Later progression sets.
-            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 850000L),
-            (ItemID.HallowedHelmet, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 850000L),
-            (ItemID.HallowedHeadgear, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 850000L),
-            (ItemID.HallowedHood, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 850000L),
             (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings, 950000L),
             (ItemID.BeetleHelmet, ItemID.BeetleScaleMail, ItemID.BeetleLeggings, 250000L),
             (ItemID.BeetleHelmet, ItemID.BeetleShell, ItemID.BeetleLeggings, 1400000L),
@@ -1312,6 +1310,12 @@ namespace OriaAI.Content.Agents
                 new[] { "SnowHood", "PinkSnowHood" },
                 new[] { "SnowCoat", "PinkSnowCoat" },
                 new[] { "SnowPants", "PinkSnowPants" }, 300000L);
+
+            // Ash Wood is a full vanilla armor family introduced in later Terraria versions.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "AshWoodHelmet" },
+                new[] { "AshWoodBreastplate" },
+                new[] { "AshWoodGreaves" }, 350000L);
 
             // Early wood tiers and their matching defensive pieces.
             AddVanillaArmorSetFamily(sets,
@@ -1496,15 +1500,35 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 int ownedPieces = 1;
-                if (equipmentSlot != 0 && OwnsArmorPiece(0, set.Head))
-                    ownedPieces++;
-                if (equipmentSlot != 1 && OwnsArmorPiece(1, set.Body))
-                    ownedPieces++;
-                if (equipmentSlot != 2 && OwnsArmorPiece(2, set.Legs))
-                    ownedPieces++;
+                int equippedOtherPieces = 0;
+                if (equipmentSlot != 0)
+                {
+                    if (OwnsArmorPiece(0, set.Head))
+                        ownedPieces++;
+                    if (_equipment[0].ItemType == set.Head)
+                        equippedOtherPieces++;
+                }
+                if (equipmentSlot != 1)
+                {
+                    if (OwnsArmorPiece(1, set.Body))
+                        ownedPieces++;
+                    if (_equipment[1].ItemType == set.Body)
+                        equippedOtherPieces++;
+                }
+                if (equipmentSlot != 2)
+                {
+                    if (OwnsArmorPiece(2, set.Legs))
+                        ownedPieces++;
+                    if (_equipment[2].ItemType == set.Legs)
+                        equippedOtherPieces++;
+                }
+
+                // When both companion pieces are already equipped, the full-set
+                // bonus is present in GetArmorBuildUpgradeScore. Do not count it twice.
+                if (equippedOtherPieces >= 2)
+                    continue;
 
                 // A lone candidate does not justify pursuing a complete set.
-                // Requiring a second piece avoids chasing unrelated set recipes.
                 if (ownedPieces < 2)
                     continue;
 
@@ -1552,18 +1576,6 @@ namespace OriaAI.Content.Agents
                     return true;
             }
 
-            // Ancient Shadow armor pieces are interchangeable with their modern
-            // counterparts and still complete the same vanilla set.
-            if ((headType == ItemID.ShadowHelmet || headType == ItemID.AncientShadowHelmet) &&
-                (bodyType == ItemID.ShadowScalemail || bodyType == ItemID.AncientShadowScalemail) &&
-                (legType == ItemID.ShadowGreaves || legType == ItemID.AncientShadowGreaves))
-                return true;
-
-            // Snow and Pink Snow pieces are interchangeable in all three slots.
-            if (IsSnowArmorHead(headType) && IsSnowArmorBody(bodyType) &&
-                IsSnowArmorLegs(legType))
-                return true;
-
             Item headItem = ContentSamples.ItemsByType[headType];
             Item bodyItem = ContentSamples.ItemsByType[bodyType];
             Item legsItem = ContentSamples.ItemsByType[legType];
@@ -1593,28 +1605,8 @@ namespace OriaAI.Content.Agents
                     return set.BonusScore;
             }
 
-            if ((headType == ItemID.ShadowHelmet || headType == ItemID.AncientShadowHelmet) &&
-                (bodyType == ItemID.ShadowScalemail || bodyType == ItemID.AncientShadowScalemail) &&
-                (legType == ItemID.ShadowGreaves || legType == ItemID.AncientShadowGreaves))
-                return 200000L;
-
-            // This set grants immunity to Chilled and Frozen; mixing Snow and
-            // Pink Snow pieces still completes the same set bonus.
-            if (IsSnowArmorHead(headType) && IsSnowArmorBody(bodyType) &&
-                IsSnowArmorLegs(legType))
-                return 300000L;
-
             return 0L;
         }
-
-        private static bool IsSnowArmorHead(int itemType) =>
-            itemType == ItemID.SnowHood || itemType == ItemID.PinkSnowHood;
-
-        private static bool IsSnowArmorBody(int itemType) =>
-            itemType == ItemID.SnowCoat || itemType == ItemID.PinkSnowCoat;
-
-        private static bool IsSnowArmorLegs(int itemType) =>
-            itemType == ItemID.SnowPants || itemType == ItemID.PinkSnowPants;
 
         private long GetArmorBuildScore(int overriddenSlot, int replacementItemType)
         {

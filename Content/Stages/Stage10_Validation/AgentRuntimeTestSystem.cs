@@ -2043,6 +2043,7 @@ namespace OriaAI.Content.Agents
 
             TestStage6ArmorSetRecognition();
             TestStage6AccessoryCombatSynergy();
+            TestStage6UtilityAccessorySynergy();
             TestStage6AccessoryCompatibility();
             TestStage6AlternativeRecipeAndConditionParity();
 
@@ -2171,8 +2172,39 @@ namespace OriaAI.Content.Agents
                 setCharacter.SetEquipmentSlot(2, ItemID.WoodGreaves, 1);
 
                 Require(AgentCharacter.HasCompleteArmorSetBonus(
-                        ItemID.WoodHelmet, ItemID.WoodBreastplate, ItemID.WoodGreaves),
-                    "Stage 6 recognizes a modded GlobalItem armor-set hook in current tModLoader");
+                        ItemID.WoodHelmet, ItemID.CopperChainmail, ItemID.WoodGreaves),
+                    "Stage 6 recognizes a non-vanilla combination through the GlobalItem armor-set hook");
+
+                Require(AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.AshWoodHelmet, ItemID.AshWoodBreastplate, ItemID.AshWoodGreaves),
+                    "Stage 6 recognizes the vanilla Ash Wood armor family");
+
+                Require(AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.AncientShadowHelmet, ItemID.ShadowScalemail, ItemID.AncientShadowGreaves),
+                    "Stage 6 recognizes mixed Ancient and standard Shadow pieces");
+
+                Require(AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.SnowHood, ItemID.PinkSnowCoat, ItemID.SnowPants),
+                    "Stage 6 recognizes mixed Snow and Pink Snow pieces");
+
+                Require(!AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.ApprenticeHat, ItemID.ApprenticeAltShirt, ItemID.ApprenticeTrousers),
+                    "Stage 6 does not mix base and upgraded Old One's Army armor tiers");
+
+                var assemblingCharacter = new AgentCharacter("Stage 6 partial armor set fixture");
+                assemblingCharacter.SetEquipmentSlot(0, ItemID.WoodHelmet, 1);
+                assemblingCharacter.SetInventorySlot(0, ItemID.WoodGreaves, 1);
+                long partialPotential = assemblingCharacter.GetArmorSetAssemblyPotentialScore(
+                    1, ItemID.WoodBreastplate, out int piecesAfterCandidate);
+                Require(partialPotential > 0 && piecesAfterCandidate == 3,
+                    "Stage 6 values the final owned piece of a partially assembled vanilla armor set");
+
+                var alreadyCompletedCharacter = new AgentCharacter("Stage 6 completed armor set fixture");
+                alreadyCompletedCharacter.SetEquipmentSlot(0, ItemID.WoodHelmet, 1);
+                alreadyCompletedCharacter.SetEquipmentSlot(2, ItemID.WoodGreaves, 1);
+                Require(alreadyCompletedCharacter.GetArmorSetAssemblyPotentialScore(
+                        1, ItemID.WoodBreastplate, out _) == 0,
+                    "Stage 6 does not double-count a full-set bonus already present in the build score");
 
                 long brokenSetUpgrade = setCharacter.GetArmorBuildUpgradeScore(
                     0, ItemID.CopperHelmet);
@@ -2239,6 +2271,27 @@ namespace OriaAI.Content.Agents
                 "Stage 6 honors an item's declared DamageType when assigning accessory affinity");
         }
 
+        private static void TestStage6UtilityAccessorySynergy()
+        {
+            Item wings = ContentSamples.ItemsByType[ItemID.AngelWings];
+            Item boots = ContentSamples.ItemsByType[ItemID.HermesBoots];
+            Require(wings != null && wings.accessory && wings.wingSlot > 0 &&
+                boots != null && boots.accessory,
+                "Stage 6 resolves vanilla movement accessories for utility synergy");
+
+            var standalone = new AgentCharacter("Stage 6 standalone wings fixture");
+            long standaloneWingUpgrade =
+                standalone.GetAccessoryLoadoutUpgradeScore(ItemID.AngelWings, 3);
+
+            var movementBuild = new AgentCharacter("Stage 6 movement synergy fixture");
+            movementBuild.SetEquipmentSlot(3, ItemID.HermesBoots, 1);
+            long combinedWingUpgrade =
+                movementBuild.GetAccessoryLoadoutUpgradeScore(ItemID.AngelWings, 4);
+
+            Require(combinedWingUpgrade > standaloneWingUpgrade,
+                "Stage 6 values wings more highly when combined with running boots");
+        }
+
         private static void TestStage6AccessoryCompatibility()
         {
             var slotRejectedCharacter = new AgentCharacter("Stage 6 accessory slot hook fixture");
@@ -2288,6 +2341,59 @@ namespace OriaAI.Content.Agents
             {
                 AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.None;
                 AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.None;
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairOnlyInFirstDirection = false;
+            }
+
+            var duplicateAccessoryCharacter = new AgentCharacter("Stage 6 duplicate prefix fixture");
+            duplicateAccessoryCharacter.SetEquipmentSlot(
+                3, ItemID.LuckyHorseshoe, 1, (byte)PrefixID.Warding);
+            Require(!duplicateAccessoryCharacter.CanEquipAccessoryInSlot(
+                    null, ItemID.LuckyHorseshoe, 4),
+                "Stage 6 rejects duplicate accessories even when their prefixes differ");
+
+            var asymmetricPairCharacter = new AgentCharacter("Stage 6 asymmetric accessory pair fixture");
+            asymmetricPairCharacter.SetEquipmentSlot(3, ItemID.HermesBoots, 1);
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.LuckyHorseshoe;
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.HermesBoots;
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairOnlyInFirstDirection = true;
+            try
+            {
+                Require(!asymmetricPairCharacter.CanEquipAccessoryInSlot(
+                        _avatar, ItemID.LuckyHorseshoe, 4),
+                    "Stage 6 evaluates accessory-pair hooks in both directions");
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.None;
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.None;
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairOnlyInFirstDirection = false;
+            }
+
+            bool originalExpertMode = Main.expertMode;
+            bool originalMasterMode = Main.masterMode;
+            try
+            {
+                Main.expertMode = false;
+                Main.masterMode = false;
+                var expertOnlySample = ContentSamples.ItemsByType[ItemID.WormScarf];
+                Require(expertOnlySample != null && expertOnlySample.expertOnly,
+                    "Stage 6 resolves the Expert-only Worm Scarf fixture");
+                var difficultyCharacter = new AgentCharacter("Stage 6 difficulty equipment fixture");
+                difficultyCharacter.SetInventorySlot(0, ItemID.WormScarf, 1);
+                difficultyCharacter.TryAutoEquipBest();
+                Require(difficultyCharacter.GetEquipmentSlot(3).ItemType != ItemID.WormScarf &&
+                    difficultyCharacter.GetEquipmentSlot(4).ItemType != ItemID.WormScarf &&
+                    difficultyCharacter.GetEquipmentSlot(5).ItemType != ItemID.WormScarf &&
+                    difficultyCharacter.GetEquipmentSlot(6).ItemType != ItemID.WormScarf &&
+                    difficultyCharacter.GetEquipmentSlot(7).ItemType != ItemID.WormScarf &&
+                    difficultyCharacter.GetEquipmentSlot(8).ItemType != ItemID.WormScarf &&
+                    difficultyCharacter.GetEquipmentSlot(9).ItemType != ItemID.WormScarf,
+                    "Stage 6 never equips Expert-only accessories in a normal world");
+            }
+            finally
+            {
+                Main.expertMode = originalExpertMode;
+                Main.masterMode = originalMasterMode;
             }
         }
 

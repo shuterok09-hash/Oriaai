@@ -237,6 +237,8 @@ namespace OriaAI.Content.Agents
                 Item sample = ContentSamples.ItemsByType[itemType];
                 int equipmentSlot = GetArmorEquipmentSlot(sample);
                 if (equipmentSlot < 0 || sample.vanity || sample.defense <= 0 ||
+                    (sample.expertOnly && !Main.expertMode) ||
+                    (sample.masterOnly && !Main.masterMode) ||
                     character.CountItem(itemType) > 0)
                     continue;
 
@@ -359,6 +361,8 @@ namespace OriaAI.Content.Agents
             {
                 Item sample = ContentSamples.ItemsByType[itemType];
                 if (sample == null || !sample.accessory || sample.vanity ||
+                    (sample.expertOnly && !Main.expertMode) ||
+                    (sample.masterOnly && !Main.masterMode) ||
                     character.CountItem(itemType) > 0)
                     continue;
 
