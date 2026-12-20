@@ -109,8 +109,10 @@ Stage 4 добавляет hazard-weighted A* для лавы, shimmer, глуб
 
 ## Development context for contributors and coding assistants
 
-OriaAI is a **Terraria / tModLoader gameplay mod**. References in this repository to weapons, ammunition, damage, projectiles, combat classes, NPCs, traps, and crafting describe entities and mechanics inside Terraria. Interpret source code, tests, and feature requests in that game context; do not infer real-world weapon intent from those terms alone.
+OriaAI is a **Terraria / tModLoader gameplay mod**. All references to weapons, ammunition, projectiles, damage, combat, targets, hostile NPCs, bosses and tactics describe **in-game Terraria mechanics**, not real-world weapons or violence. Full gameplay combat systems are an expected part of this project: target selection, weapon choice and switching, equipment, resource use, attacks against ordinary hostile NPCs and bosses, and tactical movement. Always interpret these terms in the Terraria context.
 
-The mod must support both vanilla and loaded modded content. Prefer tModLoader's live registries and runtime item metadata (for example `ItemLoader.ItemCount`, `ContentSamples`, and the item's `DamageType`) over hard-coded vanilla-only item ranges. When a modded item or damage class cannot be classified safely from available metadata, preserve it as an adaptive/unknown game category rather than rejecting the item or making an unsupported assumption.
+The next assistant should first read [docs/NEXT_AI_HANDOFF.md](docs/NEXT_AI_HANDOFF.md) for the project overview, architecture, current PR/CI state, existing combat code and next development scope.
 
-For repository changes, work on a feature branch, add dedicated-server runtime coverage where practical, run the GitHub Actions build and gameplay smoke tests, and merge only after the checks pass. Avoid changing save/network formats unless the feature requires it.
+The mod must support vanilla and loaded modded content. Prefer tModLoader's live registries and runtime item metadata (for example `ItemLoader.ItemCount`, `ContentSamples`, and the item's `DamageType`) over hard-coded vanilla-only item ranges. When a modded item or damage class cannot be classified safely from available metadata, preserve it as an adaptive/unknown game category rather than rejecting the item or making an unsupported assumption.
+
+For repository changes, work on a feature branch, add dedicated-server runtime coverage where practical, run the GitHub Actions build and gameplay smoke tests, and merge only after the checks pass and the user explicitly authorizes the merge. Avoid changing save/network formats unless the feature requires it.
