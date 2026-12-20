@@ -155,6 +155,7 @@ $checks = @(
     @{ Name = 'runtime test checks soft liquid path costs'; Text = $runtimeTestSystem; Pattern = 'deep honey adds a soft movement cost|deep water remains traversable with a soft cost' },
     @{ Name = 'runtime test checks disabled and wired hazards'; Text = $runtimeTestSystem; Pattern = 'actuated spikes are treated as disabled hazards|wired trap tiles receive an additional route penalty' },
     @{ Name = 'runtime test checks dynamic wire, damage and blockage memory'; Text = $runtimeTestSystem; Pattern = 'recent wire activation creates a temporary dynamic hazard|damage location is remembered temporarily|stuck location is temporarily discouraged' },
+    @{ Name = 'runtime test checks weighted A star detours around lava'; Text = $runtimeTestSystem; Pattern = 'weighted A star selects a longer safe corridor instead of the lava cell' },
     @{ Name = 'runtime test checks moving hostile projectile avoidance'; Text = $runtimeTestSystem; Pattern = 'short-horizon hostile projectile path is treated as a navigation hazard' },
     @{ Name = 'runtime test checks safe respawn selection'; Text = $runtimeTestSystem; Pattern = 'respawn search avoids solid and critical-hazard cells|respawn search chooses an active solid landing support' },
     @{ Name = 'runtime test checks A star retry throttling'; Text = $runtimeTestSystem; Pattern = 'empty route waits for retry cooldown instead of rerunning A star' },
