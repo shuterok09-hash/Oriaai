@@ -219,7 +219,10 @@ namespace OriaAI.Content.Agents
             int originX = Math.Max(20, Math.Min(Main.maxTilesX - 45, Main.spawnTileX + 70));
             int feetY = Math.Max(15, Math.Min(Main.maxTilesY - 20, Main.spawnTileY - 8));
             int leftEdge = originX - 12;
-            int rightEdge = originX + 36;
+            // The simulation runs 360 native Player ticks; keep the lower runway
+            // longer than the full travel distance so the final assertion measures
+            // landing, not walking off the far end of the test fixture.
+            int rightEdge = Math.Min(Main.maxTilesX - 10, originX + 200);
             var snapshots = new List<TileSnapshot>();
             for (int x = leftEdge - 2; x <= rightEdge + 2; x++)
                 for (int y = feetY - 5; y <= feetY + 7; y++)
