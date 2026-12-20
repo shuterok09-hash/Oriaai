@@ -1,0 +1,53 @@
+using System.IO;
+using Terraria;
+using Terraria.ID;
+using Terraria.ModLoader;
+using Terraria.ModLoader.IO;
+
+namespace OriaAI.Content.Agents
+{
+    /// <summary>
+    /// Test-only per-entity metadata used to verify non-combat GlobalItem
+    /// persistence through the agent character and ItemIO save/network paths.
+    /// </summary>
+    public sealed class AgentRuntimeTestGlobalItem : GlobalItem
+    {
+        public int PersistenceMarker;
+
+        public override bool InstancePerEntity => true;
+
+        public override bool AppliesToEntity(Item entity, bool lateInstantiation)
+        {
+            return entity != null && entity.type == ItemID.Mushroom;
+        }
+
+        public override GlobalItem Clone(Item from, Item to)
+        {
+            var clone = (AgentRuntimeTestGlobalItem)MemberwiseClone();
+            return clone;
+        }
+
+        public override void SaveData(Item item, TagCompound tag)
+        {
+            if (PersistenceMarker != 0)
+                tag["oriaAiTestPersistenceMarker"] = PersistenceMarker;
+        }
+
+        public override void LoadData(Item item, TagCompound tag)
+        {
+            PersistenceMarker = tag.ContainsKey("oriaAiTestPersistenceMarker")
+                ? tag.GetInt("oriaAiTestPersistenceMarker")
+                : 0;
+        }
+
+        public override void NetSend(Item item, BinaryWriter writer)
+        {
+            writer.Write(PersistenceMarker);
+        }
+
+        public override void NetReceive(Item item, BinaryReader reader)
+        {
+            PersistenceMarker = reader.ReadInt32();
+        }
+    }
+}
