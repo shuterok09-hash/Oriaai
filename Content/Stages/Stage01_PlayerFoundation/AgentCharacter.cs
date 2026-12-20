@@ -763,12 +763,6 @@ namespace OriaAI.Content.Agents
 
         public int TryAutoEquipBest(Player player)
         {
-            int armorChanges = TryAutoEquipBestArmor(player);
-            return armorChanges + TryAutoEquipBestNonArmor(player);
-        }
-
-        private int TryAutoEquipBestNonArmor(Player player)
-        {
             int changes = 0;
             for (int pass = 0; pass < EquipmentSlotCount; pass++)
             {
@@ -791,23 +785,26 @@ namespace OriaAI.Content.Agents
                         continue;
 
                     int equipmentSlot = GetPreferredEquipmentSlot(sample);
-                    if (equipmentSlot < 0 || equipmentSlot <= 2)
+                    if (equipmentSlot < 0)
                         continue;
 
-                    if (sample.accessory && equipmentSlot == 3)
+                    if (sample.accessory)
                     {
-                        int weakestSlot = 3;
-                        long weakestScore = long.MaxValue;
-                        for (int candidate = 3; candidate <= 9; candidate++)
+                        for (int candidateSlot = 3; candidateSlot <= 9; candidateSlot++)
                         {
-                            long currentScore = GetEquipmentScore(_equipment[candidate].ItemType, candidate);
-                            if (currentScore < weakestScore)
+                            if (!CanEquipAccessoryInSlot(player, stack.ItemType, candidateSlot))
+                                continue;
+
+                            long upgrade = GetAccessoryLoadoutScore(stack.ItemType) -
+                                GetAccessoryLoadoutScore(_equipment[candidateSlot].ItemType);
+                            if (upgrade > bestUpgrade)
                             {
-                                weakestScore = currentScore;
-                                weakestSlot = candidate;
+                                bestUpgrade = upgrade;
+                                bestInventorySlot = inventorySlot;
+                                bestEquipmentSlot = candidateSlot;
                             }
                         }
-                        equipmentSlot = weakestSlot;
+                        continue;
                     }
 
                     long candidateScore = equipmentSlot == 10
@@ -816,10 +813,10 @@ namespace OriaAI.Content.Agents
                     long currentEquipmentScore = equipmentSlot == 10
                         ? GetWeaponLoadoutScore(_equipment[equipmentSlot].ItemType)
                         : GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot);
-                    long upgrade = candidateScore - currentEquipmentScore;
-                    if (upgrade > bestUpgrade)
+                    long upgradeScore = candidateScore - currentEquipmentScore;
+                    if (upgradeScore > bestUpgrade)
                     {
-                        bestUpgrade = upgrade;
+                        bestUpgrade = upgradeScore;
                         bestInventorySlot = inventorySlot;
                         bestEquipmentSlot = equipmentSlot;
                     }
@@ -837,6 +834,98 @@ namespace OriaAI.Content.Agents
             }
 
             return changes;
+        }
+
+        public bool CanEquipAccessoryInSlot(Player player, int itemType, int equipmentSlot)
+        {
+            if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount ||
+                equipmentSlot < 3 || equipmentSlot > 9)
+                return false;
+
+            Item candidate = ContentSamples.ItemsByType[itemType];
+            if (candidate == null || !candidate.accessory || candidate.vanity)
+                return false;
+
+            if (player != null &&
+                !ItemLoader.CanEquipAccessory(player, candidate, equipmentSlot, false))
+                return false;
+
+            for (int otherSlot = 3; otherSlot <= 9; otherSlot++)
+            {
+                if (otherSlot == equipmentSlot || _equipment[otherSlot].IsEmpty || player == null)
+                    continue;
+
+                Item equippedItem = _equipment[otherSlot].CreateItem();
+                if (!ItemLoader.CanAccessoryBeEquippedWith(player, equippedItem, candidate))
+                    return false;
+            }
+
+            return true;
+        }
+
+        public long GetAccessoryLoadoutScore(int itemType) =>
+            GetAccessoryLoadoutScoreForItem(itemType, PreferredCombatClass);
+
+        public static long GetAccessoryLoadoutScoreForItem(
+            int itemType, AgentCombatClass preferredCombatClass)
+        {
+            long score = GetEquipmentScore(itemType, 3);
+            if (score <= 0 || preferredCombatClass == AgentCombatClass.Adaptive)
+                return score;
+
+            AgentCombatClass accessoryClass = GetCombatClassForAccessory(
+                itemType > ItemID.None && itemType < ItemLoader.ItemCount
+                    ? ContentSamples.ItemsByType[itemType]
+                    : null);
+
+            if (accessoryClass == AgentCombatClass.Adaptive)
+                return score;
+
+            return accessoryClass == preferredCombatClass
+                ? score * 115L / 100L
+                : score * 90L / 100L;
+        }
+
+        public static AgentCombatClass GetCombatClassForAccessory(Item item)
+        {
+            if (item == null || !item.accessory)
+                return AgentCombatClass.Adaptive;
+
+            if (item.DamageType == DamageClass.Melee ||
+                item.DamageType == DamageClass.MeleeNoSpeed)
+                return AgentCombatClass.Melee;
+            if (item.DamageType == DamageClass.Ranged)
+                return AgentCombatClass.Ranged;
+            if (item.DamageType == DamageClass.Magic)
+                return AgentCombatClass.Magic;
+            if (item.DamageType == DamageClass.Summon)
+                return AgentCombatClass.Summon;
+
+            switch (item.type)
+            {
+                case ItemID.WarriorEmblem:
+                case ItemID.MechanicalGlove:
+                case ItemID.FireGauntlet:
+                    return AgentCombatClass.Melee;
+
+                case ItemID.RangerEmblem:
+                case ItemID.SniperScope:
+                case ItemID.MagicQuiver:
+                    return AgentCombatClass.Ranged;
+
+                case ItemID.SorcererEmblem:
+                case ItemID.CelestialEmblem:
+                    return AgentCombatClass.Magic;
+
+                case ItemID.SummonerEmblem:
+                case ItemID.PygmyNecklace:
+                case ItemID.NecromanticScroll:
+                case ItemID.PapyrusScarab:
+                    return AgentCombatClass.Summon;
+
+                default:
+                    return AgentCombatClass.Adaptive;
+            }
         }
 
         public int TryAutoEquipBestArmor(Player player)

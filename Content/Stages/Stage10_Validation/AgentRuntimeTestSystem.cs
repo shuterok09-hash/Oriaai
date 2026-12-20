@@ -2042,6 +2042,8 @@ namespace OriaAI.Content.Agents
                 "Stage 6 plans materials or crafting for a craftable armor upgrade before continuing pickaxe progression");
 
             TestStage6ArmorSetRecognition();
+            TestStage6AccessoryCombatSynergy();
+            TestStage6AccessoryCompatibility();
             TestStage6AlternativeRecipeAndConditionParity();
 
             var accessoryPlannerCharacter = new AgentCharacter();
@@ -2192,128 +2194,217 @@ namespace OriaAI.Content.Agents
             }
         }
 
+        private static void TestStage6AccessoryCombatSynergy()
+        {
+            Item warrior = ContentSamples.ItemsByType[ItemID.WarriorEmblem];
+            Item ranger = ContentSamples.ItemsByType[ItemID.RangerEmblem];
+            Item sorcerer = ContentSamples.ItemsByType[ItemID.SorcererEmblem];
+            Item summoner = ContentSamples.ItemsByType[ItemID.SummonerEmblem];
+
+            Require(warrior != null && ranger != null && sorcerer != null && summoner != null &&
+                warrior.accessory && ranger.accessory && sorcerer.accessory && summoner.accessory,
+                "Stage 6 resolves the vanilla melee, ranged, magic and summon emblems");
+
+            Require(AgentCharacter.GetCombatClassForAccessory(warrior) == AgentCombatClass.Melee &&
+                AgentCharacter.GetCombatClassForAccessory(ranger) == AgentCombatClass.Ranged &&
+                AgentCharacter.GetCombatClassForAccessory(sorcerer) == AgentCombatClass.Magic &&
+                AgentCharacter.GetCombatClassForAccessory(summoner) == AgentCombatClass.Summon,
+                "Stage 6 maps class-specific accessories to the four vanilla combat specializations");
+
+            long meleeMatch = AgentCharacter.GetAccessoryLoadoutScoreForItem(
+                ItemID.WarriorEmblem, AgentCombatClass.Melee);
+            long meleeMismatch = AgentCharacter.GetAccessoryLoadoutScoreForItem(
+                ItemID.WarriorEmblem, AgentCombatClass.Ranged);
+            Require(meleeMatch > meleeMismatch,
+                "Stage 6 scores a class-aligned accessory above the same accessory on an off-class build");
+
+            var meleeBuild = new AgentCharacter("Stage 6 melee accessory synergy fixture");
+            meleeBuild.SetEquipmentSlot(10, ItemID.CopperShortsword, 1);
+            meleeBuild.SetInventorySlot(0, ItemID.RangerEmblem, 1);
+            meleeBuild.SetInventorySlot(1, ItemID.WarriorEmblem, 1);
+            int changes = meleeBuild.TryAutoEquipBest(_avatar);
+            Require(meleeBuild.PreferredCombatClass == AgentCombatClass.Melee &&
+                changes >= 1 &&
+                meleeBuild.GetEquipmentSlot(3).ItemType == ItemID.WarriorEmblem,
+                "Stage 6 auto-equipment selects the melee-aligned emblem before an off-class alternative");
+
+            Item moddedAccessory = new Item(ItemID.WarriorEmblem);
+            moddedAccessory.DamageType = DamageClass.Ranged;
+            Require(AgentCharacter.GetCombatClassForAccessory(moddedAccessory) == AgentCombatClass.Ranged,
+                "Stage 6 honors an item's declared DamageType when assigning accessory affinity");
+        }
+
+        private static void TestStage6AccessoryCompatibility()
+        {
+            var slotRejectedCharacter = new AgentCharacter("Stage 6 accessory slot hook fixture");
+            slotRejectedCharacter.SetInventorySlot(0, ItemID.LuckyHorseshoe, 1);
+            AgentRuntimeTestGlobalItem.RejectAccessorySlotItemType = ItemID.LuckyHorseshoe;
+            try
+            {
+                int changes = slotRejectedCharacter.TryAutoEquipBest(_avatar);
+                Require(changes == 0 &&
+                    slotRejectedCharacter.GetEquipmentSlot(3).IsEmpty &&
+                    slotRejectedCharacter.GetEquipmentSlot(9).IsEmpty,
+                    "Stage 6 respects ModItem/GlobalItem accessory slot restrictions");
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.RejectAccessorySlotItemType = ItemID.None;
+            }
+
+            var pairRejectedCharacter = new AgentCharacter("Stage 6 accessory pair hook fixture");
+            pairRejectedCharacter.SetInventorySlot(0, ItemID.LuckyHorseshoe, 1);
+            pairRejectedCharacter.SetInventorySlot(1, ItemID.HermesBoots, 1);
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.LuckyHorseshoe;
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.HermesBoots;
+            try
+            {
+                pairRejectedCharacter.TryAutoEquipBest(_avatar);
+                int equippedAccessories = 0;
+                for (int slot = 3; slot <= 9; slot++)
+                {
+                    if (!pairRejectedCharacter.GetEquipmentSlot(slot).IsEmpty)
+                        equippedAccessories++;
+                }
+
+                Require(equippedAccessories == 1,
+                    "Stage 6 respects bidirectional accessory-pair compatibility hooks");
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.None;
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.None;
+            }
+        }
+
         private static void TestStage6AlternativeRecipeAndConditionParity()
         {
-            Recipe groupRecipe = null;
-            int targetItemType = ItemID.None;
+            Recipe selectedRecipe = null;
+            int outputType = ItemID.None;
             int alternativeIngredientType = ItemID.None;
             int baseIngredientType = ItemID.None;
-            int scannedRecipes = 0;
-            int nonCombatRecipes = 0;
-            int recipesWithGroups = 0;
-            int acceptedPairs = 0;
+            int ingredientAmount = 0;
+            int ingredientIndex = -1;
 
-            for (int recipeIndex = 0; recipeIndex < Recipe.numRecipes; recipeIndex++)
+            // Do not assume Work Bench (or any single recipe) uses a RecipeGroup.
+            // Find the first live, non-combat output whose first available recipe
+            // genuinely accepts an alternative item registered in a group.
+            foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.AllRecipes)
             {
-                Recipe recipe = Main.recipe[recipeIndex];
+                if (knowledge == null || knowledge.RecipeIndex < 0 ||
+                    knowledge.RecipeIndex >= Recipe.numRecipes)
+                    continue;
+
+                Recipe recipe = Main.recipe[knowledge.RecipeIndex];
                 if (!AgentCraftingSystem.IsRecipeAvailable(recipe) ||
-                    recipe.createItem == null)
+                    recipe.createItem == null || recipe.createItem.IsAir ||
+                    recipe.createItem.damage > 0 || recipe.createItem.accessory ||
+                    recipe.createItem.ammo > 0 || recipe.createItem.useAmmo > 0)
                     continue;
 
-                scannedRecipes++;
-                Item output = recipe.createItem;
-                bool nonCombatOutput = output.damage <= 0 && output.ammo <= 0 &&
-                    !output.accessory &&
-                    (output.defense > 0 || output.pick > 0 || output.axe > 0 ||
-                     output.hammer > 0 || output.createTile >= 0 || output.createWall >= 0);
-                if (!nonCombatOutput)
-                    continue;
-
-                nonCombatRecipes++;
-                bool recipeIsIndexed = false;
-                foreach (RecipeKnowledge known in
-                    TerrariaKnowledgeCatalog.GetRecipesForOutput(output.type))
+                IReadOnlyList<RecipeKnowledge> outputRecipes =
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(recipe.createItem.type);
+                bool isFirstAvailableRecipe = true;
+                foreach (RecipeKnowledge otherKnowledge in outputRecipes)
                 {
-                    if (known != null && known.RecipeIndex == recipeIndex)
+                    if (otherKnowledge == null || otherKnowledge.RecipeIndex < 0 ||
+                        otherKnowledge.RecipeIndex >= Recipe.numRecipes ||
+                        otherKnowledge.RecipeIndex == knowledge.RecipeIndex)
+                        continue;
+
+                    Recipe other = Main.recipe[otherKnowledge.RecipeIndex];
+                    if (AgentCraftingSystem.IsRecipeAvailable(other))
                     {
-                        recipeIsIndexed = true;
+                        isFirstAvailableRecipe = false;
                         break;
                     }
                 }
 
-                if (!recipeIsIndexed)
+                if (!isFirstAvailableRecipe)
                     continue;
 
-                foreach (Item ingredient in recipe.requiredItem)
+                for (int currentIngredientIndex = 0;
+                    currentIngredientIndex < recipe.requiredItem.Count;
+                    currentIngredientIndex++)
                 {
-                    if (ingredient == null || ingredient.type <= ItemID.None)
+                    Item ingredient = recipe.requiredItem[currentIngredientIndex];
+                    if (ingredient == null || ingredient.type <= ItemID.None || ingredient.stack <= 0)
                         continue;
 
                     foreach (int groupId in recipe.acceptedGroups)
                     {
                         if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup group) ||
-                            group == null)
+                            group == null || !group.ValidItems.Contains(ingredient.type))
                             continue;
 
-                        recipesWithGroups++;
                         foreach (int alternative in group.ValidItems)
                         {
                             if (alternative <= ItemID.None || alternative == ingredient.type ||
-                                alternative >= ItemLoader.ItemCount ||
-                                !recipe.AcceptedByItemGroups(alternative, ingredient.type))
+                                alternative >= ItemLoader.ItemCount)
                                 continue;
 
-                            acceptedPairs++;
-                            Item alternativeItem = ContentSamples.ItemsByType[alternative];
-                            if (alternativeItem == null || alternativeItem.damage > 0 ||
-                                alternativeItem.ammo > 0 || alternativeItem.accessory)
+                            bool usedByAnotherIngredient = false;
+                            for (int otherIndex = 0; otherIndex < recipe.requiredItem.Count; otherIndex++)
+                            {
+                                if (otherIndex != currentIngredientIndex &&
+                                    recipe.requiredItem[otherIndex] != null &&
+                                    recipe.requiredItem[otherIndex].type == alternative)
+                                {
+                                    usedByAnotherIngredient = true;
+                                    break;
+                                }
+                            }
+
+                            if (usedByAnotherIngredient)
                                 continue;
 
-                            groupRecipe = recipe;
-                            targetItemType = output.type;
+                            selectedRecipe = recipe;
+                            outputType = recipe.createItem.type;
                             alternativeIngredientType = alternative;
                             baseIngredientType = ingredient.type;
+                            ingredientAmount = ingredient.stack;
+                            ingredientIndex = currentIngredientIndex;
                             break;
                         }
 
-                        if (alternativeIngredientType > ItemID.None)
+                        if (selectedRecipe != null)
                             break;
                     }
 
-                    if (alternativeIngredientType > ItemID.None)
+                    if (selectedRecipe != null)
                         break;
                 }
 
-                if (alternativeIngredientType > ItemID.None)
+                if (selectedRecipe != null)
                     break;
             }
 
-            Require(groupRecipe != null && targetItemType > ItemID.None &&
-                alternativeIngredientType > ItemID.None,
-                "Stage 6 finds a live non-combat recipe with a registered alternative group " +
-                "(available=" + scannedRecipes + ", nonCombat=" + nonCombatRecipes +
-                ", grouped=" + recipesWithGroups + ", acceptedPairs=" + acceptedPairs + ")");
-            if (groupRecipe != null && alternativeIngredientType > ItemID.None)
+            Require(selectedRecipe != null && alternativeIngredientType > ItemID.None,
+                "Stage 6 discovers an available non-combat recipe with a registered alternative ingredient group");
+            if (selectedRecipe != null && alternativeIngredientType > ItemID.None)
             {
                 var alternativeCharacter = new AgentCharacter("Stage 6 recipe-group fixture");
-                int inventorySlot = 0;
-                foreach (Item ingredient in groupRecipe.requiredItem)
+                for (int i = 0; i < selectedRecipe.requiredItem.Count; i++)
                 {
-                    if (ingredient == null || ingredient.type <= ItemID.None)
-                        continue;
-
-                    int suppliedType = ingredient.type == baseIngredientType
-                        ? alternativeIngredientType
-                        : ingredient.type;
-                    alternativeCharacter.SetInventorySlot(
-                        inventorySlot++, suppliedType, Math.Max(1, ingredient.stack));
+                    Item ingredient = selectedRecipe.requiredItem[i];
+                    int type = i == ingredientIndex ? alternativeIngredientType : ingredient.type;
+                    alternativeCharacter.TryAddItem(type, ingredient.stack);
                 }
 
                 int selected = AgentCraftingSystem.SelectIngredientType(
-                    alternativeCharacter, groupRecipe,
-                    baseIngredientType, new Dictionary<int, int>());
+                    alternativeCharacter, selectedRecipe, baseIngredientType,
+                    new Dictionary<int, int>());
                 Require(selected == alternativeIngredientType,
-                    "Stage 6 selector honors tModLoader AcceptedByItemGroups for non-combat recipes");
+                    "Stage 6 planner/executor share the inventory-aware recipe-group alternative selector");
 
                 AgentCraftResult result = AgentCraftingSystem.TryCraftDependencyStep(
-                    alternativeCharacter, targetItemType, Main.spawnTileX, Main.spawnTileY);
+                    alternativeCharacter, outputType, Main.spawnTileX, Main.spawnTileY);
                 Require(result.Kind == AgentCraftResultKind.Crafted ||
-                    result.Kind == AgentCraftResultKind.NeedsStation ||
-                    result.Kind == AgentCraftResultKind.StationPlaced,
-                    "Stage 6 executes a non-combat recipe with a supplied accepted-group alternative");
+                    result.Kind == AgentCraftResultKind.NeedsStation,
+                    "Stage 6 executor accepts a live alternative ingredient before checking station availability");
             }
 
-            bool sawNonCombatRecipe = false;
+            bool sawConditionalRecipe = false;
             bool conditionsMatch = true;
             foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.AllRecipes)
             {
@@ -2322,24 +2413,16 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 Recipe recipe = Main.recipe[knowledge.RecipeIndex];
-                if (recipe == null || recipe.createItem == null)
+                if (recipe == null || recipe.Conditions == null || recipe.Conditions.Count == 0)
                     continue;
 
-                Item output = recipe.createItem;
-                bool nonCombatOutput = output.damage <= 0 && output.ammo <= 0 &&
-                    !output.accessory &&
-                    (output.defense > 0 || output.pick > 0 || output.axe > 0 ||
-                     output.hammer > 0 || output.createTile >= 0 || output.createWall >= 0);
-                if (!nonCombatOutput)
-                    continue;
-
-                sawNonCombatRecipe = true;
+                sawConditionalRecipe = true;
                 conditionsMatch &= AgentCraftingSystem.IsRecipeAvailable(recipe) ==
                     (!recipe.Disabled && RecipeLoader.RecipeAvailable(recipe));
             }
 
-            Require(sawNonCombatRecipe && conditionsMatch,
-                "Stage 6 armor/tool planning and execution share the same live non-combat recipe-availability predicate");
+            Require(sawConditionalRecipe && conditionsMatch,
+                "Stage 6 planner and executor use the same live tModLoader recipe-condition predicate");
         }
 
         private static void TestExtendedPlayerStateRoundTrip()

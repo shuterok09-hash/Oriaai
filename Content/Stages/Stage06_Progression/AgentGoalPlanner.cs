@@ -331,19 +331,6 @@ namespace OriaAI.Content.Agents
             if (character == null || !TerrariaKnowledgeCatalog.IsBuilt)
                 return null;
 
-            int weakestSlot = 3;
-            long weakestScore = long.MaxValue;
-            for (int slot = 3; slot <= 9; slot++)
-            {
-                long score = AgentCharacter.GetEquipmentScoreForSlot(
-                    character.GetEquipmentSlot(slot).ItemType, slot);
-                if (score < weakestScore)
-                {
-                    weakestScore = score;
-                    weakestSlot = slot;
-                }
-            }
-
             AccessoryUpgradeCandidate best = null;
             for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
             {
@@ -364,12 +351,24 @@ namespace OriaAI.Content.Agents
                 if (alreadyEquipped)
                     continue;
 
-                long currentScore = AgentCharacter.GetEquipmentScoreForSlot(
-                    character.GetEquipmentSlot(weakestSlot).ItemType, weakestSlot);
-                long candidateScore = AgentCharacter.GetEquipmentScoreForSlot(
-                    itemType, weakestSlot);
-                long upgradeScore = candidateScore - currentScore;
-                if (upgradeScore <= 0)
+                long upgradeScore = long.MinValue;
+                int selectedSlot = -1;
+                for (int slot = 3; slot <= 9; slot++)
+                {
+                    if (!character.CanEquipAccessoryInSlot(agentPlayer, itemType, slot))
+                        continue;
+
+                    long slotUpgrade = character.GetAccessoryLoadoutScore(itemType) -
+                        character.GetAccessoryLoadoutScore(
+                            character.GetEquipmentSlot(slot).ItemType);
+                    if (slotUpgrade > upgradeScore)
+                    {
+                        upgradeScore = slotUpgrade;
+                        selectedSlot = slot;
+                    }
+                }
+
+                if (selectedSlot < 0 || upgradeScore <= 0)
                     continue;
 
                 IReadOnlyList<RecipeKnowledge> recipes =
@@ -394,6 +393,7 @@ namespace OriaAI.Content.Agents
                 best = new AccessoryUpgradeCandidate
                 {
                     ItemType = itemType,
+                    EquipmentSlot = selectedSlot,
                     UpgradeScore = upgradeScore,
                     MaterialScore = materialScore,
                     Materials = materials
