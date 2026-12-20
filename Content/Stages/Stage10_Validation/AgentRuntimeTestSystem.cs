@@ -114,6 +114,7 @@ namespace OriaAI.Content.Agents
                 TestBuffPotionConsumption();
                 TestInventoryStateCapture();
                 TestItemActionRegistry();
+                TestVanillaPlacementActions();
                 TestExtendedPlayerStateRoundTrip();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
@@ -257,6 +258,8 @@ namespace OriaAI.Content.Agents
             public short FrameX;
             public short FrameY;
             public ushort WallType;
+            public short WallFrameX;
+            public short WallFrameY;
             public byte LiquidAmount;
             public int LiquidType;
             public bool RedWire;
@@ -279,6 +282,8 @@ namespace OriaAI.Content.Agents
                 FrameX = tile.TileFrameX,
                 FrameY = tile.TileFrameY,
                 WallType = tile.WallType,
+                WallFrameX = tile.WallFrameX,
+                WallFrameY = tile.WallFrameY,
                 LiquidAmount = tile.LiquidAmount,
                 LiquidType = tile.LiquidType,
                 RedWire = tile.RedWire,
@@ -298,6 +303,8 @@ namespace OriaAI.Content.Agents
             tile.TileFrameX = snapshot.FrameX;
             tile.TileFrameY = snapshot.FrameY;
             tile.WallType = snapshot.WallType;
+            tile.WallFrameX = snapshot.WallFrameX;
+            tile.WallFrameY = snapshot.WallFrameY;
             tile.LiquidAmount = snapshot.LiquidAmount;
             tile.LiquidType = snapshot.LiquidType;
             tile.RedWire = snapshot.RedWire;
@@ -960,6 +967,121 @@ namespace OriaAI.Content.Agents
                 _avatar.inventory[0] = original;
                 _avatar.CaptureCharacterState(_avatar.Brain.Character);
                 RuntimeWoodActionHandler.LastExecutedId = null;
+            }
+        }
+
+        private static void TestVanillaPlacementActions()
+        {
+            Item originalBlock = _avatar.inventory[0] == null
+                ? new Item()
+                : _avatar.inventory[0].Clone();
+            Item originalWall = _avatar.inventory[1] == null
+                ? new Item()
+                : _avatar.inventory[1].Clone();
+            Item originalMultiTile = _avatar.inventory[2] == null
+                ? new Item()
+                : _avatar.inventory[2].Clone();
+
+            int centerX = Math.Max(8, Math.Min(Main.maxTilesX - 10,
+                (int)(_avatar.Center.X / 16f)));
+            int feetY = Math.Max(8, Math.Min(Main.maxTilesY - 10,
+                (int)((_avatar.position.Y + _avatar.height) / 16f)));
+            int blockX = centerX + 2;
+            int wallX = centerX + 3;
+            int multiTileX = centerX + 4;
+            int targetY = feetY - 1;
+            var snapshots = new List<TileSnapshot>
+            {
+                CaptureTile(blockX, targetY),
+                CaptureTile(wallX, targetY),
+                CaptureTile(multiTileX, targetY)
+            };
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                {
+                    Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+                    tile.HasTile = false;
+                    tile.TileType = 0;
+                    tile.TileFrameX = 0;
+                    tile.TileFrameY = 0;
+                    tile.WallType = 0;
+                    tile.WallFrameX = 0;
+                    tile.WallFrameY = 0;
+                    tile.LiquidAmount = 0;
+                    tile.RedWire = false;
+                    tile.BlueWire = false;
+                    tile.GreenWire = false;
+                    tile.YellowWire = false;
+                    tile.HasActuator = false;
+                    tile.IsActuated = false;
+                }
+
+                _avatar.inventory[0] = new Item(ItemID.DirtBlock, 2);
+                AgentActionResult blockResult = AgentItemActionSystem.TryExecute(
+                    _avatar, 0, blockX, targetY);
+                Tile placedBlock = Framing.GetTileSafely(blockX, targetY);
+                Require(blockResult.Succeeded &&
+                    blockResult.HandlerId == "oriaai.vanilla.place-solid-block" &&
+                    placedBlock.HasTile && placedBlock.TileType == TileID.Dirt,
+                    "Stage 5 places a vanilla solid block through the terrain handler");
+                Require(_avatar.inventory[0].stack == 1 &&
+                    _avatar.Brain.Character.GetInventorySlot(0).Stack == 1,
+                    "Stage 5 consumes one placed block and captures the agent inventory");
+
+                int wallItemType = ItemID.None;
+                for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+                {
+                    Item sample = ContentSamples.ItemsByType[itemType];
+                    if (sample != null && !sample.IsAir && sample.consumable &&
+                        sample.createWall > 0 && sample.createWall < WallLoader.WallCount)
+                    {
+                        wallItemType = itemType;
+                        break;
+                    }
+                }
+
+                Require(wallItemType > ItemID.None,
+                    "Stage 5 finds a vanilla placeable wall fixture");
+                if (wallItemType > ItemID.None)
+                {
+                    _avatar.inventory[1] = new Item(wallItemType, 2);
+                    int expectedWall = _avatar.inventory[1].createWall;
+                    AgentActionResult wallResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 1, wallX, targetY);
+                    Tile placedWall = Framing.GetTileSafely(wallX, targetY);
+                    Require(wallResult.Succeeded &&
+                        wallResult.HandlerId == "oriaai.vanilla.place-wall" &&
+                        placedWall.WallType == expectedWall,
+                        "Stage 5 places a vanilla wall through the wall handler");
+                    Require(_avatar.inventory[1].stack == 1 &&
+                        _avatar.Brain.Character.GetInventorySlot(1).Stack == 1,
+                        "Stage 5 consumes one placed wall and captures the agent inventory");
+                }
+
+                _avatar.inventory[2] = new Item(ItemID.WorkBench, 1);
+                AgentActionResult multiTileResult = AgentItemActionSystem.TryExecute(
+                    _avatar, 2, multiTileX, targetY);
+                Require(multiTileResult.Status == AgentActionStatus.Unsupported &&
+                    _avatar.inventory[2].stack == 1 &&
+                    !Framing.GetTileSafely(multiTileX, targetY).HasTile,
+                    "Stage 5 does not route multi-tile furniture through the solid-block handler");
+            }
+            finally
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+
+                _avatar.inventory[0] = originalBlock;
+                _avatar.inventory[1] = originalWall;
+                _avatar.inventory[2] = originalMultiTile;
+                _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                if (Main.netMode == NetmodeID.Server)
+                {
+                    foreach (TileSnapshot snapshot in snapshots)
+                        NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
+                }
             }
         }
 
