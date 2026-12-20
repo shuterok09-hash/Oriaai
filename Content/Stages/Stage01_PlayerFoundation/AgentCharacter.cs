@@ -64,13 +64,15 @@ namespace OriaAI.Content.Agents
             ItemDataFingerprint = 0;
         }
 
-        public AgentItemStack(Item item)
+        public AgentItemStack(Item item, bool calculateFingerprint = true)
         {
             ItemType = item == null || item.IsAir ? ItemID.None : item.type;
             Stack = item == null || item.IsAir ? 0 : item.stack;
             Prefix = item == null || item.IsAir ? (byte)0 : (byte)item.prefix;
             ItemData = CanPreserveItemData(item) ? item : null;
-            ItemDataFingerprint = CalculateItemDataFingerprint(ItemData);
+            ItemDataFingerprint = calculateFingerprint
+                ? CalculateItemDataFingerprint(ItemData)
+                : 0;
         }
 
         public bool IsEmpty => ItemType <= ItemID.None || Stack <= 0;
@@ -264,7 +266,7 @@ namespace OriaAI.Content.Agents
                 if (current.Stack == next.Stack)
                     return false;
                 current.Stack = next.Stack;
-                    if (current.ItemData != null)
+                if (current.ItemData != null)
                 {
                     current.ItemData.stack = next.Stack;
                     current.ItemDataFingerprint =
@@ -278,12 +280,19 @@ namespace OriaAI.Content.Agents
             return true;
         }
 
-        public bool SetInventorySlot(int slot, Item item)
+        public bool SetInventorySlot(
+            int slot, Item item, bool refreshItemDataFingerprint = true)
         {
             if (slot < 0 || slot >= _inventory.Length)
                 return false;
 
-            AgentItemStack next = new AgentItemStack(item);
+            AgentItemStack current = _inventory[slot];
+            bool sameItemDataInstance = AgentItemStack.CanPreserveItemData(item) &&
+                ReferenceEquals(current.ItemData, item);
+            AgentItemStack next = new AgentItemStack(
+                item, !sameItemDataInstance || refreshItemDataFingerprint);
+            if (sameItemDataInstance && !refreshItemDataFingerprint)
+                next.ItemDataFingerprint = current.ItemDataFingerprint;
             if (!next.IsEmpty)
             {
                 int itemMaxStack = GetMaximumStackForItem(next.ItemType);
@@ -336,12 +345,19 @@ namespace OriaAI.Content.Agents
             return true;
         }
 
-        public bool SetEquipmentSlot(int slot, Item item)
+        public bool SetEquipmentSlot(
+            int slot, Item item, bool refreshItemDataFingerprint = true)
         {
             if (slot < 0 || slot >= _equipment.Length)
                 return false;
 
-            AgentItemStack next = new AgentItemStack(item);
+            AgentItemStack current = _equipment[slot];
+            bool sameItemDataInstance = AgentItemStack.CanPreserveItemData(item) &&
+                ReferenceEquals(current.ItemData, item);
+            AgentItemStack next = new AgentItemStack(
+                item, !sameItemDataInstance || refreshItemDataFingerprint);
+            if (sameItemDataInstance && !refreshItemDataFingerprint)
+                next.ItemDataFingerprint = current.ItemDataFingerprint;
             if (!next.IsEmpty)
             {
                 int itemMaxStack = GetMaximumStackForItem(next.ItemType);
