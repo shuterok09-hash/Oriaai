@@ -1463,7 +1463,9 @@ namespace OriaAI.Content.Agents
                 bool routeFound = WorldNavigationSystem.TryFindRoute(
                     fromX, fromY, _plannedTargetX, _plannedTargetY, _navigationRoute, _player);
                 _navigationIndex = _navigationRoute.Count > 1 ? 1 : 0;
-                _navigationRefreshTimer = routeFound ? 180 : 90;
+                _navigationRefreshTimer = routeFound
+                    ? (_damageRecoveryTimer > 0 ? 30 : 180)
+                    : 90;
                 _navigationTargetX = _plannedTargetX;
                 _navigationTargetY = _plannedTargetY;
                 if (routeFound)
