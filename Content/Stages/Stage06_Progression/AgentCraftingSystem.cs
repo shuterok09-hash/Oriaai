@@ -100,8 +100,8 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 Recipe recipe = Main.recipe[info.RecipeIndex];
-                if (recipe == null || recipe.Disabled || recipe.createItem == null ||
-                    recipe.createItem.type != targetType || !RecipeLoader.RecipeAvailable(recipe))
+                if (!IsRecipeAvailable(recipe) || recipe.createItem == null ||
+                    recipe.createItem.type != targetType)
                     continue;
 
                 int outputPerCraft = Math.Max(1, recipe.createItem.stack);
@@ -329,7 +329,13 @@ namespace OriaAI.Content.Agents
             };
         }
 
-        private static int SelectIngredientType(
+        internal static bool IsRecipeAvailable(Recipe recipe)
+        {
+            return recipe != null && !recipe.Disabled &&
+                RecipeLoader.RecipeAvailable(recipe);
+        }
+
+        internal static int SelectIngredientType(
             AgentCharacter character, Recipe recipe, int ingredientType, Dictionary<int, int> reserved)
         {
             int bestType = ingredientType;
@@ -339,11 +345,16 @@ namespace OriaAI.Content.Agents
             foreach (int groupId in recipe.acceptedGroups)
             {
                 if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup group) ||
-                    group == null || !group.ValidItems.Contains(ingredientType))
+                    group == null)
                     continue;
 
                 foreach (int alternative in group.ValidItems)
                 {
+                    // Ask the recipe's released tModLoader API whether this
+                    // inventory item satisfies the actual ingredient/group pair.
+                    if (!recipe.AcceptedByItemGroups(alternative, ingredientType))
+                        continue;
+
                     int used = reserved.TryGetValue(alternative, out int amount) ? amount : 0;
                     int count = character.CountItem(alternative) - used;
                     if (count > bestCount)

@@ -111,6 +111,7 @@ namespace OriaAI.Content.Agents
                 TestMovingProjectileRiskAssessment();
                 TestDamageInvalidatesRoute();
                 TestSafeRespawnSelection();
+                TestShallowDropTraversal();
                 TestNavigationRetryThrottle();
                 TestDoorInteraction();
                 TestBuffLifecycle();
@@ -124,6 +125,7 @@ namespace OriaAI.Content.Agents
                 TestVanillaCraftingStationAction();
                 TestStage6CraftingAndEquipment();
                 TestExtendedPlayerStateRoundTrip();
+                TestShallowLedgeMovementSimulation();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
                 TestWorldSaveCollection();
@@ -173,6 +175,193 @@ namespace OriaAI.Content.Agents
                 _avatar.active;
             Require(slotStillOwned, "Player slot remains registered during simulation");
         }
+
+        private static void TestShallowLedgeMovementSimulation()
+        {
+            Type brainType = typeof(AgentBrain);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            MethodInfo runExploration = brainType.GetMethod("RunExplorationBrain", flags);
+            FieldInfo aiField = brainType.GetField("_ai", flags);
+            FieldInfo routeField = brainType.GetField("_navigationRoute", flags);
+            string[] stateFieldNames =
+            {
+                "_stuckTimer", "_navigationBlockedAttempts",
+                "_resourceSearchTimer", "_resourceSearchDirection", "_resourceTargetItemType",
+                "_caveSearchTimer", "_caveTargetDirection",
+                "_oreSearchTimer", "_oreTargetDirection", "_oreTargetItemType",
+                "_plannedGoalType", "_plannedGoalItemType", "_plannedTargetX", "_plannedTargetY",
+                "_navigationIndex", "_navigationRefreshTimer", "_navigationTargetX", "_navigationTargetY",
+                "_playerIntentVelocity", "_playerJumpRequested", "_playerDownRequested",
+                "_playerUpRequested", "_playerUseItemRequested", "_collideX", "_collideY",
+                "_playerPhysicalVelocity", "_hasNetworkPosition", "_lastNetworkPosition"
+            };
+            var stateFields = new Dictionary<string, FieldInfo>();
+            var oldState = new Dictionary<string, object>();
+            foreach (string fieldName in stateFieldNames)
+            {
+                FieldInfo field = brainType.GetField(fieldName, flags);
+                if (field == null)
+                    throw new MissingFieldException("AgentBrain", fieldName);
+                stateFields[fieldName] = field;
+            }
+
+            if (runExploration == null || aiField == null || routeField == null)
+                throw new MissingMemberException("AgentBrain shallow-ledge movement test members");
+
+            object brain = _avatar.Brain;
+            float[] ai = (float[])aiField.GetValue(brain);
+            float[] oldAi = (float[])ai.Clone();
+            var route = (List<Point>)routeField.GetValue(brain);
+            var oldRoute = new List<Point>(route);
+            foreach (KeyValuePair<string, FieldInfo> pair in stateFields)
+                oldState[pair.Key] = pair.Value.GetValue(brain);
+
+            int originX = Math.Max(20, Math.Min(Main.maxTilesX - 45, Main.spawnTileX + 70));
+            int feetY = Math.Max(15, Math.Min(Main.maxTilesY - 20, Main.spawnTileY - 8));
+            int leftEdge = originX - 12;
+            // The simulation runs 360 native Player ticks; keep the lower runway
+            // longer than the full travel distance so the final assertion measures
+            // landing, not walking off the far end of the test fixture.
+            int rightEdge = Math.Min(Main.maxTilesX - 10, originX + 200);
+            var snapshots = new List<TileSnapshot>();
+            for (int x = leftEdge - 2; x <= rightEdge + 2; x++)
+                for (int y = feetY - 5; y <= feetY + 7; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            Vector2 originalPosition = _avatar.position;
+            Vector2 originalVelocity = _avatar.velocity;
+            int originalDirection = _avatar.direction;
+            bool originalActive = _avatar.active;
+            bool originalDead = _avatar.dead;
+
+            Action<int, int> setSolidTile = (x, y) =>
+            {
+                Tile tile = Framing.GetTileSafely(x, y);
+                tile.HasTile = true;
+                tile.TileType = TileID.Dirt;
+                tile.TileFrameX = 0;
+                tile.TileFrameY = 0;
+                tile.Slope = SlopeType.Solid;
+                tile.IsHalfBlock = false;
+                tile.HasActuator = false;
+                tile.IsActuated = false;
+                tile.LiquidAmount = 0;
+            };
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                {
+                    Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+                    tile.HasTile = false;
+                    tile.LiquidAmount = 0;
+                    tile.RedWire = false;
+                    tile.BlueWire = false;
+                    tile.GreenWire = false;
+                    tile.YellowWire = false;
+                    tile.HasActuator = false;
+                    tile.IsActuated = false;
+                    tile.Slope = SlopeType.Solid;
+                    tile.IsHalfBlock = false;
+                }
+
+                // Build a corridor with a three-tile descent. The lower floor
+                // continues far enough that success requires walking past the ledge.
+                for (int x = leftEdge; x <= originX; x++)
+                    setSolidTile(x, feetY);
+                for (int x = originX + 1; x <= rightEdge; x++)
+                    setSolidTile(x, feetY + 3);
+
+                _avatar.position = new Vector2(
+                    (originX - 8) * 16f + 8f - _avatar.width * 0.5f,
+                    feetY * 16f - _avatar.height);
+                _avatar.velocity = Vector2.Zero;
+                _avatar.direction = 1;
+                _avatar.active = true;
+                _avatar.dead = false;
+
+                Array.Clear(ai, 0, ai.Length);
+                ai[1] = 1f;
+                ai[3] = 100000f;
+                stateFields["_stuckTimer"].SetValue(brain, 0);
+                stateFields["_navigationBlockedAttempts"].SetValue(brain, 0);
+                stateFields["_resourceSearchTimer"].SetValue(brain, 100000);
+                stateFields["_resourceSearchDirection"].SetValue(brain, 0);
+                stateFields["_resourceTargetItemType"].SetValue(brain, ItemID.None);
+                stateFields["_caveSearchTimer"].SetValue(brain, 100000);
+                stateFields["_caveTargetDirection"].SetValue(brain, 0);
+                stateFields["_oreSearchTimer"].SetValue(brain, 100000);
+                stateFields["_oreTargetDirection"].SetValue(brain, 0);
+                stateFields["_oreTargetItemType"].SetValue(brain, ItemID.None);
+                stateFields["_plannedGoalType"].SetValue(brain, AgentGoalType.ExploreWorld);
+                stateFields["_plannedGoalItemType"].SetValue(brain, ItemID.None);
+                stateFields["_plannedTargetX"].SetValue(brain, -1);
+                stateFields["_plannedTargetY"].SetValue(brain, -1);
+                stateFields["_navigationIndex"].SetValue(brain, 0);
+                stateFields["_navigationRefreshTimer"].SetValue(brain, 0);
+                stateFields["_navigationTargetX"].SetValue(brain, -1);
+                stateFields["_navigationTargetY"].SetValue(brain, -1);
+                stateFields["_playerJumpRequested"].SetValue(brain, false);
+                route.Clear();
+                WorldNavigationSystem.ClearHazardMemory();
+
+                float startCenterX = _avatar.Center.X;
+                int previousDirection = _avatar.direction;
+                int directionChanges = 0;
+                const int simulationTicks = 360;
+                for (int tick = 0; tick < simulationTicks; tick++)
+                {
+                    stateFields["_playerJumpRequested"].SetValue(brain, false);
+                    runExploration.Invoke(brain, null);
+                    _avatar.SetAgentControls(
+                        _avatar.Brain.PlayerIntentVelocity,
+                        _avatar.Brain.PlayerJumpRequested);
+                    _avatar.Update(_avatar.whoAmI);
+                    _avatar.Brain.PostPlayerUpdate();
+
+                    if (_avatar.direction != previousDirection)
+                    {
+                        directionChanges++;
+                        previousDirection = _avatar.direction;
+                    }
+                }
+
+                float finalTileX = _avatar.Center.X / 16f;
+                int finalFeetY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                float finalVerticalVelocity = _avatar.velocity.Y;
+                bool groundedOnLowerPlatform = finalFeetY >= feetY + 2 &&
+                    finalFeetY <= feetY + 4 && (bool)stateFields["_collideY"].GetValue(brain);
+                Require(finalTileX > originX + 4 && directionChanges <= 1,
+                    "native Player movement crosses a three-tile ledge without left/right oscillation");
+                Require(groundedOnLowerPlatform && _avatar.Center.X > startCenterX,
+                    "native Player lands on the lower platform and keeps making forward progress: " +
+                    "finalTileX=" + finalTileX + ", finalFeetY=" + finalFeetY +
+                    ", expectedFeetY=" + (feetY + 2) + ".." + (feetY + 4) +
+                    ", verticalVelocity=" + finalVerticalVelocity +
+                    ", directionChanges=" + directionChanges +
+                    ", grounded=" + groundedOnLowerPlatform);
+            }
+            finally
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+
+                _avatar.position = originalPosition;
+                _avatar.velocity = originalVelocity;
+                _avatar.direction = originalDirection;
+                _avatar.active = originalActive;
+                _avatar.dead = originalDead;
+                _avatar.SetAgentControls(Vector2.Zero, false);
+
+                Array.Copy(oldAi, ai, oldAi.Length);
+                foreach (KeyValuePair<string, FieldInfo> pair in stateFields)
+                    pair.Value.SetValue(brain, oldState[pair.Key]);
+                route.Clear();
+                route.AddRange(oldRoute);
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
 
         private static void TestPlayerControlMapping()
         {
@@ -739,6 +928,106 @@ namespace OriaAI.Content.Agents
             Require(stableSupport,
                 "respawn search chooses an active solid landing support");
         }
+
+        private static void TestShallowDropTraversal()
+        {
+            MethodInfo safeDropMethod = typeof(AgentBrain).GetMethod(
+                "HasSafeDropAhead", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (safeDropMethod == null)
+                throw new MissingMethodException(typeof(AgentBrain).FullName, "HasSafeDropAhead");
+
+            int originX = Math.Max(10, Math.Min(Main.maxTilesX - 10, Main.spawnTileX + 40));
+            int feetY = Math.Max(10, Math.Min(Main.maxTilesY - 25, Main.spawnTileY));
+            int targetX = originX + 1;
+            var snapshots = new List<TileSnapshot>();
+            for (int x = originX - 3; x <= originX + 3; x++)
+                for (int y = feetY - 4; y <= feetY + 21; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            Vector2 originalPosition = _avatar.position;
+            Vector2 originalVelocity = _avatar.velocity;
+            int originalDirection = _avatar.direction;
+
+            Action<int, int> setSolidTile = (x, y) =>
+            {
+                Tile tile = Framing.GetTileSafely(x, y);
+                tile.HasTile = true;
+                tile.TileType = TileID.Dirt;
+                tile.TileFrameX = 0;
+                tile.TileFrameY = 0;
+                tile.Slope = SlopeType.Solid;
+                tile.IsHalfBlock = false;
+                tile.HasActuator = false;
+                tile.IsActuated = false;
+                tile.LiquidAmount = 0;
+            };
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                {
+                    Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+                    tile.HasTile = false;
+                    tile.LiquidAmount = 0;
+                    tile.RedWire = false;
+                    tile.BlueWire = false;
+                    tile.GreenWire = false;
+                    tile.YellowWire = false;
+                    tile.HasActuator = false;
+                    tile.IsActuated = false;
+                    tile.Slope = SlopeType.Solid;
+                    tile.IsHalfBlock = false;
+                }
+
+                // Keep one supporting block directly behind the edge. The
+                // descent check must not mistake that trailing support for a wall.
+                for (int x = originX - 2; x <= originX; x++)
+                    setSolidTile(x, feetY);
+
+                _avatar.position = new Vector2(
+                    originX * 16f + 8f - _avatar.width * 0.5f,
+                    feetY * 16f - _avatar.height);
+                _avatar.velocity = Vector2.Zero;
+                _avatar.direction = 1;
+                WorldNavigationSystem.ClearHazardMemory();
+
+                for (int drop = 1; drop <= 3; drop++)
+                {
+                    setSolidTile(targetX, feetY + drop);
+                    bool accepted = (bool)safeDropMethod.Invoke(_avatar.Brain, new object[] { 1 });
+                    Require(accepted,
+                        "local navigation accepts a safe " + drop +
+                        "-tile descent instead of reversing at a shallow ledge");
+                    Framing.GetTileSafely(targetX, feetY + drop).HasTile = false;
+                }
+
+                // An obstruction in the landing corridor must still reject the drop.
+                setSolidTile(targetX + 1, feetY + 1);
+                setSolidTile(targetX, feetY + 3);
+                bool blockedAccepted = (bool)safeDropMethod.Invoke(_avatar.Brain, new object[] { 1 });
+                Require(!blockedAccepted,
+                    "local navigation rejects a shallow descent with a blocked landing corridor");
+
+                Framing.GetTileSafely(targetX + 1, feetY + 1).HasTile = false;
+                Framing.GetTileSafely(targetX, feetY + 3).HasTile = false;
+
+                // A landing beyond the configured maximum depth remains disallowed.
+                setSolidTile(targetX, feetY + 19);
+                bool deepDropAccepted = (bool)safeDropMethod.Invoke(_avatar.Brain, new object[] { 1 });
+                Require(!deepDropAccepted,
+                    "local navigation keeps the maximum safe-drop depth limit");
+            }
+            finally
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+                _avatar.position = originalPosition;
+                _avatar.velocity = originalVelocity;
+                _avatar.direction = originalDirection;
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
 
         private static void TestNavigationRetryThrottle()
         {
@@ -1785,6 +2074,20 @@ namespace OriaAI.Content.Agents
                 loadedMarker == 9876,
                 "Stage 6 preserves non-combat GlobalItem data through world save/load");
 
+            var utilityAccessorySource = new AgentCharacter("Stage 6 utility accessory data fixture");
+            var utilityAccessory = new Item(ItemID.LuckyHorseshoe, 1);
+            utilityAccessory.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 4680;
+            Require(AgentItemStack.CanPreserveItemData(utilityAccessory) &&
+                utilityAccessorySource.SetInventorySlot(0, utilityAccessory),
+                "Stage 6 retains serialized instance data for safe utility accessories");
+            TagCompound utilityAccessorySave = utilityAccessorySource.Save();
+            var utilityAccessoryLoaded = new AgentCharacter();
+            utilityAccessoryLoaded.Load(utilityAccessorySave);
+            Item restoredUtilityAccessory = utilityAccessoryLoaded.GetInventorySlot(0).CreateItem();
+            Require(restoredUtilityAccessory.type == ItemID.LuckyHorseshoe &&
+                restoredUtilityAccessory.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker == 4680,
+                "Stage 6 preserves utility accessory GlobalItem data through world save/load");
+
             using (var stream = new MemoryStream())
             {
                 using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
@@ -2041,6 +2344,44 @@ namespace OriaAI.Content.Agents
                 armorUpgradePlan.Summary.StartsWith("Armor upgrade:", StringComparison.Ordinal),
                 "Stage 6 plans materials or crafting for a craftable armor upgrade before continuing pickaxe progression");
 
+            TestStage6ArmorSetRecognition();
+            TestStage6AccessoryCombatSynergy();
+            TestStage6UtilityAccessorySynergy();
+            TestStage6AccessoryCompatibility();
+            TestStage6AlternativeRecipeAndConditionParity();
+
+            var initialToolCharacter = new AgentCharacter("Stage 6 live tool progression fixture");
+            int initialToolType = AgentGoalPlanner.SelectNextPickaxe(initialToolCharacter);
+            Item initialTool = initialToolType > ItemID.None &&
+                initialToolType < ItemLoader.ItemCount
+                ? ContentSamples.ItemsByType[initialToolType]
+                : null;
+            bool initialToolRecipeAvailable = false;
+            if (initialToolType > ItemID.None)
+            {
+                foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.GetRecipesForOutput(initialToolType))
+                {
+                    if (knowledge == null || knowledge.RecipeIndex < 0 ||
+                        knowledge.RecipeIndex >= Recipe.numRecipes)
+                        continue;
+                    if (AgentCraftingSystem.IsRecipeAvailable(Main.recipe[knowledge.RecipeIndex]))
+                    {
+                        initialToolRecipeAvailable = true;
+                        break;
+                    }
+                }
+            }
+            Require(initialTool != null && initialTool.pick > 0 && initialToolRecipeAvailable,
+                "Stage 6 selects the first reachable mining-tool upgrade from live available recipes");
+
+            initialToolCharacter.SetInventorySlot(0, initialToolType, 1);
+            int nextToolType = AgentGoalPlanner.SelectNextPickaxe(initialToolCharacter);
+            Item nextTool = nextToolType > ItemID.None && nextToolType < ItemLoader.ItemCount
+                ? ContentSamples.ItemsByType[nextToolType]
+                : null;
+            Require(nextTool != null && nextTool.pick > initialTool.pick,
+                "Stage 6 advances to the next stronger reachable mining tool rather than repeating the owned tier");
+
             var accessoryPlannerCharacter = new AgentCharacter();
             AgentGoalPlan accessoryUpgradePlan = AgentGoalPlanner.CreateAccessoryUpgradePlan(
                 accessoryPlannerCharacter, Main.spawnTileX, Main.spawnTileY, _avatar);
@@ -2153,6 +2494,465 @@ namespace OriaAI.Content.Agents
                 ItemID.DiamondStaff &&
                 manaWeaponCharacter.PreferredCombatClass == AgentCombatClass.Magic,
                 "Stage 6 selects and infers the class of a mana weapon when sufficient personal mana is available");
+        }
+
+        private static void TestStage6ArmorSetRecognition()
+        {
+            AgentRuntimeTestGlobalItem.EnableArmorSetBonusTest = true;
+            try
+            {
+                var setCharacter = new AgentCharacter("Stage 6 registered armor-set fixture");
+                setCharacter.SetEquipmentSlot(0, ItemID.WoodHelmet, 1);
+                setCharacter.SetEquipmentSlot(1, ItemID.WoodBreastplate, 1);
+                setCharacter.SetEquipmentSlot(2, ItemID.WoodGreaves, 1);
+
+                Require(AgentCharacter.ValidateVanillaArmorSetCatalog(out string armorCatalogSummary),
+                "Stage 6 validates every registered vanilla armor-set variant against live item slots: " +
+                    armorCatalogSummary);
+
+            Require(AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.WoodHelmet, ItemID.CopperChainmail, ItemID.WoodGreaves),
+                    "Stage 6 recognizes a non-vanilla combination through the GlobalItem armor-set hook");
+
+                Require(AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.AshWoodHelmet, ItemID.AshWoodBreastplate, ItemID.AshWoodGreaves),
+                    "Stage 6 recognizes the vanilla Ash Wood armor family");
+
+                Require(AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.AncientShadowHelmet, ItemID.ShadowScalemail, ItemID.AncientShadowGreaves),
+                    "Stage 6 recognizes mixed Ancient and standard Shadow pieces");
+
+                Require(AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.EskimoHood, ItemID.PinkEskimoCoat, ItemID.EskimoPants),
+                    "Stage 6 recognizes mixed Snow and Pink Snow pieces");
+
+                Require(!AgentCharacter.HasCompleteArmorSetBonus(
+                        ItemID.ApprenticeHat, ItemID.ApprenticeAltShirt, ItemID.ApprenticeTrousers),
+                    "Stage 6 does not mix base and upgraded Old One's Army armor tiers");
+
+                var assemblingCharacter = new AgentCharacter("Stage 6 partial armor set fixture");
+                assemblingCharacter.SetEquipmentSlot(0, ItemID.WoodHelmet, 1);
+                assemblingCharacter.SetInventorySlot(0, ItemID.WoodGreaves, 1);
+                long partialPotential = assemblingCharacter.GetArmorSetAssemblyPotentialScore(
+                    1, ItemID.WoodBreastplate, out int piecesAfterCandidate);
+                Require(partialPotential > 0 && piecesAfterCandidate == 3,
+                    "Stage 6 values the final owned piece of a partially assembled vanilla armor set");
+
+                var alreadyCompletedCharacter = new AgentCharacter("Stage 6 completed armor set fixture");
+                alreadyCompletedCharacter.SetEquipmentSlot(0, ItemID.WoodHelmet, 1);
+                alreadyCompletedCharacter.SetEquipmentSlot(2, ItemID.WoodGreaves, 1);
+                Require(alreadyCompletedCharacter.GetArmorSetAssemblyPotentialScore(
+                        1, ItemID.WoodBreastplate, out _) == 0,
+                    "Stage 6 does not double-count a full-set bonus already present in the build score");
+
+                long brokenSetUpgrade = setCharacter.GetArmorBuildUpgradeScore(
+                    0, ItemID.CopperHelmet);
+                long localHelmetUpgrade = AgentCharacter.GetEquipmentScoreForSlot(
+                    ItemID.CopperHelmet, 0) -
+                    AgentCharacter.GetEquipmentScoreForSlot(ItemID.WoodHelmet, 0);
+                Require(localHelmetUpgrade >= 0 &&
+                    brokenSetUpgrade < localHelmetUpgrade &&
+                    brokenSetUpgrade < 0,
+                    "Stage 6 includes the complete set-preservation penalty in a head-slot replacement score");
+
+                setCharacter.SetInventorySlot(0, ItemID.CopperHelmet, 1);
+                long scoreBefore = setCharacter.GetArmorBuildUpgradeScore(0, ItemID.CopperHelmet);
+                int changes = setCharacter.TryAutoEquipBest();
+                long scoreAfter = setCharacter.GetArmorBuildUpgradeScore(0, ItemID.CopperHelmet);
+                int equippedHead = setCharacter.GetEquipmentSlot(0).ItemType;
+                Require(equippedHead == ItemID.WoodHelmet,
+                    "Stage 6 preserves a complete defensive armor set during auto-equipment: " +
+                    "changes=" + changes + ", head=" + equippedHead +
+                    ", expectedWoodHead=" + ItemID.WoodHelmet +
+                    ", buildUpgradeBefore=" + scoreBefore + ", buildUpgradeAfter=" + scoreAfter);
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.EnableArmorSetBonusTest = false;
+            }
+        }
+
+        private static void TestStage6AccessoryCombatSynergy()
+        {
+            Item warrior = ContentSamples.ItemsByType[ItemID.WarriorEmblem];
+            Item ranger = ContentSamples.ItemsByType[ItemID.RangerEmblem];
+            Item sorcerer = ContentSamples.ItemsByType[ItemID.SorcererEmblem];
+            Item summoner = ContentSamples.ItemsByType[ItemID.SummonerEmblem];
+
+            Require(warrior != null && ranger != null && sorcerer != null && summoner != null &&
+                warrior.accessory && ranger.accessory && sorcerer.accessory && summoner.accessory,
+                "Stage 6 resolves the vanilla melee, ranged, magic and summon emblems");
+
+            Require(AgentCharacter.GetCombatClassForAccessory(warrior) == AgentCombatClass.Melee &&
+                AgentCharacter.GetCombatClassForAccessory(ranger) == AgentCombatClass.Ranged &&
+                AgentCharacter.GetCombatClassForAccessory(sorcerer) == AgentCombatClass.Magic &&
+                AgentCharacter.GetCombatClassForAccessory(summoner) == AgentCombatClass.Summon,
+                "Stage 6 maps class-specific accessories to the four vanilla combat specializations");
+
+            long meleeMatch = AgentCharacter.GetAccessoryLoadoutScoreForItem(
+                ItemID.WarriorEmblem, AgentCombatClass.Melee);
+            long meleeMismatch = AgentCharacter.GetAccessoryLoadoutScoreForItem(
+                ItemID.WarriorEmblem, AgentCombatClass.Ranged);
+            Require(meleeMatch > meleeMismatch,
+                "Stage 6 scores a class-aligned accessory above the same accessory on an off-class build");
+
+            var meleeBuild = new AgentCharacter("Stage 6 melee accessory synergy fixture");
+            meleeBuild.SetEquipmentSlot(10, ItemID.CopperShortsword, 1);
+            meleeBuild.SetInventorySlot(0, ItemID.RangerEmblem, 1);
+            meleeBuild.SetInventorySlot(1, ItemID.WarriorEmblem, 1);
+            int changes = meleeBuild.TryAutoEquipBest(_avatar);
+            Require(meleeBuild.PreferredCombatClass == AgentCombatClass.Melee &&
+                changes >= 1 &&
+                meleeBuild.GetEquipmentSlot(3).ItemType == ItemID.WarriorEmblem,
+                "Stage 6 auto-equipment selects the melee-aligned emblem before an off-class alternative");
+
+            Item moddedAccessory = new Item(ItemID.WarriorEmblem);
+            moddedAccessory.DamageType = DamageClass.Ranged;
+            Require(AgentCharacter.GetCombatClassForAccessory(moddedAccessory) == AgentCombatClass.Ranged,
+                "Stage 6 honors an item's declared DamageType when assigning accessory affinity");
+        }
+
+        private static void TestStage6UtilityAccessorySynergy()
+        {
+            Item wings = ContentSamples.ItemsByType[ItemID.AngelWings];
+            Item boots = ContentSamples.ItemsByType[ItemID.HermesBoots];
+            Require(wings != null && wings.accessory && wings.wingSlot > 0 &&
+                boots != null && boots.accessory,
+                "Stage 6 resolves vanilla movement accessories for utility synergy");
+
+            var standalone = new AgentCharacter("Stage 6 standalone wings fixture");
+            long standaloneWingUpgrade =
+                standalone.GetAccessoryLoadoutUpgradeScore(ItemID.AngelWings, 3);
+
+            var movementBuild = new AgentCharacter("Stage 6 movement synergy fixture");
+            movementBuild.SetEquipmentSlot(3, ItemID.HermesBoots, 1);
+            long combinedWingUpgrade =
+                movementBuild.GetAccessoryLoadoutUpgradeScore(ItemID.AngelWings, 4);
+
+            Require(combinedWingUpgrade > standaloneWingUpgrade,
+                "Stage 6 values wings more highly when combined with running boots");
+
+            Require(AgentCharacter.ValidateVanillaUtilityAccessoryCatalog(out string utilityCatalogSummary),
+                "Stage 6 validates movement and survival accessory profiles against live content: " +
+                    utilityCatalogSummary);
+
+            var jumpBuild = new AgentCharacter("Stage 6 jump and flight synergy fixture");
+            jumpBuild.SetEquipmentSlot(3, ItemID.FrogLeg, 1);
+            long wingsWithJumpUpgrade =
+                jumpBuild.GetAccessoryLoadoutUpgradeScore(ItemID.AngelWings, 4);
+            Require(wingsWithJumpUpgrade > standaloneWingUpgrade,
+                "Stage 6 values jump support paired with wings");
+
+            var protectionBuild = new AgentCharacter("Stage 6 protection and immunity synergy fixture");
+            protectionBuild.SetEquipmentSlot(3, ItemID.WormScarf, 1);
+            long standaloneImmunityUpgrade =
+                protectionBuild.GetAccessoryLoadoutUpgradeScore(ItemID.AnkhCharm, 4);
+
+            var protectionAndRegenBuild = new AgentCharacter("Stage 6 protection regeneration synergy fixture");
+            protectionAndRegenBuild.SetEquipmentSlot(3, ItemID.WormScarf, 1);
+            protectionAndRegenBuild.SetEquipmentSlot(4, ItemID.BandofRegeneration, 1);
+            long combinedImmunityUpgrade =
+                protectionAndRegenBuild.GetAccessoryLoadoutUpgradeScore(ItemID.AnkhCharm, 5);
+            Require(combinedImmunityUpgrade > standaloneImmunityUpgrade,
+                "Stage 6 values complementary protection, regeneration and immunity accessories");
+
+            var environmentalBuild = new AgentCharacter("Stage 6 environmental movement synergy fixture");
+            environmentalBuild.SetEquipmentSlot(3, ItemID.ArcticDivingGear, 1);
+            long bootsWithEnvironmentalUpgrade =
+                environmentalBuild.GetAccessoryLoadoutUpgradeScore(ItemID.TerrasparkBoots, 4);
+            long standaloneBootUpgrade =
+                new AgentCharacter("Stage 6 standalone boots fixture")
+                    .GetAccessoryLoadoutUpgradeScore(ItemID.TerrasparkBoots, 3);
+            Require(bootsWithEnvironmentalUpgrade > standaloneBootUpgrade,
+                "Stage 6 values environmental protection paired with all-terrain mobility");
+        }
+
+        private static void TestStage6AccessoryCompatibility()
+        {
+            var slotRejectedCharacter = new AgentCharacter("Stage 6 accessory slot hook fixture");
+            slotRejectedCharacter.SetInventorySlot(0, ItemID.LuckyHorseshoe, 1);
+            AgentRuntimeTestGlobalItem.RejectAccessorySlotItemType = ItemID.LuckyHorseshoe;
+            try
+            {
+                Item accessoryProbe = new Item(ItemID.LuckyHorseshoe);
+                bool hasTestGlobal = accessoryProbe.TryGetGlobalItem(
+                    out AgentRuntimeTestGlobalItem accessoryGlobal);
+                bool directSlotAllowed = ItemLoader.CanEquipAccessory(
+                    _avatar, accessoryProbe, 3, false);
+                int changes = slotRejectedCharacter.TryAutoEquipBest(_avatar);
+                bool allFunctionalSlotsEmpty = true;
+                for (int slot = 3; slot <= 9; slot++)
+                    allFunctionalSlotsEmpty &= slotRejectedCharacter.GetEquipmentSlot(slot).IsEmpty;
+
+                Require(hasTestGlobal && !directSlotAllowed && allFunctionalSlotsEmpty,
+                    "Stage 6 respects ModItem/GlobalItem accessory slot restrictions: " +
+                    "global=" + hasTestGlobal + ", directAllowed=" + directSlotAllowed +
+                    ", changes=" + changes + ", allSlotsEmpty=" + allFunctionalSlotsEmpty);
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.RejectAccessorySlotItemType = ItemID.None;
+            }
+
+            var pairRejectedCharacter = new AgentCharacter("Stage 6 accessory pair hook fixture");
+            pairRejectedCharacter.SetInventorySlot(0, ItemID.LuckyHorseshoe, 1);
+            pairRejectedCharacter.SetInventorySlot(1, ItemID.HermesBoots, 1);
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.LuckyHorseshoe;
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.HermesBoots;
+            try
+            {
+                pairRejectedCharacter.TryAutoEquipBest(_avatar);
+                int equippedAccessories = 0;
+                for (int slot = 3; slot <= 9; slot++)
+                {
+                    if (!pairRejectedCharacter.GetEquipmentSlot(slot).IsEmpty)
+                        equippedAccessories++;
+                }
+
+                Require(equippedAccessories == 1,
+                    "Stage 6 respects bidirectional accessory-pair compatibility hooks");
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.None;
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.None;
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairOnlyInFirstDirection = false;
+            }
+
+            var duplicateAccessoryCharacter = new AgentCharacter("Stage 6 duplicate prefix fixture");
+            duplicateAccessoryCharacter.SetEquipmentSlot(
+                3, ItemID.LuckyHorseshoe, 1, (byte)PrefixID.Warding);
+            Require(!duplicateAccessoryCharacter.CanEquipAccessoryInSlot(
+                    null, ItemID.LuckyHorseshoe, 4),
+                "Stage 6 rejects duplicate accessories even when their prefixes differ");
+
+            var asymmetricPairCharacter = new AgentCharacter("Stage 6 asymmetric accessory pair fixture");
+            asymmetricPairCharacter.SetEquipmentSlot(3, ItemID.HermesBoots, 1);
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.LuckyHorseshoe;
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.HermesBoots;
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairOnlyInFirstDirection = true;
+            try
+            {
+                Require(!asymmetricPairCharacter.CanEquipAccessoryInSlot(
+                        _avatar, ItemID.LuckyHorseshoe, 4),
+                    "Stage 6 evaluates accessory-pair hooks in both directions");
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.None;
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.None;
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairOnlyInFirstDirection = false;
+            }
+
+            // Vanilla content does not set these optional Item flags, so exercise
+            // the shared predicate with deterministic fixtures instead of assuming
+            // a real vanilla drop carries a mod-oriented difficulty flag.
+            Item expertOnlyFixture = new Item(ItemID.Mushroom);
+            expertOnlyFixture.expertOnly = true;
+            Require(!AgentCharacter.IsItemAvailableAtDifficulty(
+                    expertOnlyFixture, false, false) &&
+                AgentCharacter.IsItemAvailableAtDifficulty(
+                    expertOnlyFixture, true, false),
+                "Stage 6 applies Expert-only eligibility consistently without mutating global world state");
+
+            Item masterOnlyFixture = new Item(ItemID.Mushroom);
+            masterOnlyFixture.masterOnly = true;
+            Require(!AgentCharacter.IsItemAvailableAtDifficulty(
+                    masterOnlyFixture, true, false) &&
+                AgentCharacter.IsItemAvailableAtDifficulty(
+                    masterOnlyFixture, true, true),
+                "Stage 6 applies Master-only eligibility consistently");
+        }
+
+        private static void TestStage6AlternativeRecipeAndConditionParity()
+        {
+            Recipe selectedRecipe = null;
+            int outputType = ItemID.None;
+            int alternativeIngredientType = ItemID.None;
+            int baseIngredientType = ItemID.None;
+            int ingredientAmount = 0;
+            int ingredientIndex = -1;
+
+            // Do not assume Work Bench (or any single recipe) uses a RecipeGroup.
+            // Find the first live, non-combat output whose first available recipe
+            // genuinely accepts an alternative item registered in a group.
+            foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.AllRecipes)
+            {
+                if (knowledge == null || knowledge.RecipeIndex < 0 ||
+                    knowledge.RecipeIndex >= Recipe.numRecipes)
+                    continue;
+
+                Recipe recipe = Main.recipe[knowledge.RecipeIndex];
+                if (!AgentCraftingSystem.IsRecipeAvailable(recipe) ||
+                    recipe.createItem == null || recipe.createItem.IsAir ||
+                    recipe.createItem.damage > 0 || recipe.createItem.accessory ||
+                    recipe.createItem.ammo > 0 || recipe.createItem.useAmmo > 0)
+                    continue;
+
+                IReadOnlyList<RecipeKnowledge> outputRecipes =
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(recipe.createItem.type);
+                bool isFirstAvailableRecipe = true;
+                foreach (RecipeKnowledge otherKnowledge in outputRecipes)
+                {
+                    if (otherKnowledge == null || otherKnowledge.RecipeIndex < 0 ||
+                        otherKnowledge.RecipeIndex >= Recipe.numRecipes ||
+                        otherKnowledge.RecipeIndex == knowledge.RecipeIndex)
+                        continue;
+
+                    Recipe other = Main.recipe[otherKnowledge.RecipeIndex];
+                    if (AgentCraftingSystem.IsRecipeAvailable(other))
+                    {
+                        isFirstAvailableRecipe = false;
+                        break;
+                    }
+                }
+
+                if (!isFirstAvailableRecipe)
+                    continue;
+
+                bool outputIsAlsoIngredient = false;
+                foreach (Item required in recipe.requiredItem)
+                {
+                    if (required != null && required.type == recipe.createItem.type)
+                    {
+                        outputIsAlsoIngredient = true;
+                        break;
+                    }
+                }
+                if (outputIsAlsoIngredient)
+                    continue;
+
+                for (int currentIngredientIndex = 0;
+                    currentIngredientIndex < recipe.requiredItem.Count;
+                    currentIngredientIndex++)
+                {
+                    Item ingredient = recipe.requiredItem[currentIngredientIndex];
+                    if (ingredient == null || ingredient.type <= ItemID.None || ingredient.stack <= 0)
+                        continue;
+
+                    foreach (int groupId in recipe.acceptedGroups)
+                    {
+                        if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup group) ||
+                            group == null || !group.ValidItems.Contains(ingredient.type))
+                            continue;
+
+                        bool groupOverlapsAnotherIngredient = false;
+                        for (int otherIndex = 0; otherIndex < recipe.requiredItem.Count; otherIndex++)
+                        {
+                            if (otherIndex != currentIngredientIndex &&
+                                recipe.requiredItem[otherIndex] != null &&
+                                group.ValidItems.Contains(recipe.requiredItem[otherIndex].type))
+                            {
+                                groupOverlapsAnotherIngredient = true;
+                                break;
+                            }
+                        }
+
+                        if (groupOverlapsAnotherIngredient)
+                            continue;
+
+                        foreach (int alternative in group.ValidItems)
+                        {
+                            if (alternative <= ItemID.None || alternative == ingredient.type ||
+                                alternative >= ItemLoader.ItemCount ||
+                                !recipe.AcceptedByItemGroups(alternative, ingredient.type))
+                                continue;
+
+                            bool usedByAnotherIngredient = false;
+                            for (int otherIndex = 0; otherIndex < recipe.requiredItem.Count; otherIndex++)
+                            {
+                                if (otherIndex != currentIngredientIndex &&
+                                    recipe.requiredItem[otherIndex] != null &&
+                                    recipe.requiredItem[otherIndex].type == alternative)
+                                {
+                                    usedByAnotherIngredient = true;
+                                    break;
+                                }
+                            }
+
+                            if (usedByAnotherIngredient)
+                                continue;
+
+                            selectedRecipe = recipe;
+                            outputType = recipe.createItem.type;
+                            alternativeIngredientType = alternative;
+                            baseIngredientType = ingredient.type;
+                            ingredientAmount = ingredient.stack;
+                            ingredientIndex = currentIngredientIndex;
+                            break;
+                        }
+
+                        if (selectedRecipe != null)
+                            break;
+                    }
+
+                    if (selectedRecipe != null)
+                        break;
+                }
+
+                if (selectedRecipe != null)
+                    break;
+            }
+
+            Require(selectedRecipe != null && alternativeIngredientType > ItemID.None,
+                "Stage 6 discovers an available non-combat recipe with a registered alternative ingredient group");
+            if (selectedRecipe != null && alternativeIngredientType > ItemID.None)
+            {
+                var alternativeCharacter = new AgentCharacter();
+                for (int i = 0; i < selectedRecipe.requiredItem.Count; i++)
+                {
+                    Item ingredient = selectedRecipe.requiredItem[i];
+                    int type = i == ingredientIndex ? alternativeIngredientType : ingredient.type;
+                    alternativeCharacter.TryAddItem(type, ingredient.stack);
+                }
+                // Make the alternative unambiguously preferable even when a
+                // different non-group ingredient shares the base item type.
+                alternativeCharacter.TryAddItem(
+                    alternativeIngredientType, Math.Max(100, ingredientAmount * 100));
+
+                int plannedMissing = AgentGoalPlanner.GetFirstMissingMaterialForItem(
+                    alternativeCharacter, outputType);
+                Require(plannedMissing == ItemID.None,
+                    "Stage 6 progression planner resolves the same live recipe-group alternative as execution: " +
+                    "missing=" + plannedMissing + ", output=" + outputType);
+
+                int selected = AgentCraftingSystem.SelectIngredientType(
+                    alternativeCharacter, selectedRecipe, baseIngredientType,
+                    new Dictionary<int, int>());
+                Require(selected == alternativeIngredientType,
+                    "Stage 6 planner/executor share the inventory-aware recipe-group alternative selector: " +
+                    "selected=" + selected + ", expected=" + alternativeIngredientType +
+                    ", base=" + baseIngredientType);
+
+                AgentCraftResult result = AgentCraftingSystem.TryCraftDependencyStep(
+                    alternativeCharacter, outputType, Main.spawnTileX, Main.spawnTileY);
+                Require(result.Kind == AgentCraftResultKind.Crafted ||
+                    result.Kind == AgentCraftResultKind.NeedsStation,
+                    "Stage 6 executor accepts a live alternative ingredient before checking station availability: " +
+                    "kind=" + result.Kind + ", summary=" + (result.Summary ?? "none") +
+                    ", selectedCount=" + alternativeCharacter.CountItem(selected) +
+                    ", output=" + outputType);
+            }
+
+            bool sawConditionalRecipe = false;
+            bool conditionsMatch = true;
+            foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.AllRecipes)
+            {
+                if (knowledge == null || knowledge.RecipeIndex < 0 ||
+                    knowledge.RecipeIndex >= Recipe.numRecipes)
+                    continue;
+
+                Recipe recipe = Main.recipe[knowledge.RecipeIndex];
+                if (recipe == null || recipe.Conditions == null || recipe.Conditions.Count == 0)
+                    continue;
+
+                sawConditionalRecipe = true;
+                conditionsMatch &= AgentCraftingSystem.IsRecipeAvailable(recipe) ==
+                    (!recipe.Disabled && RecipeLoader.RecipeAvailable(recipe));
+            }
+
+            Require(sawConditionalRecipe && conditionsMatch,
+                "Stage 6 planner and executor use the same live tModLoader recipe-condition predicate");
         }
 
         private static void TestExtendedPlayerStateRoundTrip()

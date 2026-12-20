@@ -84,7 +84,6 @@ namespace OriaAI.Content.Agents
                 item.shoot <= ProjectileID.None &&
                 item.ammo <= 0 &&
                 item.useAmmo <= 0 &&
-                !item.accessory &&
                 (item.ModItem != null || HasGlobalItemInstance(item));
         }
 
@@ -759,7 +758,20 @@ namespace OriaAI.Content.Agents
             return true;
         }
 
-        public int TryAutoEquipBest()
+        public static bool IsItemAvailableAtDifficulty(
+            Item item, bool expertMode, bool masterMode)
+        {
+            return item != null && !item.IsAir &&
+                (!item.expertOnly || expertMode) &&
+                (!item.masterOnly || masterMode);
+        }
+
+        private static bool IsItemAvailableInCurrentWorld(Item item) =>
+            IsItemAvailableAtDifficulty(item, Main.expertMode, Main.masterMode);
+
+        public int TryAutoEquipBest() => TryAutoEquipBest(null);
+
+        public int TryAutoEquipBest(Player player)
         {
             int changes = 0;
             for (int pass = 0; pass < EquipmentSlotCount; pass++)
@@ -775,7 +787,8 @@ namespace OriaAI.Content.Agents
                         continue;
 
                     Item sample = ContentSamples.ItemsByType[stack.ItemType];
-                    if (sample == null || sample.vanity)
+                    if (sample == null || sample.vanity ||
+                        !IsItemAvailableInCurrentWorld(sample))
                         continue;
 
                     if (sample.damage > 0 && !sample.consumable && sample.ammo <= 0 &&
@@ -786,29 +799,439 @@ namespace OriaAI.Content.Agents
                     if (equipmentSlot < 0)
                         continue;
 
-                    if (sample.accessory && equipmentSlot == 3)
+                    if (sample.accessory)
                     {
-                        int weakestSlot = 3;
-                        long weakestScore = long.MaxValue;
-                        for (int candidate = 3; candidate <= 9; candidate++)
+                        for (int candidateSlot = 3; candidateSlot <= 9; candidateSlot++)
                         {
-                            long currentScore = GetEquipmentScore(_equipment[candidate].ItemType, candidate);
-                            if (currentScore < weakestScore)
+                            if (!CanEquipAccessoryInSlot(player, stack.ItemType, candidateSlot))
+                                continue;
+
+                            long upgrade = GetAccessoryLoadoutUpgradeScore(
+                                stack.ItemType, candidateSlot);
+                            if (upgrade > bestUpgrade)
                             {
-                                weakestScore = currentScore;
-                                weakestSlot = candidate;
+                                bestUpgrade = upgrade;
+                                bestInventorySlot = inventorySlot;
+                                bestEquipmentSlot = candidateSlot;
                             }
                         }
-                        equipmentSlot = weakestSlot;
+                        continue;
                     }
 
-                    long candidateScore = equipmentSlot == 10
-                        ? GetWeaponLoadoutScore(stack.ItemType)
-                        : GetEquipmentScore(stack.ItemType, equipmentSlot);
-                    long currentEquipmentScore = equipmentSlot == 10
-                        ? GetWeaponLoadoutScore(_equipment[equipmentSlot].ItemType)
-                        : GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot);
-                    long upgrade = candidateScore - currentEquipmentScore;
+                    long upgradeScore = equipmentSlot <= 2
+                        ? GetArmorBuildUpgradeScore(equipmentSlot, stack.ItemType) +
+                            GetArmorSetAssemblyPotentialScore(
+                                equipmentSlot, stack.ItemType, out _)
+                        : (equipmentSlot == 10
+                            ? GetWeaponLoadoutScore(stack.ItemType) -
+                                GetWeaponLoadoutScore(_equipment[equipmentSlot].ItemType)
+                            : GetEquipmentScore(stack.ItemType, equipmentSlot) -
+                                GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot));
+                    if (upgradeScore > bestUpgrade)
+                    {
+                        bestUpgrade = upgradeScore;
+                        bestInventorySlot = inventorySlot;
+                        bestEquipmentSlot = equipmentSlot;
+                    }
+                }
+
+                if (bestInventorySlot < 0 || bestEquipmentSlot < 0 ||
+                    !TryEquip(bestEquipmentSlot, bestInventorySlot))
+                    break;
+
+                if (player is AgentPlayerAvatar avatar &&
+                    ReferenceEquals(avatar.Brain?.Character, this))
+                    avatar.SynchronizeCharacter(this);
+
+                changes++;
+            }
+
+            return changes;
+        }
+
+        public bool CanEquipAccessoryInSlot(Player player, int itemType, int equipmentSlot)
+        {
+            if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount ||
+                equipmentSlot < 3 || equipmentSlot > 9)
+                return false;
+
+            Item candidate = new Item(itemType);
+            if (candidate == null || candidate.IsAir || !candidate.accessory || candidate.vanity ||
+                !IsItemAvailableInCurrentWorld(candidate))
+                return false;
+
+            if (player != null && !player.IsItemSlotUnlockedAndUsable(equipmentSlot))
+                return false;
+
+            if (player != null &&
+                !ItemLoader.CanEquipAccessory(player, candidate, equipmentSlot, false))
+                return false;
+
+            for (int otherSlot = 3; otherSlot <= 9; otherSlot++)
+            {
+                if (otherSlot == equipmentSlot || _equipment[otherSlot].IsEmpty)
+                    continue;
+
+                Item equippedItem = _equipment[otherSlot].CreateItem();
+                if (equippedItem.type == candidate.type ||
+                    (equippedItem.wingSlot > 0 && candidate.wingSlot > 0))
+                    return false;
+
+                if (player != null &&
+                    (!ItemLoader.CanAccessoryBeEquippedWith(player, equippedItem, candidate) ||
+                     !ItemLoader.CanAccessoryBeEquippedWith(player, candidate, equippedItem)))
+                    return false;
+            }
+
+            return true;
+        }
+
+        [Flags]
+        private enum UtilityAccessoryTags : ushort
+        {
+            None = 0,
+            Wings = 1 << 0,
+            Boots = 1 << 1,
+            Jump = 1 << 2,
+            GroundMobility = 1 << 3,
+            Protection = 1 << 4,
+            Immunity = 1 << 5,
+            Regeneration = 1 << 6,
+            Environmental = 1 << 7,
+            FallSafety = 1 << 8
+        }
+
+        // This profile deliberately covers movement, survival and environmental
+        // utility only. It does not award synergy for attack/damage accessories.
+        private static readonly Dictionary<int, UtilityAccessoryTags> VanillaUtilityAccessoryTags =
+            CreateVanillaUtilityAccessoryTags();
+
+        private static Dictionary<int, UtilityAccessoryTags> CreateVanillaUtilityAccessoryTags()
+        {
+            var tags = new Dictionary<int, UtilityAccessoryTags>();
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Boots,
+                "HermesBoots", "FlurryBoots", "SailfishBoots", "SandBoots",
+                "DuneriderBoots", "RocketBoots", "SpectreBoots", "LightningBoots",
+                "FrostsparkBoots", "TerrasparkBoots", "AmphibianBoots", "FairyBoots",
+                "HellfireTreads", "FlameWakerBoots", "WaterWalkingBoots",
+                "ObsidianWaterWalkingBoots", "LavaWaders");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Jump,
+                "CloudinaBottle", "BlizzardinaBottle", "SandstorminaBottle",
+                "TsunamiInABottle", "FartinaJar", "BundleofBalloons", "CloudinaBalloon",
+                "BalloonPufferfish", "ShinyRedBalloon", "HoneyBalloon",
+                "FrogLeg", "FrogGear", "AmphibianBoots");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.GroundMobility,
+                "Magiluminescence", "AnkletoftheWind", "Tabi", "MasterNinjaGear",
+                "ClimbingClaws", "ShoeSpikes", "TigerClimbingGear",
+                "IceSkates", "FrogFlipper");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Protection,
+                "WormScarf", "BrainOfConfusion", "FrozenTurtleShell",
+                "CharmofMyths", "CrossNecklace", "StarVeil",
+                "CobaltShield", "ObsidianShield", "AnkhShield",
+                "FrozenShield", "HeroShield", "PaladinsShield", "Shackle");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Immunity,
+                "AnkhCharm", "AnkhShield", "ObsidianShield", "Bezoar", "Vitamins",
+                "Nazar", "ArmorPolish", "TrifoldMap", "FastClock", "Megaphone",
+                "Blindfold", "ArcticDivingGear", "MoltenCharm", "LavaWaders",
+                "TerrasparkBoots");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Regeneration,
+                "BandofRegeneration", "CharmofMyths", "ShinyStone");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Environmental,
+                "ArcticDivingGear", "DivingGear", "JellyfishDivingGear",
+                "ObsidianWaterWalkingBoots", "WaterWalkingBoots", "LavaWaders",
+                "MoltenCharm", "TerrasparkBoots", "Flipper", "FrogFlipper",
+                "NeptuneShell", "MoonShell", "IceSkates");
+            AddUtilityAccessoryTags(tags, UtilityAccessoryTags.FallSafety,
+                "LuckyHorseshoe", "BundleofBalloons", "BalloonPufferfish",
+                "ShinyRedBalloon", "HoneyBalloon", "CloudinaBalloon");
+            return tags;
+        }
+
+        private static void AddUtilityAccessoryTags(
+            Dictionary<int, UtilityAccessoryTags> tags,
+            UtilityAccessoryTags utilityTags, params string[] itemIdNames)
+        {
+            foreach (string itemIdName in itemIdNames)
+            {
+                int itemType = GetVanillaItemType(itemIdName);
+                if (itemType <= ItemID.None)
+                    continue;
+
+                if (tags.TryGetValue(itemType, out UtilityAccessoryTags current))
+                    tags[itemType] = current | utilityTags;
+                else
+                    tags[itemType] = utilityTags;
+            }
+        }
+
+        public static bool ValidateVanillaUtilityAccessoryCatalog(out string diagnostic)
+        {
+            foreach (KeyValuePair<int, UtilityAccessoryTags> entry in VanillaUtilityAccessoryTags)
+            {
+                if (entry.Key <= ItemID.None || entry.Key >= ItemLoader.ItemCount ||
+                    entry.Value == UtilityAccessoryTags.None)
+                {
+                    diagnostic = "Invalid utility accessory registry entry for item " + entry.Key + ".";
+                    return false;
+                }
+
+                Item sample = ContentSamples.ItemsByType[entry.Key];
+                if (sample == null || sample.IsAir || !sample.accessory)
+                {
+                    diagnostic = "Utility profile item " + entry.Key +
+                        " is not a loaded accessory in the current content catalog.";
+                    return false;
+                }
+            }
+
+            diagnostic = "Validated " + VanillaUtilityAccessoryTags.Count +
+                " vanilla movement/survival accessory profiles.";
+            return VanillaUtilityAccessoryTags.Count > 0;
+        }
+
+        private static UtilityAccessoryTags GetUtilityAccessoryTags(int itemType)
+        {
+            if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
+                return UtilityAccessoryTags.None;
+
+            UtilityAccessoryTags tags = VanillaUtilityAccessoryTags.TryGetValue(
+                itemType, out UtilityAccessoryTags registered)
+                ? registered
+                : UtilityAccessoryTags.None;
+
+            Item sample = ContentSamples.ItemsByType[itemType];
+            if (sample != null && sample.wingSlot > 0)
+                tags |= UtilityAccessoryTags.Wings;
+
+            return tags;
+        }
+
+        private static long GetUtilityAccessoryPairSynergy(
+            UtilityAccessoryTags left, UtilityAccessoryTags right,
+            long leftBaseScore, long rightBaseScore)
+        {
+            if (left == UtilityAccessoryTags.None || right == UtilityAccessoryTags.None)
+                return 0L;
+
+            long smallerScore = Math.Min(leftBaseScore, rightBaseScore);
+            if (smallerScore <= 0)
+                return 0L;
+
+            bool wingsAndBoots = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Wings, UtilityAccessoryTags.Boots);
+            bool wingsAndJump = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Wings, UtilityAccessoryTags.Jump);
+            bool bootsAndJump = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Boots, UtilityAccessoryTags.Jump);
+            bool mobilityAndWings = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.GroundMobility, UtilityAccessoryTags.Wings);
+            bool mobilityAndBoots = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.GroundMobility, UtilityAccessoryTags.Boots);
+            bool protectionAndImmunity = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Protection, UtilityAccessoryTags.Immunity);
+            bool protectionAndRegeneration = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Protection, UtilityAccessoryTags.Regeneration);
+            bool environmentAndWings = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Environmental, UtilityAccessoryTags.Wings);
+            bool environmentAndBoots = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Environmental, UtilityAccessoryTags.Boots);
+            bool fallSafetyAndJump = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.FallSafety, UtilityAccessoryTags.Jump);
+            bool fallSafetyAndMobility = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.FallSafety, UtilityAccessoryTags.GroundMobility);
+            bool mobilityAndJump = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.GroundMobility, UtilityAccessoryTags.Jump);
+            bool immunityAndEnvironmental = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Immunity, UtilityAccessoryTags.Environmental);
+            bool protectionAndFallSafety = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Protection, UtilityAccessoryTags.FallSafety);
+            bool regenerationAndImmunity = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Regeneration, UtilityAccessoryTags.Immunity);
+
+            long synergy = 0L;
+            if (wingsAndBoots)
+                synergy += smallerScore * 8L / 100L;
+            if (wingsAndJump || bootsAndJump)
+                synergy += smallerScore * 4L / 100L;
+            if (mobilityAndWings || mobilityAndBoots)
+                synergy += smallerScore * 3L / 100L;
+            if (protectionAndImmunity)
+                synergy += smallerScore * 5L / 100L;
+            if (protectionAndRegeneration)
+                synergy += smallerScore * 4L / 100L;
+            if (mobilityAndJump)
+                synergy += smallerScore * 3L / 100L;
+            if (immunityAndEnvironmental)
+                synergy += smallerScore * 3L / 100L;
+            if (regenerationAndImmunity)
+                synergy += smallerScore * 2L / 100L;
+            if (protectionAndFallSafety)
+                synergy += smallerScore * 2L / 100L;
+            if (environmentAndWings || environmentAndBoots)
+                synergy += smallerScore * 2L / 100L;
+            if (fallSafetyAndJump || fallSafetyAndMobility)
+                synergy += smallerScore * 2L / 100L;
+
+            return synergy;
+        }
+
+        private static bool HasUtilityTagPair(
+            UtilityAccessoryTags left, UtilityAccessoryTags right,
+            UtilityAccessoryTags first, UtilityAccessoryTags second)
+        {
+            return ((left & first) != 0 && (right & second) != 0) ||
+                ((left & second) != 0 && (right & first) != 0);
+        }
+
+        private long GetAccessoryConfigurationScore(int replacementSlot, int replacementItemType)
+        {
+            var baseScores = new long[7];
+            var utilityTags = new UtilityAccessoryTags[7];
+            long totalBaseScore = 0L;
+
+            for (int index = 0; index < baseScores.Length; index++)
+            {
+                int slot = index + 3;
+                int itemType = slot == replacementSlot
+                    ? replacementItemType
+                    : _equipment[slot].ItemType;
+                if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
+                    continue;
+
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample == null || !sample.accessory || sample.vanity)
+                    continue;
+
+                baseScores[index] = GetAccessoryLoadoutScore(itemType);
+                utilityTags[index] = GetUtilityAccessoryTags(itemType);
+                totalBaseScore += baseScores[index];
+            }
+
+            long synergyScore = 0L;
+            for (int left = 0; left < baseScores.Length; left++)
+            {
+                if (utilityTags[left] == UtilityAccessoryTags.None)
+                    continue;
+
+                for (int right = left + 1; right < baseScores.Length; right++)
+                {
+                    if (utilityTags[right] == UtilityAccessoryTags.None)
+                        continue;
+
+                    synergyScore += GetUtilityAccessoryPairSynergy(
+                        utilityTags[left], utilityTags[right],
+                        baseScores[left], baseScores[right]);
+                }
+            }
+
+            // Prevent a crowded utility loadout from receiving an unbounded
+            // additive bonus just because several tags overlap.
+            long synergyCap = totalBaseScore / 5L;
+            return totalBaseScore + Math.Min(synergyScore, synergyCap);
+        }
+
+        public long GetAccessoryLoadoutUpgradeScore(int itemType, int replacingSlot)
+        {
+            if (replacingSlot < 3 || replacingSlot > 9)
+                return 0L;
+
+            long currentScore = GetAccessoryConfigurationScore(-1, ItemID.None);
+            long candidateScore = GetAccessoryConfigurationScore(replacingSlot, itemType);
+            return candidateScore - currentScore;
+        }
+
+        public long GetAccessoryLoadoutScore(int itemType) =>
+            GetAccessoryLoadoutScoreForItem(itemType, PreferredCombatClass);
+
+        public static long GetAccessoryLoadoutScoreForItem(
+            int itemType, AgentCombatClass preferredCombatClass)
+        {
+            long score = GetEquipmentScore(itemType, 3);
+            if (score <= 0 || preferredCombatClass == AgentCombatClass.Adaptive)
+                return score;
+
+            AgentCombatClass accessoryClass = GetCombatClassForAccessory(
+                itemType > ItemID.None && itemType < ItemLoader.ItemCount
+                    ? ContentSamples.ItemsByType[itemType]
+                    : null);
+
+            if (accessoryClass == AgentCombatClass.Adaptive)
+                return score;
+
+            return accessoryClass == preferredCombatClass
+                ? score * 115L / 100L
+                : score * 90L / 100L;
+        }
+
+        public static AgentCombatClass GetCombatClassForAccessory(Item item)
+        {
+            if (item == null || !item.accessory)
+                return AgentCombatClass.Adaptive;
+
+            if (item.DamageType == DamageClass.Melee ||
+                item.DamageType == DamageClass.MeleeNoSpeed)
+                return AgentCombatClass.Melee;
+            if (item.DamageType == DamageClass.Ranged)
+                return AgentCombatClass.Ranged;
+            if (item.DamageType == DamageClass.Magic)
+                return AgentCombatClass.Magic;
+            if (item.DamageType == DamageClass.Summon)
+                return AgentCombatClass.Summon;
+
+            switch (item.type)
+            {
+                case ItemID.WarriorEmblem:
+                case ItemID.MechanicalGlove:
+                case ItemID.FireGauntlet:
+                    return AgentCombatClass.Melee;
+
+                case ItemID.RangerEmblem:
+                case ItemID.SniperScope:
+                case ItemID.MagicQuiver:
+                    return AgentCombatClass.Ranged;
+
+                case ItemID.SorcererEmblem:
+                case ItemID.CelestialEmblem:
+                    return AgentCombatClass.Magic;
+
+                case ItemID.SummonerEmblem:
+                case ItemID.PygmyNecklace:
+                case ItemID.NecromanticScroll:
+                case ItemID.PapyrusScarab:
+                    return AgentCombatClass.Summon;
+
+                default:
+                    return AgentCombatClass.Adaptive;
+            }
+        }
+
+        public int TryAutoEquipBestArmor(Player player)
+        {
+            int changes = 0;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                int bestInventorySlot = -1;
+                int bestEquipmentSlot = -1;
+                long bestUpgrade = 0;
+
+                for (int inventorySlot = 0; inventorySlot < _inventory.Length; inventorySlot++)
+                {
+                    AgentItemStack stack = _inventory[inventorySlot];
+                    if (stack.IsEmpty || stack.ItemType >= ItemLoader.ItemCount)
+                        continue;
+
+                    Item sample = ContentSamples.ItemsByType[stack.ItemType];
+                    if (sample == null || sample.vanity || sample.defense <= 0 ||
+                        !IsItemAvailableInCurrentWorld(sample))
+                        continue;
+
+                    int equipmentSlot = GetPreferredEquipmentSlot(sample);
+                    if (equipmentSlot < 0 || equipmentSlot > 2)
+                        continue;
+
+                    long upgrade = GetArmorBuildUpgradeScore(equipmentSlot, stack.ItemType) +
+                        GetArmorSetAssemblyPotentialScore(
+                            equipmentSlot, stack.ItemType, out _);
                     if (upgrade > bestUpgrade)
                     {
                         bestUpgrade = upgrade;
@@ -817,8 +1240,13 @@ namespace OriaAI.Content.Agents
                     }
                 }
 
-                if (bestInventorySlot < 0 || bestEquipmentSlot < 0 || !TryEquip(bestEquipmentSlot, bestInventorySlot))
+                if (bestInventorySlot < 0 || bestEquipmentSlot < 0 ||
+                    !TryEquip(bestEquipmentSlot, bestInventorySlot))
                     break;
+
+                if (player is AgentPlayerAvatar avatar &&
+                    ReferenceEquals(avatar.Brain?.Character, this))
+                    avatar.SynchronizeCharacter(this);
 
                 changes++;
             }
@@ -850,6 +1278,455 @@ namespace OriaAI.Content.Agents
             return GetEquipmentScore(itemType, equipmentSlot);
         }
 
+        // Relative survival-preservation weights, expressed on the same rough scale
+        // as armor defense. They prioritize protective set effects but do not
+        // claim to simulate all vanilla Player.UpdateArmorSets behavior.
+        private static readonly (int Head, int Body, int Legs, long BonusScore)[] BaseVanillaArmorSetBonuses =
+        {
+            // Early-game wood sets all gain their small full-set defense bonus.
+            (ItemID.WoodHelmet, ItemID.WoodBreastplate, ItemID.WoodGreaves, 100000L),
+            (ItemID.BorealWoodHelmet, ItemID.BorealWoodBreastplate, ItemID.BorealWoodGreaves, 100000L),
+            (ItemID.EbonwoodHelmet, ItemID.EbonwoodBreastplate, ItemID.EbonwoodGreaves, 100000L),
+            (ItemID.ShadewoodHelmet, ItemID.ShadewoodBreastplate, ItemID.ShadewoodGreaves, 100000L),
+
+            // Pre-Hardmode defensive and utility sets.
+            (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves, 200000L),
+            (ItemID.JungleHat, ItemID.JungleShirt, ItemID.JunglePants, 150000L),
+            (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings, 150000L),
+            (ItemID.CrimsonHelmet, ItemID.CrimsonScalemail, ItemID.CrimsonGreaves, 450000L),
+            (ItemID.BeeHeadgear, ItemID.BeeBreastplate, ItemID.BeeGreaves, 150000L),
+            (ItemID.ObsidianHelm, ItemID.ObsidianShirt, ItemID.ObsidianPants, 150000L),
+
+            // Hardmode sets with multiple interchangeable headpieces.
+            (ItemID.CobaltHelmet, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 150000L),
+            (ItemID.CobaltMask, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 150000L),
+            (ItemID.CobaltHat, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 150000L),
+            (ItemID.PalladiumMask, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 650000L),
+            (ItemID.PalladiumHelmet, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 650000L),
+            (ItemID.PalladiumHeadgear, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 650000L),
+            (ItemID.MythrilHelmet, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 150000L),
+            (ItemID.MythrilHat, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 150000L),
+            (ItemID.MythrilHood, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 150000L),
+            (ItemID.OrichalcumMask, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 150000L),
+            (ItemID.OrichalcumHelmet, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 150000L),
+            (ItemID.OrichalcumHeadgear, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 150000L),
+            (ItemID.AdamantiteHelmet, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 150000L),
+            (ItemID.AdamantiteMask, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 150000L),
+            (ItemID.AdamantiteHeadgear, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 150000L),
+            (ItemID.TitaniumHelmet, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
+            (ItemID.TitaniumMask, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
+            (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
+            (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings, 100000L),
+            (ItemID.SpiderMask, ItemID.SpiderBreastplate, ItemID.SpiderGreaves, 150000L),
+            (ItemID.AncientBattleArmorHat, ItemID.AncientBattleArmorShirt, ItemID.AncientBattleArmorPants, 150000L),
+
+            // Chlorophyte offers four headpiece variants.
+            (ItemID.ChlorophyteMask, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
+            (ItemID.ChlorophyteHelmet, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
+            (ItemID.ChlorophyteHeadgear, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
+
+            // Later progression sets.
+            (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings, 950000L),
+            (ItemID.BeetleHelmet, ItemID.BeetleScaleMail, ItemID.BeetleLeggings, 250000L),
+            (ItemID.BeetleHelmet, ItemID.BeetleShell, ItemID.BeetleLeggings, 1400000L),
+            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants, 700000L),
+            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants, 150000L),
+            (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 100000L),
+            (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 100000L),
+            (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 100000L),
+            (ItemID.TikiMask, ItemID.TikiShirt, ItemID.TikiPants, 100000L),
+            (ItemID.SpookyHelmet, ItemID.SpookyBreastplate, ItemID.SpookyLeggings, 100000L),
+            (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings, 1400000L),
+            (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings, 100000L),
+            (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings, 200000L),
+            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings, 100000L)
+        };
+
+        // Additional vanilla-only combinations are resolved by ItemID field name.
+        // This keeps this catalog tolerant of a content ID absent from an older
+        // Terraria/tModLoader branch while avoiding magic numeric item IDs.
+        private static readonly (int Head, int Body, int Legs, long BonusScore)[] VanillaArmorSetBonuses =
+            CreateVanillaArmorSetBonuses();
+
+        private static (int Head, int Body, int Legs, long BonusScore)[] CreateVanillaArmorSetBonuses()
+        {
+            var sets = new List<(int Head, int Body, int Legs, long BonusScore)>(
+                BaseVanillaArmorSetBonuses);
+
+            // These vanilla pieces deliberately complete mixed set variants.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "ShadowHelmet", "AncientShadowHelmet" },
+                new[] { "ShadowScalemail", "AncientShadowScalemail" },
+                new[] { "ShadowGreaves", "AncientShadowGreaves" }, 200000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "EskimoHood", "PinkEskimoHood" },
+                new[] { "EskimoCoat", "PinkEskimoCoat" },
+                new[] { "EskimoPants", "PinkEskimoPants" }, 300000L);
+
+            // Ash Wood is a full vanilla armor family introduced in later Terraria versions.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "AshWoodHelmet" },
+                new[] { "AshWoodBreastplate" },
+                new[] { "AshWoodGreaves" }, 350000L);
+
+            // Early wood tiers and their matching defensive pieces.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "RichMahoganyHelmet" },
+                new[] { "RichMahoganyBreastplate" },
+                new[] { "RichMahoganyGreaves" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "PalmWoodHelmet" },
+                new[] { "PalmWoodBreastplate" },
+                new[] { "PalmWoodGreaves" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "PearlwoodHelmet" },
+                new[] { "PearlwoodBreastplate" },
+                new[] { "PearlwoodGreaves" }, 400000L);
+
+            // Early ore armor. Ancient Iron/Gold helmets belong to their
+            // corresponding normal armor family.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "CopperHelmet" }, new[] { "CopperChainmail" },
+                new[] { "CopperGreaves" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "TinHelmet" }, new[] { "TinChainmail" },
+                new[] { "TinGreaves" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "IronHelmet", "AncientIronHelmet" }, new[] { "IronChainmail" },
+                new[] { "IronGreaves" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "LeadHelmet" }, new[] { "LeadChainmail" },
+                new[] { "LeadGreaves" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "SilverHelmet" }, new[] { "SilverChainmail" },
+                new[] { "SilverGreaves" }, 400000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "TungstenHelmet" }, new[] { "TungstenChainmail" },
+                new[] { "TungstenGreaves" }, 400000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "GoldHelmet", "AncientGoldHelmet" }, new[] { "GoldChainmail" },
+                new[] { "GoldGreaves" }, 450000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "PlatinumHelmet" }, new[] { "PlatinumChainmail" },
+                new[] { "PlatinumGreaves" }, 450000L);
+
+            // Other pre-Hardmode defensive sets.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "CactusHelmet" }, new[] { "CactusBreastplate" },
+                new[] { "CactusLeggings" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "PumpkinHelmet" }, new[] { "PumpkinBreastplate" },
+                new[] { "PumpkinLeggings" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "FossilHelm" }, new[] { "FossilShirt" },
+                new[] { "FossilPants" }, 500000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "NinjaHood" }, new[] { "NinjaShirt" },
+                new[] { "NinjaPants" }, 500000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "GladiatorHelmet" }, new[] { "GladiatorBreastplate" },
+                new[] { "GladiatorLeggings" }, 700000L);
+
+            // Ancient Cobalt is a complete alternate armor family. Ancient
+            // Necro headgear is interchangeable with the standard Necro set.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "AncientCobaltHelmet" },
+                new[] { "AncientCobaltBreastplate" },
+                new[] { "AncientCobaltLeggings" }, 550000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "NecroHelmet", "AncientNecroHelmet" },
+                new[] { "NecroBreastplate" },
+                new[] { "NecroGreaves" }, 500000L);
+
+            // Hallowed armor has normal and Ancient variants of each piece.
+            AddVanillaArmorSetFamily(sets,
+                new[]
+                {
+                    "HallowedMask", "HallowedHelmet", "HallowedHeadgear", "HallowedHood",
+                    "AncientHallowedMask", "AncientHallowedHelmet",
+                    "AncientHallowedHeadgear", "AncientHallowedHood"
+                },
+                new[] { "HallowedPlateMail", "AncientHallowedPlateMail" },
+                new[] { "HallowedGreaves", "AncientHallowedGreaves" }, 850000L);
+
+            // Old One's Army base and upgraded armor tiers are distinct sets.
+            // Keep each tier exact; mixing an Alt piece into a base set would
+            // incorrectly award a set bonus that Terraria does not grant.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "ApprenticeHat" }, new[] { "ApprenticeRobe" },
+                new[] { "ApprenticeTrousers" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "ApprenticeAltHead" }, new[] { "ApprenticeAltShirt" },
+                new[] { "ApprenticeAltPants" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "HuntressWig" }, new[] { "HuntressJerkin" },
+                new[] { "HuntressPants" }, 250000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "HuntressAltHead" }, new[] { "HuntressAltShirt" },
+                new[] { "HuntressAltPants" }, 250000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "MonkBrows" }, new[] { "MonkShirt" },
+                new[] { "MonkPants" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "MonkAltHead" }, new[] { "MonkAltShirt" },
+                new[] { "MonkAltPants" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "SquireGreatHelm" }, new[] { "SquirePlating" },
+                new[] { "SquireGreaves" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "SquireAltHead" }, new[] { "SquireAltShirt" },
+                new[] { "SquireAltPants" }, 900000L);
+
+            return sets.ToArray();
+        }
+
+        private static void AddVanillaArmorSetFamily(
+            List<(int Head, int Body, int Legs, long BonusScore)> sets,
+            string[] headNames, string[] bodyNames, string[] legNames, long bonusScore)
+        {
+            foreach (string headName in headNames)
+            {
+                int headType = GetVanillaItemType(headName);
+                if (headType <= ItemID.None)
+                    continue;
+
+                foreach (string bodyName in bodyNames)
+                {
+                    int bodyType = GetVanillaItemType(bodyName);
+                    if (bodyType <= ItemID.None)
+                        continue;
+
+                    foreach (string legName in legNames)
+                    {
+                        int legType = GetVanillaItemType(legName);
+                        if (legType <= ItemID.None)
+                            continue;
+
+                        sets.Add((headType, bodyType, legType, bonusScore));
+                    }
+                }
+            }
+        }
+
+        private static int GetVanillaItemType(string itemIdFieldName)
+        {
+            if (string.IsNullOrEmpty(itemIdFieldName))
+                return ItemID.None;
+
+            var field = typeof(ItemID).GetField(
+                itemIdFieldName,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            if (field == null || !field.IsLiteral)
+                return ItemID.None;
+
+            try
+            {
+                return Convert.ToInt32(field.GetRawConstantValue());
+            }
+            catch
+            {
+                return ItemID.None;
+            }
+        }
+
+        /// <summary>
+        /// Returns a partial set-completion value for a candidate armor piece.
+        /// The candidate counts as the next acquired piece; matching pieces already
+        /// equipped or held in the agent inventory increase its value. A set is
+        /// considered for assembly only when at least one other piece is already owned.
+        /// </summary>
+        public long GetArmorSetAssemblyPotentialScore(
+            int equipmentSlot, int candidateItemType, out int piecesOwnedAfterCandidate)
+        {
+            piecesOwnedAfterCandidate = 0;
+            if (equipmentSlot < 0 || equipmentSlot > 2 ||
+                candidateItemType <= ItemID.None || candidateItemType >= ItemLoader.ItemCount)
+                return 0L;
+
+            long bestPotential = 0L;
+            foreach (var set in VanillaArmorSetBonuses)
+            {
+                int expectedCandidate = equipmentSlot == 0 ? set.Head :
+                    equipmentSlot == 1 ? set.Body : set.Legs;
+                if (expectedCandidate != candidateItemType)
+                    continue;
+
+                int ownedPieces = 1;
+                int equippedOtherPieces = 0;
+                if (equipmentSlot != 0)
+                {
+                    if (OwnsArmorPiece(0, set.Head))
+                        ownedPieces++;
+                    if (_equipment[0].ItemType == set.Head)
+                        equippedOtherPieces++;
+                }
+                if (equipmentSlot != 1)
+                {
+                    if (OwnsArmorPiece(1, set.Body))
+                        ownedPieces++;
+                    if (_equipment[1].ItemType == set.Body)
+                        equippedOtherPieces++;
+                }
+                if (equipmentSlot != 2)
+                {
+                    if (OwnsArmorPiece(2, set.Legs))
+                        ownedPieces++;
+                    if (_equipment[2].ItemType == set.Legs)
+                        equippedOtherPieces++;
+                }
+
+                // When both companion pieces are already equipped, the full-set
+                // bonus is present in GetArmorBuildUpgradeScore. Do not count it twice.
+                if (equippedOtherPieces >= 2)
+                    continue;
+
+                // A lone candidate does not justify pursuing a complete set.
+                if (ownedPieces < 2)
+                    continue;
+
+                long potential = set.BonusScore * ownedPieces / 3L;
+                if (potential > bestPotential)
+                {
+                    bestPotential = potential;
+                    piecesOwnedAfterCandidate = ownedPieces;
+                }
+            }
+
+            return bestPotential;
+        }
+
+        private bool OwnsArmorPiece(int equipmentSlot, int itemType)
+        {
+            if (equipmentSlot < 0 || equipmentSlot > 2 || itemType <= ItemID.None)
+                return false;
+
+            return _equipment[equipmentSlot].ItemType == itemType ||
+                CountItem(itemType) > 0;
+        }
+
+        public long GetArmorBuildUpgradeScore(int equipmentSlot, int candidateItemType)
+        {
+            if (equipmentSlot < 0 || equipmentSlot > 2 ||
+                candidateItemType < ItemID.None || candidateItemType >= ItemLoader.ItemCount)
+                return 0;
+
+            long currentScore = GetArmorBuildScore(-1, ItemID.None);
+            long candidateScore = GetArmorBuildScore(equipmentSlot, candidateItemType);
+            return candidateScore - currentScore;
+        }
+
+        public static bool ValidateVanillaArmorSetCatalog(out string diagnostic)
+        {
+            if (VanillaArmorSetBonuses == null || VanillaArmorSetBonuses.Length == 0)
+            {
+                diagnostic = "The vanilla armor-set registry is empty.";
+                return false;
+            }
+
+            for (int i = 0; i < VanillaArmorSetBonuses.Length; i++)
+            {
+                var set = VanillaArmorSetBonuses[i];
+                if (set.Head <= ItemID.None || set.Body <= ItemID.None || set.Legs <= ItemID.None ||
+                    set.Head >= ItemLoader.ItemCount || set.Body >= ItemLoader.ItemCount ||
+                    set.Legs >= ItemLoader.ItemCount || set.BonusScore <= 0)
+                {
+                    diagnostic = "Invalid vanilla armor-set registry entry at index " + i + ".";
+                    return false;
+                }
+
+                Item head = ContentSamples.ItemsByType[set.Head];
+                Item body = ContentSamples.ItemsByType[set.Body];
+                Item legs = ContentSamples.ItemsByType[set.Legs];
+                if (head == null || head.IsAir || head.headSlot < 0 ||
+                    body == null || body.IsAir || body.bodySlot < 0 ||
+                    legs == null || legs.IsAir || legs.legSlot < 0)
+                {
+                    diagnostic = "Vanilla armor-set entry " + i +
+                        " no longer resolves to head/body/leg slots in the live content catalog.";
+                    return false;
+                }
+
+                for (int previous = 0; previous < i; previous++)
+                {
+                    var earlier = VanillaArmorSetBonuses[previous];
+                    if (earlier.Head == set.Head && earlier.Body == set.Body && earlier.Legs == set.Legs)
+                    {
+                        diagnostic = "Duplicate vanilla armor-set entry at index " + i + ".";
+                        return false;
+                    }
+                }
+            }
+
+            diagnostic = "Validated " + VanillaArmorSetBonuses.Length +
+                " vanilla defensive armor-set variants against the live content catalog.";
+            return true;
+        }
+
+        public static bool HasCompleteArmorSetBonus(int headType, int bodyType, int legType)
+        {
+            if (headType <= ItemID.None || bodyType <= ItemID.None || legType <= ItemID.None ||
+                headType >= ItemLoader.ItemCount || bodyType >= ItemLoader.ItemCount ||
+                legType >= ItemLoader.ItemCount)
+                return false;
+
+            foreach (var set in VanillaArmorSetBonuses)
+            {
+                if (headType == set.Head && bodyType == set.Body && legType == set.Legs)
+                    return true;
+            }
+
+            Item headItem = ContentSamples.ItemsByType[headType];
+            Item bodyItem = ContentSamples.ItemsByType[bodyType];
+            Item legsItem = ContentSamples.ItemsByType[legType];
+            if (headItem == null || bodyItem == null || legsItem == null)
+                return false;
+
+            if ((headItem.ModItem != null && headItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem)) ||
+                (bodyItem.ModItem != null && bodyItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem)) ||
+                (legsItem.ModItem != null && legsItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem)))
+                return true;
+
+            foreach (GlobalItem globalItem in ModContent.GetContent<GlobalItem>())
+            {
+                if (!string.IsNullOrEmpty(globalItem.IsArmorSet(headItem, bodyItem, legsItem)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static long GetVanillaArmorSetBonusScore(
+            int headType, int bodyType, int legType)
+        {
+            foreach (var set in VanillaArmorSetBonuses)
+            {
+                if (headType == set.Head && bodyType == set.Body && legType == set.Legs)
+                    return set.BonusScore;
+            }
+
+            return 0L;
+        }
+
+        private long GetArmorBuildScore(int overriddenSlot, int replacementItemType)
+        {
+            int headType = overriddenSlot == 0 ? replacementItemType : _equipment[0].ItemType;
+            int bodyType = overriddenSlot == 1 ? replacementItemType : _equipment[1].ItemType;
+            int legType = overriddenSlot == 2 ? replacementItemType : _equipment[2].ItemType;
+
+            long score = GetEquipmentScore(headType, 0) +
+                GetEquipmentScore(bodyType, 1) +
+                GetEquipmentScore(legType, 2);
+
+            long vanillaSetBonusScore =
+                GetVanillaArmorSetBonusScore(headType, bodyType, legType);
+            if (vanillaSetBonusScore > 0)
+                score += vanillaSetBonusScore;
+            else if (HasCompleteArmorSetBonus(headType, bodyType, legType))
+                score += 500000L;
+
+            return score;
+        }
+
         private static long GetEquipmentScore(int itemType, int equipmentSlot)
         {
             if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
@@ -861,7 +1738,7 @@ namespace OriaAI.Content.Agents
 
             long rarity = Math.Max(0, item.rare);
             if (equipmentSlot == 0 || equipmentSlot == 1 || equipmentSlot == 2)
-                return item.defense * 100000L + rarity * 1000L + item.value;
+                return item.defense * 100000L + rarity * 1000L;
             if (equipmentSlot >= 3 && equipmentSlot <= 9)
                 return rarity * 100000L + item.defense * 10000L + item.damage * 100L + item.value;
             if (equipmentSlot == 10)

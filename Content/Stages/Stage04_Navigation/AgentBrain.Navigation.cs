@@ -103,29 +103,47 @@ namespace OriaAI.Content.Agents
         {
             int centerTileX = (int)(_player.Center.X / 16f) + direction;
             int feetTileY = (int)((_player.position.Y + _player.height + 1f) / 16f);
-            return HasSafeDropAt(centerTileX, feetTileY);
+            return HasSafeDropAt(centerTileX, feetTileY, 1);
         }
 
 
-        private bool HasSafeDropAt(int centerTileX, int feetTileY)
+        private bool HasSafeDropAt(int centerTileX, int feetTileY, int minimumDrop = 1)
         {
             if (centerTileX < 3 || centerTileX >= Main.maxTilesX - 3)
                 return false;
 
-            for (int drop = 4; drop <= MaxSafeDropDepth; drop++)
+            int currentCenterX = (int)(_player.Center.X / 16f);
+            int approachDirection = Math.Sign(centerTileX - currentCenterX);
+            bool immediateStep = approachDirection != 0 &&
+                Math.Abs(centerTileX - currentCenterX) <= 1;
+            int bodyHeightTiles = Math.Max(1, (_player.height + 15) / 16);
+
+            // A normal one-way descent is often only one to three tiles.
+            // Treating those as unsafe makes the local controller reverse at
+            // every small ledge and can produce endless left/right oscillation.
+            for (int drop = Math.Max(1, minimumDrop); drop <= MaxSafeDropDepth; drop++)
             {
                 int landingY = feetTileY + drop;
                 if (landingY >= Main.maxTilesY - 2 || !IsSolidSupportTile(centerTileX, landingY))
                     continue;
 
                 bool shaftIsClear = true;
-                for (int y = feetTileY; y < landingY && shaftIsClear; y++)
+
+                // Check both the falling shaft and the final Player body box.
+                // For an immediate step, the block supporting the Player at the
+                // trailing edge is expected to touch the body row; it must not be
+                // mistaken for a wall inside the descent corridor.
+                int firstClearY = Math.Min(feetTileY + 1, landingY - bodyHeightTiles);
+                for (int y = firstClearY; y < landingY && shaftIsClear; y++)
                 {
                     for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
                     {
+                        if (immediateStep && y == feetTileY &&
+                            x == centerTileX - approachDirection)
+                            continue;
+
                         Tile tile = Framing.GetTileSafely(x, y);
-                        if (tile.HasUnactuatedTile &&
-                            (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]))
+                        if (tile.HasUnactuatedTile && Main.tileSolid[tile.TileType])
                         {
                             shaftIsClear = false;
                             break;
@@ -133,7 +151,8 @@ namespace OriaAI.Content.Agents
                     }
                 }
 
-                if (shaftIsClear && WorldNavigationSystem.IsSafeLandingAt(centerTileX, landingY, _player))
+                if (shaftIsClear &&
+                    WorldNavigationSystem.IsSafeLandingAt(centerTileX, landingY, _player))
                     return true;
             }
 
@@ -151,10 +170,10 @@ namespace OriaAI.Content.Agents
 
             for (int distance = 5; distance <= CaveSearchRangeX; distance += 2)
             {
-                if (HasSafeDropAt(originX + distance, feetY))
+                if (HasSafeDropAt(originX + distance, feetY, 4))
                     return 1;
 
-                if (HasSafeDropAt(originX - distance, feetY))
+                if (HasSafeDropAt(originX - distance, feetY, 4))
                     return -1;
             }
 
