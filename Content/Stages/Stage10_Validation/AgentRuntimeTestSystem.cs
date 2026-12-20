@@ -2307,6 +2307,22 @@ namespace OriaAI.Content.Agents
                         damagedExtendedRestored.armor[10].stack == 1,
                         "Player extended-state load recovers a safe cosmetic slot from a damaged ItemIO payload");
 
+                    TagCompound legacyExtendedState = new TagCompound
+                    {
+                        ["agentName"] = "Legacy cosmetic fixture",
+                        ["playerExtendedState"] = new TagCompound
+                        {
+                            ["vanityArmor"] = new List<TagCompound>
+                            {
+                                ItemIO.Save(new Item(ItemID.Goggles, 1))
+                            }
+                        }
+                    };
+                    var legacyExtendedRestored = new AgentPlayerAvatar();
+                    legacyExtendedRestored.LoadAgentData(legacyExtendedState);
+                    Require(legacyExtendedRestored.armor[10].type == ItemID.Goggles,
+                        "Player extended-state load remains compatible with legacy raw ItemIO slot tags");
+
                     bool fallbackSaveCompleted = false;
                     TagCompound fallbackSave = null;
                     AgentRuntimeTestGlobalItem.ThrowOnSaveForTest = true;
