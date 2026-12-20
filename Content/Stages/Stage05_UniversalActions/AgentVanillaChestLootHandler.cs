@@ -2,8 +2,10 @@ using System;
 using Microsoft.Xna.Framework;
 using OriaAI.Content.Agents;
 using Terraria;
+using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.ModLoader;
+using OriaAI.Content.Systems;
 
 namespace OriaAI.Content.Stages.Stage05_UniversalActions
 {
