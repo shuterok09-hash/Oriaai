@@ -759,6 +759,17 @@ namespace OriaAI.Content.Agents
             return true;
         }
 
+        public static bool IsItemAvailableAtDifficulty(
+            Item item, bool expertMode, bool masterMode)
+        {
+            return item != null && !item.IsAir &&
+                (!item.expertOnly || expertMode) &&
+                (!item.masterOnly || masterMode);
+        }
+
+        private static bool IsItemAvailableInCurrentWorld(Item item) =>
+            IsItemAvailableAtDifficulty(item, Main.expertMode, Main.masterMode);
+
         public int TryAutoEquipBest() => TryAutoEquipBest(null);
 
         public int TryAutoEquipBest(Player player)
@@ -778,8 +789,7 @@ namespace OriaAI.Content.Agents
 
                     Item sample = ContentSamples.ItemsByType[stack.ItemType];
                     if (sample == null || sample.vanity ||
-                        (sample.expertOnly && !Main.expertMode) ||
-                        (sample.masterOnly && !Main.masterMode))
+                        !IsItemAvailableInCurrentWorld(sample))
                         continue;
 
                     if (sample.damage > 0 && !sample.consumable && sample.ammo <= 0 &&
@@ -848,8 +858,7 @@ namespace OriaAI.Content.Agents
 
             Item candidate = new Item(itemType);
             if (candidate == null || candidate.IsAir || !candidate.accessory || candidate.vanity ||
-                (candidate.expertOnly && !Main.expertMode) ||
-                (candidate.masterOnly && !Main.masterMode))
+                !IsItemAvailableInCurrentWorld(candidate))
                 return false;
 
             if (player != null && !player.IsItemSlotUnlockedAndUsable(equipmentSlot))
@@ -1168,8 +1177,7 @@ namespace OriaAI.Content.Agents
 
                     Item sample = ContentSamples.ItemsByType[stack.ItemType];
                     if (sample == null || sample.vanity || sample.defense <= 0 ||
-                        (sample.expertOnly && !Main.expertMode) ||
-                        (sample.masterOnly && !Main.masterMode))
+                        !IsItemAvailableInCurrentWorld(sample))
                         continue;
 
                     int equipmentSlot = GetPreferredEquipmentSlot(sample);
@@ -1242,7 +1250,7 @@ namespace OriaAI.Content.Agents
             (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings, 150000L),
             (ItemID.CrimsonHelmet, ItemID.CrimsonScalemail, ItemID.CrimsonGreaves, 450000L),
             (ItemID.BeeHeadgear, ItemID.BeeBreastplate, ItemID.BeeGreaves, 150000L),
-            (ItemID.ObsidianOutlawHat, ItemID.ObsidianLongcoat, ItemID.ObsidianPants, 150000L),
+            (ItemID.ObsidianHelm, ItemID.ObsidianShirt, ItemID.ObsidianPants, 150000L),
 
             // Hardmode sets with multiple interchangeable headpieces.
             (ItemID.CobaltHelmet, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 150000L),
@@ -1265,13 +1273,12 @@ namespace OriaAI.Content.Agents
             (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
             (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings, 100000L),
             (ItemID.SpiderMask, ItemID.SpiderBreastplate, ItemID.SpiderGreaves, 150000L),
-            (ItemID.ForbiddenMask, ItemID.ForbiddenRobes, ItemID.ForbiddenTreads, 150000L),
+            (ItemID.AncientBattleArmorHat, ItemID.AncientBattleArmorShirt, ItemID.AncientBattleArmorPants, 150000L),
 
             // Chlorophyte offers four headpiece variants.
             (ItemID.ChlorophyteMask, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
             (ItemID.ChlorophyteHelmet, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
             (ItemID.ChlorophyteHeadgear, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
-            (ItemID.ChlorophyteVisor, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
 
             // Later progression sets.
             (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings, 950000L),

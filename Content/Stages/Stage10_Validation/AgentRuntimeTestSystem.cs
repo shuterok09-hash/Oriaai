@@ -2184,7 +2184,7 @@ namespace OriaAI.Content.Agents
                     "Stage 6 recognizes mixed Ancient and standard Shadow pieces");
 
                 Require(AgentCharacter.HasCompleteArmorSetBonus(
-                        ItemID.SnowHood, ItemID.PinkSnowCoat, ItemID.SnowPants),
+                        ItemID.EskimoHood, ItemID.PinkEskimoCoat, ItemID.EskimoPants),
                     "Stage 6 recognizes mixed Snow and Pink Snow pieces");
 
                 Require(!AgentCharacter.HasCompleteArmorSetBonus(
@@ -2369,32 +2369,30 @@ namespace OriaAI.Content.Agents
                 AgentRuntimeTestGlobalItem.RejectAccessoryPairOnlyInFirstDirection = false;
             }
 
-            bool originalExpertMode = Main.expertMode;
-            bool originalMasterMode = Main.masterMode;
-            try
+            var expertOnlySample = ContentSamples.ItemsByType[ItemID.WormScarf];
+            Require(expertOnlySample != null && expertOnlySample.expertOnly,
+                "Stage 6 resolves the Expert-only Worm Scarf fixture");
+            Require(!AgentCharacter.IsItemAvailableAtDifficulty(
+                    expertOnlySample, false, false) &&
+                AgentCharacter.IsItemAvailableAtDifficulty(
+                    expertOnlySample, true, false),
+                "Stage 6 applies Expert-only eligibility consistently without mutating global world state");
+
+            Item masterOnlySample = null;
+            for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
             {
-                Main.expertMode = false;
-                Main.masterMode = false;
-                var expertOnlySample = ContentSamples.ItemsByType[ItemID.WormScarf];
-                Require(expertOnlySample != null && expertOnlySample.expertOnly,
-                    "Stage 6 resolves the Expert-only Worm Scarf fixture");
-                var difficultyCharacter = new AgentCharacter("Stage 6 difficulty equipment fixture");
-                difficultyCharacter.SetInventorySlot(0, ItemID.WormScarf, 1);
-                difficultyCharacter.TryAutoEquipBest();
-                Require(difficultyCharacter.GetEquipmentSlot(3).ItemType != ItemID.WormScarf &&
-                    difficultyCharacter.GetEquipmentSlot(4).ItemType != ItemID.WormScarf &&
-                    difficultyCharacter.GetEquipmentSlot(5).ItemType != ItemID.WormScarf &&
-                    difficultyCharacter.GetEquipmentSlot(6).ItemType != ItemID.WormScarf &&
-                    difficultyCharacter.GetEquipmentSlot(7).ItemType != ItemID.WormScarf &&
-                    difficultyCharacter.GetEquipmentSlot(8).ItemType != ItemID.WormScarf &&
-                    difficultyCharacter.GetEquipmentSlot(9).ItemType != ItemID.WormScarf,
-                    "Stage 6 never equips Expert-only accessories in a normal world");
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample != null && sample.masterOnly)
+                {
+                    masterOnlySample = sample;
+                    break;
+                }
             }
-            finally
-            {
-                Main.expertMode = originalExpertMode;
-                Main.masterMode = originalMasterMode;
-            }
+
+            Require(masterOnlySample != null &&
+                !AgentCharacter.IsItemAvailableAtDifficulty(masterOnlySample, true, false) &&
+                AgentCharacter.IsItemAvailableAtDifficulty(masterOnlySample, true, true),
+                "Stage 6 applies Master-only eligibility consistently");
         }
 
         private static void TestStage6AlternativeRecipeAndConditionParity()
