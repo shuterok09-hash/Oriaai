@@ -30,5 +30,5 @@ The dedicated-server suite covers native per-item stack caps (including non-stac
 
 - Extend class awareness from weapon affinity to complete armor/set-bonus and accessory-synergy evaluation. Current class-aware weapon planning is a first slice, not a full build optimizer.
 - Evaluate alternate recipes and recipe conditions consistently between planning and execution.
-- Improve modded-item inventory serialization/identity where the character model still stores only type, stack and prefix.
+- Extend full item-instance persistence to additional item categories with dedicated runtime validation; the current ItemIO slice intentionally covers non-combat items with per-item ModItem/GlobalItem data.
 - Validate long progression runs across world difficulty, evil biome and hardmode transitions.
