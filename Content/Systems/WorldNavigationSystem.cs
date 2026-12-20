@@ -19,6 +19,16 @@ namespace OriaAI.Content.Systems
         private const int LavaHazardPenalty = 1800;
         private const int TrapHazardPenalty = 1100;
         private const int SpikeHazardPenalty = 1250;
+        public const int DynamicHazardPenalty = 1500;
+        public const int RecentDamagePenalty = 950;
+        public const int NavigationFailurePenalty = 720;
+        public const int RecentWireHazardDuration = 180;
+        public const int RecentDamageDuration = 240;
+        public const int RecentNavigationFailureDuration = 180;
+
+        private static readonly Dictionary<long, long> RecentWireActivations = new Dictionary<long, long>();
+        private static readonly Dictionary<long, long> RecentDamageLocations = new Dictionary<long, long>();
+        private static readonly Dictionary<long, long> RecentNavigationFailures = new Dictionary<long, long>();
 
         private struct OpenNode
         {
@@ -42,16 +52,36 @@ namespace OriaAI.Content.Systems
         /// </summary>
         public static int GetTraversalRiskPenalty(int centerTileX, int feetTileY, Player traversalPlayer)
         {
+            return GetTraversalRiskPenalty(centerTileX, feetTileY, traversalPlayer, (long)Main.GameUpdateCount);
+        }
+
+        /// <summary>
+        /// Deterministic overload used by the server runtime tests. The live game
+        /// path always supplies Main.GameUpdateCount through the three-argument overload.
+        /// </summary>
+        public static int GetTraversalRiskPenalty(
+            int centerTileX, int feetTileY, Player traversalPlayer, long currentTick)
+        {
             if (centerTileX < 2 || centerTileX >= Main.maxTilesX - 2 ||
                 feetTileY < 3 || feetTileY >= Main.maxTilesY - 1)
                 return LavaHazardPenalty;
 
             bool lavaImmune = traversalPlayer != null && traversalPlayer.lavaImmune;
+            bool canWalkOnLiquids = traversalPlayer != null &&
+                (traversalPlayer.waterWalk || traversalPlayer.waterWalk2);
             int penalty = 0;
             for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
             {
                 for (int y = feetTileY - 3; y <= feetTileY + 1; y++)
                 {
+                    long tileKey = GetTileKey(x, y);
+                    if (HasRecentMemory(RecentWireActivations, tileKey, currentTick, RecentWireHazardDuration))
+                        penalty = Math.Max(penalty, DynamicHazardPenalty);
+                    if (HasRecentMemory(RecentDamageLocations, tileKey, currentTick, RecentDamageDuration))
+                        penalty = Math.Max(penalty, RecentDamagePenalty);
+                    if (HasRecentMemory(RecentNavigationFailures, tileKey, currentTick, RecentNavigationFailureDuration))
+                        penalty = Math.Max(penalty, NavigationFailurePenalty);
+
                     Tile tile = Framing.GetTileSafely(x, y);
                     if (tile.LiquidAmount > 0)
                     {
@@ -62,19 +92,20 @@ namespace OriaAI.Content.Systems
                         else if (tile.LiquidType == LiquidID.Honey && tile.LiquidAmount >= 160)
                             penalty = Math.Max(penalty, 180);
                         else if (tile.LiquidType == LiquidID.Water && tile.LiquidAmount >= 224)
-                            penalty = Math.Max(penalty, 45);
+                            penalty = Math.Max(penalty, canWalkOnLiquids ? 20 : 45);
                     }
 
-                    if (!tile.HasTile)
+                    if (!tile.HasUnactuatedTile)
                         continue;
 
                     ushort type = tile.TileType;
                     if (type == TileID.Spikes || type == TileID.WoodenSpikes)
                         penalty = Math.Max(penalty, SpikeHazardPenalty);
-                    else if (type == TileID.Traps || type == TileID.GeyserTrap ||
-                        type == TileID.Explosives || type == TileID.Boulder ||
-                        type == TileID.BouncyBoulder)
-                        penalty = Math.Max(penalty, TrapHazardPenalty);
+                    else if (IsMechanicalHazardTile(type))
+                    {
+                        int trapPenalty = HasWire(tile) ? DynamicHazardPenalty : TrapHazardPenalty;
+                        penalty = Math.Max(penalty, trapPenalty);
+                    }
                     else if (type == TileID.Cactus)
                         penalty = Math.Max(penalty, 700);
                 }
@@ -85,7 +116,132 @@ namespace OriaAI.Content.Systems
 
         public static bool IsSafeLandingAt(int centerTileX, int feetTileY, Player traversalPlayer)
         {
-            return GetTraversalRiskPenalty(centerTileX, feetTileY, traversalPlayer) < CriticalHazardPenalty;
+            return IsSafeLandingAt(centerTileX, feetTileY, traversalPlayer, (long)Main.GameUpdateCount);
+        }
+
+        public static bool IsSafeLandingAt(
+            int centerTileX, int feetTileY, Player traversalPlayer, long currentTick)
+        {
+            return GetTraversalRiskPenalty(centerTileX, feetTileY, traversalPlayer, currentTick) <
+                CriticalHazardPenalty;
+        }
+
+        public static bool IsMechanicalHazardTile(int type)
+        {
+            return type == TileID.Traps || type == TileID.GeyserTrap ||
+                type == TileID.Explosives || type == TileID.Boulder ||
+                type == TileID.BouncyBoulder;
+        }
+
+        private static bool HasWire(Tile tile)
+        {
+            return tile.RedWire || tile.BlueWire || tile.GreenWire || tile.YellowWire;
+        }
+
+        private static long GetTileKey(int x, int y)
+        {
+            return ((long)y << 32) | (uint)x;
+        }
+
+        private static bool HasRecentMemory(
+            Dictionary<long, long> memory, long key, long currentTick, int lifetime)
+        {
+            if (!memory.TryGetValue(key, out long recordedTick))
+                return false;
+
+            long age = currentTick - recordedTick;
+            if (age >= 0 && age <= lifetime)
+                return true;
+
+            memory.Remove(key);
+            return false;
+        }
+
+        public static void RecordWireHazardActivation(int x, int y, int type)
+        {
+            RecordWireHazardActivation(x, y, type, (long)Main.GameUpdateCount);
+        }
+
+        public static void RecordWireHazardActivation(int x, int y, int type, long currentTick)
+        {
+            if (x < 0 || y < 0 || x >= Main.maxTilesX || y >= Main.maxTilesY ||
+                !IsMechanicalHazardTile(type))
+                return;
+
+            RecentWireActivations[GetTileKey(x, y)] = currentTick;
+            PruneHazardMemory(currentTick);
+        }
+
+        public static void RecordDamageHazard(int centerTileX, int feetTileY)
+        {
+            RecordDamageHazard(centerTileX, feetTileY, (long)Main.GameUpdateCount);
+        }
+
+        public static void RecordDamageHazard(int centerTileX, int feetTileY, long currentTick)
+        {
+            for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
+                for (int y = feetTileY - 1; y <= feetTileY + 1; y++)
+                    if (x >= 0 && y >= 0 && x < Main.maxTilesX && y < Main.maxTilesY)
+                        RecentDamageLocations[GetTileKey(x, y)] = currentTick;
+
+            PruneHazardMemory(currentTick);
+        }
+
+        public static void RecordNavigationFailure(int centerTileX, int feetTileY)
+        {
+            RecordNavigationFailure(centerTileX, feetTileY, (long)Main.GameUpdateCount);
+        }
+
+        public static void RecordNavigationFailure(int centerTileX, int feetTileY, long currentTick)
+        {
+            for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
+                for (int y = feetTileY - 1; y <= feetTileY + 1; y++)
+                    if (x >= 0 && y >= 0 && x < Main.maxTilesX && y < Main.maxTilesY)
+                        RecentNavigationFailures[GetTileKey(x, y)] = currentTick;
+
+            PruneHazardMemory(currentTick);
+        }
+
+        public static void ClearHazardMemory()
+        {
+            RecentWireActivations.Clear();
+            RecentDamageLocations.Clear();
+            RecentNavigationFailures.Clear();
+        }
+
+        private static void PruneHazardMemory(long currentTick)
+        {
+            PruneMemory(RecentWireActivations, currentTick, RecentWireHazardDuration);
+            PruneMemory(RecentDamageLocations, currentTick, RecentDamageDuration);
+            PruneMemory(RecentNavigationFailures, currentTick, RecentNavigationFailureDuration);
+        }
+
+        private static void PruneMemory(Dictionary<long, long> memory, long currentTick, int lifetime)
+        {
+            if (memory.Count <= 2048)
+                return;
+
+            var expired = new List<long>();
+            foreach (KeyValuePair<long, long> entry in memory)
+                if (currentTick - entry.Value > lifetime || currentTick < entry.Value)
+                    expired.Add(entry.Key);
+
+            foreach (long key in expired)
+                memory.Remove(key);
+
+            while (memory.Count > 2048)
+            {
+                long oldestKey = 0;
+                long oldestTick = long.MaxValue;
+                foreach (KeyValuePair<long, long> entry in memory)
+                {
+                    if (entry.Value >= oldestTick)
+                        continue;
+                    oldestTick = entry.Value;
+                    oldestKey = entry.Key;
+                }
+                memory.Remove(oldestKey);
+            }
         }
 
         public static bool TryFindRoute(int fromTileX, int fromFeetTileY, int targetTileX, int targetTileY, List<Point> route, Player traversalPlayer = null)
@@ -233,7 +389,7 @@ namespace OriaAI.Content.Systems
                 for (int y = feetY - 3; y < feetY; y++)
                 {
                     Tile tile = Framing.GetTileSafely(x, y);
-                    if (tile.HasTile && Main.tileSolid[tile.TileType])
+                    if (tile.HasUnactuatedTile && Main.tileSolid[tile.TileType])
                     {
                         open = false;
                         break;
