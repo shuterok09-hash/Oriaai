@@ -19,8 +19,8 @@ namespace OriaAI.Content.Agents
     }
 
     /// <summary>
-    /// Selects the next personal pickaxe upgrade and expands live recipes to
-    /// missing base materials. Only this agent's own inventory is evaluated.
+    /// Prioritizes craftable armor improvements, then pickaxe progression and
+    /// boss preparation. All material plans are based on the agent's own inventory.
     /// </summary>
     public static class AgentGoalPlanner
     {
