@@ -159,7 +159,7 @@ namespace OriaAI.Content.Agents
                     };
                 }
 
-                int missingStation = FindMissingStation(info, tileX, tileY);
+                int missingStation = FindMissingStation(avatar, info, tileX, tileY);
                 if (missingStation >= 0)
                 {
                     if (TryPlaceRequiredStation(avatar, character, missingStation, tileX, tileY))
@@ -378,25 +378,36 @@ namespace OriaAI.Content.Agents
             return false;
         }
 
-        private static int FindMissingStation(RecipeKnowledge recipe, int tileX, int tileY)
+        private static int FindMissingStation(
+            AgentPlayerAvatar avatar, RecipeKnowledge recipe, int tileX, int tileY)
         {
             if (recipe.RequiredTileTypes == null || recipe.RequiredTileTypes.Length == 0)
                 return -1;
 
             // Multiple requiredTile entries represent alternate compatible stations:
-            // a single nearby station is enough to satisfy the recipe.
-            foreach (int stationType in recipe.RequiredTileTypes)
+            // one nearby station is enough to satisfy the recipe.
+            if (avatar != null)
             {
-                for (int x = Math.Max(1, tileX - 5); x <= Math.Min(Main.maxTilesX - 2, tileX + 5); x++)
+                if (AgentVanillaCraftingStationInteractionHandler.HasAnyRequiredStation(
+                    avatar, recipe.RequiredTileTypes))
+                    return -1;
+            }
+            else
+            {
+                // Preserve the character-only compatibility overload for non-Player callers.
+                foreach (int stationType in recipe.RequiredTileTypes)
                 {
-                    for (int y = Math.Max(1, tileY - 5); y <= Math.Min(Main.maxTilesY - 2, tileY + 5); y++)
+                    for (int x = Math.Max(1, tileX - 5); x <= Math.Min(Main.maxTilesX - 2, tileX + 5); x++)
                     {
-                        Tile tile = Framing.GetTileSafely(x, y);
-                        if (!tile.HasTile)
-                            continue;
-                        if (tile.TileType == stationType ||
-                            Array.IndexOf(TileLoader.GetTile(tile.TileType)?.AdjTiles ?? Array.Empty<int>(), stationType) >= 0)
-                            return -1;
+                        for (int y = Math.Max(1, tileY - 5); y <= Math.Min(Main.maxTilesY - 2, tileY + 5); y++)
+                        {
+                            Tile tile = Framing.GetTileSafely(x, y);
+                            if (!tile.HasTile)
+                                continue;
+                            if (tile.TileType == stationType ||
+                                Array.IndexOf(TileLoader.GetTile(tile.TileType)?.AdjTiles ?? Array.Empty<int>(), stationType) >= 0)
+                                return -1;
+                        }
                     }
                 }
             }

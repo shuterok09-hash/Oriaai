@@ -24,6 +24,7 @@ $requiredFiles = @(
     'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs',
     'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs',
     'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs',
     'Content/Stages/Stage10_Validation/AgentRuntimeTestSystem.cs',
     'Content/Stages/Stage10_Validation/AgentRuntimeTestCommand.cs',
     'Common/Players/OriaAIPlayer.cs',
@@ -81,6 +82,7 @@ $runtimeTestCommand = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntim
 $stageCatalog = Get-Content 'Content/Stages/StageCatalog.cs' -Raw
 $actionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs' -Raw
 $placementHandlers = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs' -Raw
+$stationInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs' -Raw
 $actionContracts = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs' -Raw
 
 $checks = @(
@@ -112,6 +114,9 @@ $checks = @(
     @{ Name = 'Stage 5 routes crafting station placement through the item action registry'; Text = $crafting; Pattern = 'AgentItemActionSystem\.TryExecute|TryPlaceRequiredStation' },
     @{ Name = 'Stage 5 passes the native agent avatar into crafting'; Text = $brain; Pattern = 'TryCraftDependencyStep\(\s*_player' },
     @{ Name = 'Stage 5 tests full crafting station footprint and consumption'; Text = $runtimeTestSystem; Pattern = 'vanilla furnace|crafting station and captures|occupied crafting-station footprint' },
+    @{ Name = 'Stage 5 uses Terraria Player.AdjTiles for vanilla and modded station adjacency'; Text = $stationInteractions; Pattern = 'HasAnyRequiredStation|AdjTiles\(\)|adjTile\[stationType\]' },
+    @{ Name = 'Stage 6 crafting checks the Stage 5 station interaction adapter'; Text = $crafting; Pattern = 'AgentVanillaCraftingStationInteractionHandler\.HasAnyRequiredStation|FindMissingStation\(avatar' },
+    @{ Name = 'Stage 5 tests station adjacency and range rejection'; Text = $runtimeTestSystem; Pattern = 'activates vanilla crafting-station adjacency|outside Terraria adjacency range' },
 
     @{ Name = 'agent world save'; Text = $playerWorld; Pattern = 'SaveWorldData' },
     @{ Name = 'agent world load'; Text = $playerWorld; Pattern = 'LoadWorldData' },

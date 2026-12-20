@@ -8,5 +8,8 @@ Implemented vanilla adapters:
 - Vanilla torch placement through TileObjectData, preserving Terraria's style, anchor and orientation rules.
 - Multi-tile vanilla workbenches, tables and chairs with full-footprint checks.
 - A separate whitelist for common vanilla crafting stations. Automatic crafting routes station placement through this registry.
+- Crafting-station use through Terraria's Player.AdjTiles API. The recipe planner checks the active agent Player's real adjacency state, including vanilla adjacency and ModTile.AdjTiles aliases, rather than approximating range with a fixed tile scan.
 
-Arbitrary containers, doors, mechanisms, traps, modded tiles and unreviewed multi-tile objects remain unsupported and need dedicated adapters and regression fixtures. Fishing and tile-entity interactions remain separate Stage 5 work: the synthetic server-side Player cannot safely be treated as a local client for the vanilla fishing pipeline.
+Arbitrary containers, doors, mechanisms, traps, modded tiles and unreviewed multi-tile objects remain unsupported and need dedicated adapters and regression fixtures.
+
+Fishing is deliberately not simulated by the dedicated server. tModLoader marks important fishing hooks such as ModifyFishingAttempt and CanConsumeBait as local-client-only, and player-owned projectile creation must run on the client that owns the source. A synthetic agent Player is not Main.myPlayer; fabricating that identity or rolling fish drops on the server would bypass vanilla/modded hooks and create incorrect multiplayer behavior. Fishing needs a separate owner-client protocol or supported tModLoader adapter before it can be enabled safely.

@@ -1410,6 +1410,23 @@ namespace OriaAI.Content.Agents
                     _avatar.Brain.Character.GetInventorySlot(3).Stack == 1,
                     "Stage 5 consumes one crafting station and captures the agent inventory");
 
+                Vector2 stationApproachPosition = _avatar.position;
+                bool nearbyStationUsable =
+                    AgentVanillaCraftingStationInteractionHandler.HasAnyRequiredStation(
+                        _avatar, new[] { TileID.Furnaces });
+                Require(nearbyStationUsable,
+                    "Stage 5 activates vanilla crafting-station adjacency through Player.AdjTiles");
+
+                _avatar.position = new Vector2(
+                    (left + 24) * 16f,
+                    stationApproachPosition.Y);
+                bool remoteStationUsable =
+                    AgentVanillaCraftingStationInteractionHandler.HasAnyRequiredStation(
+                        _avatar, new[] { TileID.Furnaces });
+                Require(!remoteStationUsable,
+                    "Stage 5 does not activate a crafting station outside Terraria adjacency range");
+                _avatar.position = stationApproachPosition;
+
                 AgentActionResult occupiedResult = AgentItemActionSystem.TryExecute(
                     _avatar, 3, originX, originY);
                 Require(occupiedResult.Status == AgentActionStatus.Rejected &&
