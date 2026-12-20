@@ -67,7 +67,7 @@ namespace OriaAI.Content.Stages
                 AgentStageId.UniversalActions),
             new AgentStageDescriptor(AgentStageId.CampaignCompletion, "Campaign completion",
                 "Content/Stages/Stage07_Campaign",
-                "Hostile NPC awareness, short-horizon ground/flying threat prediction and defensive navigation; full encounter progression remains future work.",
+                "Hostile NPC awareness, short-horizon ground/flying threat prediction, low-health retreat and defensive navigation; full encounter progression remains future work.",
                 AgentStageStatus.Active, AgentStageId.PlayerFoundation, AgentStageId.PlayerControls,
                 AgentStageId.UniversalActions, AgentStageId.ProgressionEquipment),
             new AgentStageDescriptor(AgentStageId.MemoryLearning, "World memory and learning",
