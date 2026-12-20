@@ -258,8 +258,8 @@ namespace OriaAI.Content.Agents
             public short FrameX;
             public short FrameY;
             public ushort WallType;
-            public short WallFrameX;
-            public short WallFrameY;
+            public int WallFrameX;
+            public int WallFrameY;
             public byte LiquidAmount;
             public int LiquidType;
             public bool RedWire;
