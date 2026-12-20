@@ -325,11 +325,18 @@ namespace OriaAI.Content.Agents
 
                 float finalTileX = _avatar.Center.X / 16f;
                 int finalFeetY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                float finalVerticalVelocity = _avatar.velocity.Y;
+                bool groundedOnLowerPlatform = finalFeetY >= feetY + 2 &&
+                    finalFeetY <= feetY + 4 && (bool)stateFields["_collideY"].GetValue(brain);
                 Require(finalTileX > originX + 4 && directionChanges <= 1,
                     "native Player movement crosses a three-tile ledge without left/right oscillation");
-                Require(finalFeetY >= feetY + 2 && finalFeetY <= feetY + 4 &&
-                    _avatar.Center.X > startCenterX,
-                    "native Player lands on the lower platform and keeps making forward progress");
+                Require(groundedOnLowerPlatform && _avatar.Center.X > startCenterX,
+                    "native Player lands on the lower platform and keeps making forward progress: " +
+                    "finalTileX=" + finalTileX + ", finalFeetY=" + finalFeetY +
+                    ", expectedFeetY=" + (feetY + 2) + ".." + (feetY + 4) +
+                    ", verticalVelocity=" + finalVerticalVelocity +
+                    ", directionChanges=" + directionChanges +
+                    ", grounded=" + groundedOnLowerPlatform);
             }
             finally
             {
