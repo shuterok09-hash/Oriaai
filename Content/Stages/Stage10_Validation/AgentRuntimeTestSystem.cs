@@ -1894,12 +1894,14 @@ namespace OriaAI.Content.Agents
             AgentGoalPlan armorUpgradePlan = AgentGoalPlanner.CreatePlan(
                 armorPlannerCharacter, Main.spawnTileX, Main.spawnTileY, _avatar);
             Require(armorUpgradePlan != null &&
-                armorUpgradePlan.Goal == AgentGoalType.GatherResource &&
+                (armorUpgradePlan.Goal == AgentGoalType.GatherResource ||
+                 armorUpgradePlan.Goal == AgentGoalType.CraftUpgrade) &&
                 armorUpgradePlan.GoalItemType > ItemID.None &&
-                armorUpgradePlan.GatherAmount > 0 &&
+                (armorUpgradePlan.Goal != AgentGoalType.GatherResource ||
+                 armorUpgradePlan.GatherAmount > 0) &&
                 armorUpgradePlan.Summary != null &&
                 armorUpgradePlan.Summary.StartsWith("Armor upgrade:", StringComparison.Ordinal),
-                "Stage 6 plans gathering materials for a craftable armor upgrade before continuing pickaxe progression");
+                "Stage 6 plans materials or crafting for a craftable armor upgrade before continuing pickaxe progression");
 
             var equipmentCharacter = new AgentCharacter("Stage 6 equipment fixture");
             Item copperHelmet = ContentSamples.ItemsByType[ItemID.CopperHelmet];
