@@ -103,6 +103,7 @@ namespace OriaAI.Content.Agents
                 TestPlatformDetection();
                 TestRopeDetection();
                 TestHazardRiskAssessment();
+                TestWeightedRouteAvoidsHazard();
                 TestMovingProjectileRiskAssessment();
                 TestSafeRespawnSelection();
                 TestNavigationRetryThrottle();
@@ -450,6 +451,75 @@ namespace OriaAI.Content.Agents
             finally
             {
                 _avatar.lavaImmune = originalLavaImmune;
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
+        private static void TestWeightedRouteAvoidsHazard()
+        {
+            int fromX = Math.Max(12, Math.Min(Main.maxTilesX - 80,
+                (int)(_avatar.Center.X / 16f) + 20));
+            int fromY = Math.Max(15, Math.Min(Main.maxTilesY - 20,
+                (int)((_avatar.position.Y + _avatar.height) / 16f)));
+            int targetX = Math.Min(Main.maxTilesX - 8, fromX + 40);
+            int baseCellX = (fromX / WorldNavigationSystem.CellSize) *
+                WorldNavigationSystem.CellSize + WorldNavigationSystem.CellSize / 2;
+            int baseCellY = (fromY / WorldNavigationSystem.CellSize) *
+                WorldNavigationSystem.CellSize + WorldNavigationSystem.CellSize / 2;
+            int barrierX = baseCellX + WorldNavigationSystem.CellSize * 4;
+            int minX = Math.Max(3, baseCellX - 8);
+            int maxX = Math.Min(Main.maxTilesX - 4, targetX + 8);
+            int minY = Math.Max(4, baseCellY - 12);
+            int maxY = Math.Min(Main.maxTilesY - 4, baseCellY + 12);
+            var snapshots = new List<TileSnapshot>();
+
+            for (int x = minX; x <= maxX; x++)
+                for (int y = minY; y <= maxY; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                {
+                    Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+                    tile.HasTile = false;
+                    tile.LiquidAmount = 0;
+                    tile.LiquidType = LiquidID.Water;
+                    tile.RedWire = false;
+                    tile.BlueWire = false;
+                    tile.GreenWire = false;
+                    tile.YellowWire = false;
+                    tile.HasActuator = false;
+                    tile.IsActuated = false;
+                }
+
+                Tile barrier = Framing.GetTileSafely(barrierX, baseCellY - 1);
+                barrier.LiquidAmount = byte.MaxValue;
+                barrier.LiquidType = LiquidID.Lava;
+                WorldNavigationSystem.ClearHazardMemory();
+
+                var route = new List<Point>();
+                bool found = WorldNavigationSystem.TryFindRoute(
+                    fromX, fromY, targetX, fromY, route, _avatar);
+                bool hasDetour = false;
+                bool avoidsCriticalCells = found && route.Count > 0;
+                foreach (Point waypoint in route)
+                {
+                    if (Math.Abs(waypoint.Y - route[0].Y) >= WorldNavigationSystem.CellSize)
+                        hasDetour = true;
+                    if (WorldNavigationSystem.GetTraversalRiskPenalty(
+                        waypoint.X, waypoint.Y, _avatar) >= WorldNavigationSystem.CriticalHazardPenalty)
+                        avoidsCriticalCells = false;
+                }
+
+                Require(found, "weighted A star finds a route around a lava patch");
+                Require(hasDetour && avoidsCriticalCells,
+                    "weighted A star selects a longer safe corridor instead of the lava cell");
+            }
+            finally
+            {
                 foreach (TileSnapshot snapshot in snapshots)
                     RestoreTile(snapshot);
                 WorldNavigationSystem.ClearHazardMemory();
