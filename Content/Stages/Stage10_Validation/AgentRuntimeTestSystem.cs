@@ -1944,14 +1944,19 @@ namespace OriaAI.Content.Agents
             Item musketSample = ContentSamples.ItemsByType[ItemID.Musket];
             Item musketBallSample = ContentSamples.ItemsByType[ItemID.MusketBall];
             Item copperSwordSample = ContentSamples.ItemsByType[ItemID.CopperShortsword];
+            Item ironBroadswordSample = ContentSamples.ItemsByType[ItemID.IronBroadsword];
             Require(musketSample != null && musketSample.useAmmo > 0 &&
                 musketBallSample != null && musketBallSample.ammo == musketSample.useAmmo &&
                 copperSwordSample != null,
                 "Stage 6 resolves a vanilla ammo weapon and its compatible ammunition");
 
-            Require(AgentCharacter.GetCombatClassForWeapon(copperSwordSample) == AgentCombatClass.Melee &&
+            Require(copperSwordSample.DamageType == DamageClass.MeleeNoSpeed &&
+                AgentCharacter.GetCombatClassForWeapon(copperSwordSample) == AgentCombatClass.Melee &&
+                ironBroadswordSample != null &&
+                ironBroadswordSample.DamageType == DamageClass.Melee &&
+                AgentCharacter.GetCombatClassForWeapon(ironBroadswordSample) == AgentCombatClass.Melee &&
                 AgentCharacter.GetCombatClassForWeapon(musketSample) == AgentCombatClass.Ranged,
-                "Stage 6 classifies vanilla melee and ranged weapons by DamageClass");
+                "Stage 6 classifies MeleeNoSpeed shortswords, standard melee weapons and ranged weapons correctly");
 
             var classAffinityCharacter = new AgentCharacter();
             classAffinityCharacter.SetEquipmentSlot(10, ItemID.CopperShortsword, 1);
