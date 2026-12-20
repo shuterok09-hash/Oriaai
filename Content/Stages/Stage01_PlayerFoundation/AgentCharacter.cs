@@ -53,6 +53,7 @@ namespace OriaAI.Content.Agents
         // Only non-combat items with per-item mod data are retained as full
         // Item instances. Combat items keep the legacy scalar representation.
         public Item ItemData;
+        public ulong ItemDataFingerprint;
 
         public AgentItemStack(int itemType, int stack, byte prefix = 0)
         {
@@ -60,6 +61,7 @@ namespace OriaAI.Content.Agents
             Stack = stack;
             Prefix = prefix;
             ItemData = null;
+            ItemDataFingerprint = 0;
         }
 
         public AgentItemStack(Item item)
@@ -68,6 +70,7 @@ namespace OriaAI.Content.Agents
             Stack = item == null || item.IsAir ? 0 : item.stack;
             Prefix = item == null || item.IsAir ? (byte)0 : (byte)item.prefix;
             ItemData = CanPreserveItemData(item) ? item : null;
+            ItemDataFingerprint = CalculateItemDataFingerprint(ItemData);
         }
 
         public bool IsEmpty => ItemType <= ItemID.None || Stack <= 0;
@@ -81,6 +84,35 @@ namespace OriaAI.Content.Agents
                 item.useAmmo <= 0 &&
                 !item.accessory &&
                 (item.ModItem != null || item.Globals.Length > 0);
+        }
+
+        public static ulong CalculateItemDataFingerprint(Item item)
+        {
+            if (!CanPreserveItemData(item))
+                return 0;
+
+            try
+            {
+                TagCompound saved = ItemIO.Save(item);
+                using (var stream = new MemoryStream())
+                {
+                    TagIO.ToStream(saved, stream, false);
+                    ulong hash = 14695981039346656037UL;
+                    byte[] data = stream.ToArray();
+                    for (int i = 0; i < data.Length; i++)
+                    {
+                        hash ^= data[i];
+                        hash *= 1099511628211UL;
+                    }
+                    return hash;
+                }
+            }
+            catch
+            {
+                // ItemIO remains authoritative for persistence. A failed
+                // fingerprint must not break the live Player update loop.
+                return 0;
+            }
         }
 
         public Item CreateItem()
@@ -106,7 +138,10 @@ namespace OriaAI.Content.Agents
         {
             var clone = new AgentItemStack(ItemType, Stack, Prefix);
             if (ItemData != null && CanPreserveItemData(ItemData))
+            {
                 clone.ItemData = ItemData.Clone();
+                clone.ItemDataFingerprint = CalculateItemDataFingerprint(clone.ItemData);
+            }
             return clone;
         }
     }
@@ -229,8 +264,12 @@ namespace OriaAI.Content.Agents
                 if (current.Stack == next.Stack)
                     return false;
                 current.Stack = next.Stack;
-                if (current.ItemData != null)
+                    if (current.ItemData != null)
+                {
                     current.ItemData.stack = next.Stack;
+                    current.ItemDataFingerprint =
+                        AgentItemStack.CalculateItemDataFingerprint(current.ItemData);
+                }
                 _inventory[slot] = current;
                 return true;
             }
@@ -262,10 +301,9 @@ namespace OriaAI.Content.Agents
             bool changed = current.ItemType != next.ItemType ||
                 current.Stack != next.Stack ||
                 current.Prefix != next.Prefix ||
-                !ReferenceEquals(current.ItemData, next.ItemData);
+                current.ItemDataFingerprint != next.ItemDataFingerprint;
             _inventory[slot] = next;
-            // Per-entity mod data can change without altering type, stack or prefix.
-            return changed || next.ItemData != null;
+            return changed;
         }
 
         public bool SetEquipmentSlot(int slot, int itemType, int stack, byte prefix = 0)
@@ -285,7 +323,11 @@ namespace OriaAI.Content.Agents
                     return false;
                 current.Stack = next.Stack;
                 if (current.ItemData != null)
+                {
                     current.ItemData.stack = next.Stack;
+                    current.ItemDataFingerprint =
+                        AgentItemStack.CalculateItemDataFingerprint(current.ItemData);
+                }
                 _equipment[slot] = current;
                 return true;
             }
@@ -317,9 +359,9 @@ namespace OriaAI.Content.Agents
             bool changed = current.ItemType != next.ItemType ||
                 current.Stack != next.Stack ||
                 current.Prefix != next.Prefix ||
-                !ReferenceEquals(current.ItemData, next.ItemData);
+                current.ItemDataFingerprint != next.ItemDataFingerprint;
             _equipment[slot] = next;
-            return changed || next.ItemData != null;
+            return changed;
         }
 
         public int FindInventorySlot(int itemType)
@@ -670,7 +712,11 @@ namespace OriaAI.Content.Agents
                 if (slot.Stack <= 0)
                     slot = default;
                 else if (slot.ItemData != null)
+                {
                     slot.ItemData.stack = slot.Stack;
+                    slot.ItemDataFingerprint =
+                        AgentItemStack.CalculateItemDataFingerprint(slot.ItemData);
+                }
                 _inventory[i] = slot;
             }
 
@@ -1568,6 +1614,8 @@ namespace OriaAI.Content.Agents
                         {
                             itemData.stack = restored.Stack;
                             restored.ItemData = itemData;
+                            restored.ItemDataFingerprint =
+                                AgentItemStack.CalculateItemDataFingerprint(itemData);
                         }
                         slots[i] = restored;
                     }
