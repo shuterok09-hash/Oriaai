@@ -229,6 +229,7 @@ namespace OriaAI.Content.Agents
 
             if (_player.dead || _player.statLife <= 0)
             {
+                RegisterDamageHazard();
                 BeginKnockout();
                 return;
             }
@@ -424,7 +425,9 @@ namespace OriaAI.Content.Agents
                         if (risk >= WorldNavigationSystem.CriticalHazardPenalty)
                             continue;
 
-                        Tile support = Framing.GetTileSafely(x, y + 1);
+                        // Candidate feet align with the top of tile y;
+                        // that same tile is the required landing support.
+                        Tile support = Framing.GetTileSafely(x, y);
                         if (!support.HasUnactuatedTile ||
                             (!Main.tileSolid[support.TileType] && !Main.tileSolidTop[support.TileType]))
                             continue;
