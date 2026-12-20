@@ -96,12 +96,14 @@ namespace OriaAI.Content.Agents
                 return false;
 
             bool changed = false;
+            bool refreshItemDataFingerprints = Main.GameUpdateCount % 10UL == 0UL;
             int inventorySlots = Math.Min(AgentCharacter.InventorySlotCount, inventory.Length);
             for (int slot = 0; slot < inventorySlots; slot++)
             {
                 Item item = inventory[slot];
                 changed |= character.SetInventorySlot(
-                    slot, item == null || item.IsAir ? null : item);
+                    slot, item == null || item.IsAir ? null : item,
+                    refreshItemDataFingerprints);
             }
 
             int equipmentSlots = Math.Min(10, Math.Min(AgentCharacter.EquipmentSlotCount, armor.Length));
