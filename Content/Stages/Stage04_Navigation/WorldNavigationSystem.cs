@@ -21,6 +21,8 @@ namespace OriaAI.Content.Systems
         private const int SpikeHazardPenalty = 1250;
         public const int DynamicHazardPenalty = 1500;
         public const int HostileNpcThreatPenalty = 900;
+        public const int DefensiveRetreatHealthPercent = 35;
+        public const int DefensiveRetreatDurationTicks = 90;
         public const int RecentDamagePenalty = 950;
         public const int NavigationFailurePenalty = 720;
         public const int RecentWireHazardDuration = 180;
@@ -269,6 +271,38 @@ namespace OriaAI.Content.Systems
 
             // Equal-risk lanes deliberately preserve the current heading.
             return direction;
+        }
+
+        /// <summary>
+        /// Low health plus a hostile NPC in the current, forward or reverse lane
+        /// temporarily takes priority over exploration and resource collection.
+        /// </summary>
+        public static bool ShouldEnterDefensiveRetreat(
+            int life, int maxLife, int currentThreat, int forwardThreat, int reverseThreat)
+        {
+            if (life <= 0 || maxLife <= 0 ||
+                (long)life * 100L > (long)maxLife * DefensiveRetreatHealthPercent)
+                return false;
+
+            return currentThreat >= HostileNpcThreatPenalty ||
+                forwardThreat >= HostileNpcThreatPenalty ||
+                reverseThreat >= HostileNpcThreatPenalty;
+        }
+
+        /// <summary>
+        /// Prefer the current heading when it is clear; reverse only when the
+        /// forward lane is threatened. Return zero when neither lane is safe.
+        /// </summary>
+        public static int SelectDefensiveRetreatDirection(
+            int currentDirection, int forwardThreat, int reverseThreat)
+        {
+            int direction = currentDirection == 0 ? 1 : Math.Sign(currentDirection);
+            if (forwardThreat < HostileNpcThreatPenalty)
+                return direction;
+            if (reverseThreat < HostileNpcThreatPenalty)
+                return -direction;
+
+            return 0;
         }
 
         public static bool ShouldSuppressJumpTowardHostileNpc(
