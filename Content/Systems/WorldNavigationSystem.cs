@@ -29,6 +29,10 @@ namespace OriaAI.Content.Systems
         private static readonly Dictionary<long, long> RecentWireActivations = new Dictionary<long, long>();
         private static readonly Dictionary<long, long> RecentDamageLocations = new Dictionary<long, long>();
         private static readonly Dictionary<long, long> RecentNavigationFailures = new Dictionary<long, long>();
+        private static readonly HashSet<long> ProjectileThreatTiles = new HashSet<long>();
+        private static long ProjectileThreatSnapshotTick = -1;
+        private const int ProjectilePredictionHorizonTicks = 24;
+        private const int ProjectilePredictionStepTicks = 3;
 
         private struct OpenNode
         {
@@ -66,6 +70,7 @@ namespace OriaAI.Content.Systems
                 feetTileY < 3 || feetTileY >= Main.maxTilesY - 1)
                 return LavaHazardPenalty;
 
+            RefreshProjectileThreatSnapshot(traversalPlayer, currentTick);
             bool lavaImmune = traversalPlayer != null && traversalPlayer.lavaImmune;
             bool canWalkOnLiquids = traversalPlayer != null &&
                 (traversalPlayer.waterWalk || traversalPlayer.waterWalk2);
@@ -75,6 +80,8 @@ namespace OriaAI.Content.Systems
                 for (int y = feetTileY - 3; y <= feetTileY + 1; y++)
                 {
                     long tileKey = GetTileKey(x, y);
+                    if (ProjectileThreatTiles.Contains(tileKey))
+                        penalty = Math.Max(penalty, DynamicHazardPenalty);
                     if (HasRecentMemory(RecentWireActivations, tileKey, currentTick, RecentWireHazardDuration))
                         penalty = Math.Max(penalty, DynamicHazardPenalty);
                     if (HasRecentMemory(RecentDamageLocations, tileKey, currentTick, RecentDamageDuration))
@@ -209,6 +216,51 @@ namespace OriaAI.Content.Systems
             RecentWireActivations.Clear();
             RecentDamageLocations.Clear();
             RecentNavigationFailures.Clear();
+            ProjectileThreatTiles.Clear();
+            ProjectileThreatSnapshotTick = -1;
+        }
+
+        /// <summary>
+        /// Builds one short-horizon threat field per world tick. The local
+        /// controller and A* share it, avoiding a full projectile-array scan per node.
+        /// Straight-line extrapolation is intentionally conservative and short-lived;
+        /// Terraria remains authoritative for actual projectile motion and collision.
+        /// </summary>
+        private static void RefreshProjectileThreatSnapshot(Player traversalPlayer, long currentTick)
+        {
+            if (ProjectileThreatSnapshotTick == currentTick)
+                return;
+
+            ProjectileThreatTiles.Clear();
+            ProjectileThreatSnapshotTick = currentTick;
+            if (Main.projectile == null || Main.maxTilesX <= 0 || Main.maxTilesY <= 0)
+                return;
+
+            for (int i = 0; i < Main.projectile.Length; i++)
+            {
+                Projectile projectile = Main.projectile[i];
+                if (projectile == null || !projectile.active || !projectile.hostile ||
+                    projectile.friendly || projectile.damage <= 0 ||
+                    projectile.width <= 0 || projectile.height <= 0)
+                    continue;
+
+                for (int tick = 0; tick <= ProjectilePredictionHorizonTicks;
+                    tick += ProjectilePredictionStepTicks)
+                {
+                    float futureLeft = projectile.position.X + projectile.velocity.X * tick;
+                    float futureTop = projectile.position.Y + projectile.velocity.Y * tick;
+                    int minTileX = Math.Max(0, (int)Math.Floor(futureLeft / 16f));
+                    int minTileY = Math.Max(0, (int)Math.Floor(futureTop / 16f));
+                    int maxTileX = Math.Min(Main.maxTilesX - 1,
+                        (int)Math.Floor((futureLeft + projectile.width - 1f) / 16f));
+                    int maxTileY = Math.Min(Main.maxTilesY - 1,
+                        (int)Math.Floor((futureTop + projectile.height - 1f) / 16f));
+
+                    for (int tileX = minTileX; tileX <= maxTileX; tileX++)
+                        for (int tileY = minTileY; tileY <= maxTileY; tileY++)
+                            ProjectileThreatTiles.Add(GetTileKey(tileX, tileY));
+                }
+            }
         }
 
         private static void PruneHazardMemory(long currentTick)
