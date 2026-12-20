@@ -898,14 +898,14 @@ namespace OriaAI.Content.Agents
         {
             var tags = new Dictionary<int, UtilityAccessoryTags>();
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Boots,
-                "HermesBoots", "FlurryBoots", "SailfishBoots", "DuneriderBoots",
+                "HermesBoots", "FlurryBoots", "SailfishBoots", "SandBoots",
                 "RocketBoots", "SpectreBoots", "LightningBoots", "FrostsparkBoots",
                 "TerrasparkBoots", "AmphibianBoots", "FairyBoots", "HellfireTreads",
                 "FlameWakerBoots", "WaterWalkingBoots", "ObsidianWaterWalkingBoots",
                 "LavaWaders");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.Jump,
                 "CloudinaBottle", "BlizzardinaBottle", "SandstorminaBottle",
-                "TsunamiInABottle", "FartinaJar", "BundleofBalloons",
+                "TsunamiInABottle", "FartinaJar", "BundleofBalloons", "CloudinaBalloon",
                 "BalloonPufferfish", "ShinyRedBalloon", "HoneyBalloon", "FrogLeg");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.GroundMobility,
                 "Magiluminescence", "AnkletoftheWind", "Tabi", "MasterNinjaGear",
@@ -926,7 +926,7 @@ namespace OriaAI.Content.Agents
                 "LavaWaders", "MoltenCharm", "TerrasparkBoots");
             AddUtilityAccessoryTags(tags, UtilityAccessoryTags.FallSafety,
                 "LuckyHorseshoe", "BundleofBalloons", "BalloonPufferfish",
-                "ShinyRedBalloon", "HoneyBalloon");
+                "ShinyRedBalloon", "HoneyBalloon", "CloudinaBalloon");
             return tags;
         }
 
@@ -975,43 +975,58 @@ namespace OriaAI.Content.Agents
             if (smallerScore <= 0)
                 return 0L;
 
-            bool hasWings = (left & UtilityAccessoryTags.Wings) != 0 ||
-                (right & UtilityAccessoryTags.Wings) != 0;
-            bool hasBoots = (left & UtilityAccessoryTags.Boots) != 0 ||
-                (right & UtilityAccessoryTags.Boots) != 0;
-            bool hasJump = (left & UtilityAccessoryTags.Jump) != 0 ||
-                (right & UtilityAccessoryTags.Jump) != 0;
-            bool hasMobility = (left & UtilityAccessoryTags.GroundMobility) != 0 ||
-                (right & UtilityAccessoryTags.GroundMobility) != 0;
-            bool hasProtection = (left & UtilityAccessoryTags.Protection) != 0 ||
-                (right & UtilityAccessoryTags.Protection) != 0;
-            bool hasImmunity = (left & UtilityAccessoryTags.Immunity) != 0 ||
-                (right & UtilityAccessoryTags.Immunity) != 0;
-            bool hasRegeneration = (left & UtilityAccessoryTags.Regeneration) != 0 ||
-                (right & UtilityAccessoryTags.Regeneration) != 0;
-            bool hasEnvironmental = (left & UtilityAccessoryTags.Environmental) != 0 ||
-                (right & UtilityAccessoryTags.Environmental) != 0;
+            bool wingsAndBoots = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Wings, UtilityAccessoryTags.Boots);
+            bool wingsAndJump = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Wings, UtilityAccessoryTags.Jump);
+            bool bootsAndJump = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Boots, UtilityAccessoryTags.Jump);
+            bool mobilityAndWings = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.GroundMobility, UtilityAccessoryTags.Wings);
+            bool mobilityAndBoots = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.GroundMobility, UtilityAccessoryTags.Boots);
+            bool protectionAndImmunity = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Protection, UtilityAccessoryTags.Immunity);
+            bool protectionAndRegeneration = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Protection, UtilityAccessoryTags.Regeneration);
+            bool environmentAndWings = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Environmental, UtilityAccessoryTags.Wings);
+            bool environmentAndBoots = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.Environmental, UtilityAccessoryTags.Boots);
+            bool fallSafetyAndJump = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.FallSafety, UtilityAccessoryTags.Jump);
+            bool fallSafetyAndMobility = HasUtilityTagPair(
+                left, right, UtilityAccessoryTags.FallSafety, UtilityAccessoryTags.GroundMobility);
 
             long synergy = 0L;
-            if (hasWings && hasBoots)
+            if (wingsAndBoots)
                 synergy += smallerScore * 8L / 100L;
-            if ((hasWings && hasJump) || (hasBoots && hasJump))
+            if (wingsAndJump || bootsAndJump)
                 synergy += smallerScore * 4L / 100L;
-            if (hasMobility && (hasWings || hasBoots))
+            if (mobilityAndWings || mobilityAndBoots)
                 synergy += smallerScore * 3L / 100L;
-            if (hasProtection && hasImmunity)
+            if (protectionAndImmunity)
                 synergy += smallerScore * 5L / 100L;
-            if (hasProtection && hasRegeneration)
+            if (protectionAndRegeneration)
                 synergy += smallerScore * 4L / 100L;
-            if (hasEnvironmental && (hasWings || hasBoots))
+            if (environmentAndWings || environmentAndBoots)
+                synergy += smallerScore * 2L / 100L;
+            if (fallSafetyAndJump || fallSafetyAndMobility)
                 synergy += smallerScore * 2L / 100L;
 
             return synergy;
         }
 
+        private static bool HasUtilityTagPair(
+            UtilityAccessoryTags left, UtilityAccessoryTags right,
+            UtilityAccessoryTags first, UtilityAccessoryTags second)
+        {
+            return ((left & first) != 0 && (right & second) != 0) ||
+                ((left & second) != 0 && (right & first) != 0);
+        }
+
         private long GetAccessoryConfigurationScore(int replacementSlot, int replacementItemType)
         {
-            var itemTypes = new int[7];
             var baseScores = new long[7];
             var utilityTags = new UtilityAccessoryTags[7];
             long totalBaseScore = 0L;
@@ -1022,7 +1037,6 @@ namespace OriaAI.Content.Agents
                 int itemType = slot == replacementSlot
                     ? replacementItemType
                     : _equipment[slot].ItemType;
-                itemTypes[index] = itemType;
                 if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
                     continue;
 
