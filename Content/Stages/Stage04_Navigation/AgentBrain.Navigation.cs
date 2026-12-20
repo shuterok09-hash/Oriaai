@@ -641,6 +641,13 @@ namespace OriaAI.Content.Agents
             int currentRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX, currentY, _player);
             int forwardRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX + direction * 2, currentY, _player);
             int reverseRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX - direction * 2, currentY, _player);
+            int currentNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                currentX, currentY, _player);
+            int initialForwardNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                currentX + direction * 2, currentY, _player);
+            bool hostileNpcThreatAhead =
+                currentNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty ||
+                initialForwardNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty;
 
             // Avoid stepping into a known hazard even when a local exploration
             // choice or an older route points straight through it.
@@ -671,6 +678,40 @@ namespace OriaAI.Content.Agents
                 routeDrop = false;
                 _playerJumpRequested = true;
                 MarkStateDirty();
+            }
+
+            // A nearby hostile NPC is a reason to create distance, not to jump
+            // toward its current/future position. Equal-risk escape lanes preserve
+            // the current heading so a flying NPC cannot cause left/right oscillation.
+            if (hostileNpcThreatAhead)
+            {
+                int forwardNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    currentX + direction * 2, currentY, _player);
+                int reverseNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    currentX - direction * 2, currentY, _player);
+                int leftNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    currentX - 2, currentY, _player);
+                int rightNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    currentX + 2, currentY, _player);
+
+                int saferDirection = WorldNavigationSystem.SelectHostileNpcEvadeDirection(
+                    direction, currentNpcRisk, forwardNpcRisk, reverseNpcRisk,
+                    leftNpcRisk, rightNpcRisk);
+                if (saferDirection != direction)
+                {
+                    direction = saferDirection;
+                    _navigationRoute.Clear();
+                    _navigationIndex = 0;
+                    _navigationRefreshTimer = 0;
+                    MarkStateDirty();
+                }
+
+                bool suppressJump = WorldNavigationSystem.ShouldSuppressJumpTowardHostileNpc(
+                    currentNpcRisk, forwardNpcRisk);
+                routeJump = false;
+                routeDrop = false;
+                if (suppressJump || hostileNpcThreatAhead)
+                    _playerJumpRequested = false;
             }
 
             if (_collideX)
