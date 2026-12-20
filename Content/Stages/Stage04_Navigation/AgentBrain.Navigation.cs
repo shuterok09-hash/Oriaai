@@ -4,6 +4,7 @@ using System.IO;
 using Microsoft.Xna.Framework;
 using OriaAI.Content.Agents;
 using OriaAI.Content.Systems;
+using OriaAI.Content.Stages.Stage07_Campaign;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -551,7 +552,7 @@ namespace OriaAI.Content.Agents
 
         private void RunExplorationBrain()
         {
-            if (_defensiveRetreatTimer <= 0)
+            if (!_defensiveStateMachine.IsDefending)
             {
                 UpdateResourceTarget();
                 UpdateCaveTarget();
@@ -667,137 +668,74 @@ namespace OriaAI.Content.Agents
                 currentX - 2, currentY, _player);
             int rightNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
                 currentX + 2, currentY, _player);
-            bool hostileNpcThreatAhead =
-                currentNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty ||
-                forwardNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty;
 
-            // A nearby hostile NPC is a reason to create distance, not to jump
-            // toward its current/future position. Equal-risk escape lanes preserve
-            // the current heading so a flying NPC cannot cause left/right oscillation.
-            if (hostileNpcThreatAhead)
+            bool hasNearbyNpcThreat =
+                currentNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty ||
+                forwardNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty ||
+                reverseNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty;
+            int preferredDefensiveDirection = direction;
+            if (hasNearbyNpcThreat)
             {
-                int saferDirection = WorldNavigationSystem.SelectHostileNpcEvadeDirection(
+                preferredDefensiveDirection = WorldNavigationSystem.SelectHostileNpcEvadeDirection(
                     direction, currentNpcRisk, forwardNpcRisk, reverseNpcRisk,
                     leftNpcRisk, rightNpcRisk);
-                if (saferDirection != direction)
-                {
-                    direction = saferDirection;
-                    _navigationRoute.Clear();
-                    _navigationIndex = 0;
-                    _navigationRefreshTimer = 0;
-                    MarkStateDirty();
-                }
-
-                bool suppressJump = WorldNavigationSystem.ShouldSuppressJumpTowardHostileNpc(
-                    currentNpcRisk, forwardNpcRisk);
-                routeJump = false;
-                routeDrop = false;
-                if (suppressJump || hostileNpcThreatAhead)
-                    _playerJumpRequested = false;
             }
-
-            // Re-sample relative to the possibly changed local heading before
-            // deciding whether low health requires a longer defensive retreat.
-            forwardNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
-                currentX + direction * 2, currentY, _player);
-            reverseNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
-                currentX - direction * 2, currentY, _player);
 
             bool shouldEnterRetreat = WorldNavigationSystem.ShouldEnterDefensiveRetreat(
                 _character.Life, _character.MaxLife, currentNpcRisk,
                 forwardNpcRisk, reverseNpcRisk);
             if (shouldEnterRetreat)
             {
-                bool startingRetreat = _defensiveRetreatTimer <= 0;
-                _defensiveRetreatTimer = Math.Max(_defensiveRetreatTimer,
-                    WorldNavigationSystem.DefensiveRetreatDurationTicks);
-                _defensiveRetreatDirection =
+                preferredDefensiveDirection =
                     WorldNavigationSystem.SelectDefensiveRetreatDirection(
                         direction, forwardNpcRisk, reverseNpcRisk);
-
-                if (startingRetreat)
-                {
-                    // Cancel the current exploration route and any unfinished
-                    // mining intent. The planner resumes after the retreat window.
-                    _navigationRoute.Clear();
-                    _navigationIndex = 0;
-                    _navigationRefreshTimer = 0;
-                    _navigationTargetX = -1;
-                    _navigationTargetY = -1;
-                    _plannedTargetX = -1;
-                    _plannedTargetY = -1;
-                    _plannedGoalType = AgentGoalType.ExploreWorld;
-                    _plannedGoalItemType = ItemID.None;
-                    _plannerTimer = Math.Max(_plannerTimer,
-                        WorldNavigationSystem.DefensiveRetreatDurationTicks);
-                    _resourceSearchDirection = 0;
-                    _oreTargetDirection = 0;
-                    _caveTargetDirection = 0;
-                    _mineTargetX = -1;
-                    _mineTargetY = -1;
-                    _mineProgress = 0;
-                    _mineRequiredTicks = 0;
-                    _character.SetGoal(AgentGoalType.ExploreWorld);
-                    MarkStateDirty();
-                }
             }
 
-            bool defensiveRetreatActive = _defensiveRetreatTimer > 0;
-            bool defensiveHoldPosition = false;
-            if (defensiveRetreatActive)
+            bool leftLaneSafe = IsSafeDefensiveLane(-1, currentX, currentY, grounded);
+            bool rightLaneSafe = IsSafeDefensiveLane(1, currentX, currentY, grounded);
+            AgentDefensiveDecision defensiveDecision = _defensiveStateMachine.Update(
+                direction,
+                _character.Life,
+                _character.MaxLife,
+                hasNearbyNpcThreat,
+                preferredDefensiveDirection,
+                leftLaneSafe,
+                rightLaneSafe);
+
+            bool defensiveActive = defensiveDecision.IsDefending;
+            bool defensiveHoldPosition = defensiveDecision.HoldPosition;
+
+            if (defensiveDecision.EnteredDefensiveState)
             {
-                int retreatHeading = _defensiveRetreatDirection == 0
-                    ? direction
-                    : _defensiveRetreatDirection;
-                int retreatForwardThreat = WorldNavigationSystem.GetHostileNpcThreatPenalty(
-                    currentX + retreatHeading * 2, currentY, _player);
-                int retreatReverseThreat = WorldNavigationSystem.GetHostileNpcThreatPenalty(
-                    currentX - retreatHeading * 2, currentY, _player);
-                int retreatDirection = WorldNavigationSystem.SelectDefensiveRetreatDirection(
-                    retreatHeading, retreatForwardThreat, retreatReverseThreat);
+                // A defensive state owns movement until its timer expires. Drop
+                // stale exploration goals once, on state entry, not every tick.
+                int replanDelay = defensiveDecision.State == AgentDefensiveState.Retreating
+                    ? AgentDefensiveStateMachine.RetreatDurationTicks
+                    : AgentDefensiveStateMachine.EvadeCommitTicks;
+                _navigationRoute.Clear();
+                _navigationIndex = 0;
+                _navigationRefreshTimer = 0;
+                _navigationTargetX = -1;
+                _navigationTargetY = -1;
+                _plannedTargetX = -1;
+                _plannedTargetY = -1;
+                _plannedGoalType = AgentGoalType.ExploreWorld;
+                _plannedGoalItemType = ItemID.None;
+                _plannerTimer = Math.Max(_plannerTimer, replanDelay);
+                _resourceSearchDirection = 0;
+                _oreTargetDirection = 0;
+                _caveTargetDirection = 0;
+                _mineTargetX = -1;
+                _mineTargetY = -1;
+                _mineProgress = 0;
+                _mineRequiredTicks = 0;
+                _character.SetGoal(AgentGoalType.ExploreWorld);
+                MarkStateDirty();
+            }
 
-                if (retreatDirection != 0)
-                {
-                    int retreatTerrainRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
-                        currentX + retreatDirection * 2, currentY, _player);
-                    bool retreatBlocked = retreatTerrainRisk >=
-                        WorldNavigationSystem.CriticalHazardPenalty ||
-                        (grounded && HasWallAhead(retreatDirection)) ||
-                        (grounded && !HasGroundAhead(retreatDirection) &&
-                            !HasSafeDropAhead(retreatDirection));
-                    if (retreatBlocked)
-                    {
-                        int alternateDirection = -retreatDirection;
-                        int alternateNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
-                            currentX + alternateDirection * 2, currentY, _player);
-                        int alternateTerrainRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
-                            currentX + alternateDirection * 2, currentY, _player);
-                        bool alternateBlocked = alternateNpcRisk >=
-                            WorldNavigationSystem.HostileNpcThreatPenalty ||
-                            alternateTerrainRisk >= WorldNavigationSystem.CriticalHazardPenalty ||
-                            (grounded && HasWallAhead(alternateDirection)) ||
-                            (grounded && !HasGroundAhead(alternateDirection) &&
-                                !HasSafeDropAhead(alternateDirection));
-                        if (!alternateBlocked)
-                            retreatDirection = alternateDirection;
-                        else
-                            retreatDirection = 0;
-                    }
-                }
-
-                if (retreatDirection == 0)
-                {
-                    _defensiveRetreatDirection = 0;
-                    defensiveHoldPosition = true;
-                }
-                else
-                {
-                    _defensiveRetreatDirection = retreatDirection;
-                    direction = retreatDirection;
-                }
-
-                // Retreating is movement-only: do not mine, open doors, or jump
-                // into a lane that was selected as unsafe.
+            if (defensiveActive)
+            {
+                direction = defensiveDecision.Direction;
                 routeJump = false;
                 routeDrop = false;
                 _playerJumpRequested = false;
@@ -815,10 +753,10 @@ namespace OriaAI.Content.Agents
             }
 
             bool mining = false;
-            if (_stuckTimer >= 45 && defensiveRetreatActive)
+            if (_stuckTimer >= 45 && defensiveActive)
             {
                 _stuckTimer = 0;
-                _defensiveRetreatDirection = 0;
+                _defensiveStateMachine.ForceHolding();
                 defensiveHoldPosition = true;
             }
             else if (_stuckTimer >= 45)
@@ -859,28 +797,27 @@ namespace OriaAI.Content.Agents
                     MarkStateDirty();
                 }
             }
-            else if (grounded)
+            else if (grounded && !defensiveActive)
             {
-                if (routeJump && !defensiveRetreatActive)
+                if (routeJump)
                 {
                     _playerJumpRequested = true;
                     if (!_player.mount.Active && (_player.wingTime <= 0f || _player.wings <= 0))
                         TryLaunchGrapple(direction, _plannedTargetY - currentY);
                 }
 
-                if (routeDrop && !defensiveRetreatActive && IsStandingOnPlatform())
+                if (routeDrop && IsStandingOnPlatform())
                 {
                     _playerDownRequested = true;
                     _playerJumpRequested = true;
                 }
 
                 bool wallAhead = HasWallAhead(direction);
-                if (wallAhead && !defensiveRetreatActive && TryOpenDoor(direction))
+                if (wallAhead && TryOpenDoor(direction))
                 {
                     _playerIntentVelocity = Vector2.Zero;
                 }
-                else if (wallAhead && IsUnderground && !defensiveRetreatActive &&
-                    TryMineAhead(direction))
+                else if (wallAhead && IsUnderground && TryMineAhead(direction))
                 {
                     mining = true;
                 }
@@ -889,20 +826,12 @@ namespace OriaAI.Content.Agents
                     // The native Player follows Terraria's normal gravity and collision rules.
                     if (!HasSafeDropAhead(direction))
                     {
-                        if (defensiveRetreatActive)
-                        {
-                            _defensiveRetreatDirection = 0;
-                            defensiveHoldPosition = true;
-                        }
-                        else
-                        {
-                            direction *= -1;
-                            _ai[0] = 0f;
-                            MarkStateDirty();
-                        }
+                        direction *= -1;
+                        _ai[0] = 0f;
+                        MarkStateDirty();
                     }
                 }
-                else if (wallAhead && !defensiveRetreatActive)
+                else if (wallAhead)
                 {
                     _playerJumpRequested = true;
                 }
@@ -930,6 +859,28 @@ namespace OriaAI.Content.Agents
                     ? 0f
                     : direction * WalkSpeed,
                 0f);
+        }
+
+
+        private bool IsSafeDefensiveLane(
+            int laneDirection, int currentX, int currentY, bool grounded)
+        {
+            int laneX = currentX + laneDirection * 2;
+            int terrainRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                laneX, currentY, _player);
+            int npcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                laneX, currentY, _player);
+            if (terrainRisk >= WorldNavigationSystem.CriticalHazardPenalty ||
+                npcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty)
+                return false;
+
+            if (!grounded)
+                return true;
+
+            if (HasWallAhead(laneDirection))
+                return false;
+
+            return HasGroundAhead(laneDirection) || HasSafeDropAhead(laneDirection);
         }
 
 
