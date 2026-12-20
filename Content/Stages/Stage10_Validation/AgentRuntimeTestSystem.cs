@@ -1030,7 +1030,7 @@ namespace OriaAI.Content.Agents
                 Require(AgentItemActionSystem.RegisterHandler(external),
                     "Stage 5 accepts an adapter registered by another mod");
                 AgentItemActionSystem.RegisterBuiltInHandlers();
-                Require(AgentItemActionSystem.HandlerCount == 7,
+                Require(AgentItemActionSystem.HandlerCount == 8,
                     "Stage 5 built-in registration preserves an earlier third-party adapter without duplicates");
 
                 RuntimeWoodActionHandler.LastExecutedId = null;
