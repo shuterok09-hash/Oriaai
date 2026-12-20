@@ -4,6 +4,7 @@ using System.IO;
 using Microsoft.Xna.Framework;
 using OriaAI.Content.Agents;
 using OriaAI.Content.Systems;
+using OriaAI.Content.Stages.Stage07_Campaign;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -551,9 +552,12 @@ namespace OriaAI.Content.Agents
 
         private void RunExplorationBrain()
         {
-            UpdateResourceTarget();
-            UpdateCaveTarget();
-            UpdateOreTarget();
+            if (!_defensiveStateMachine.IsDefending)
+            {
+                UpdateResourceTarget();
+                UpdateCaveTarget();
+                UpdateOreTarget();
+            }
 
             int direction = _ai[1] == 0f
                 ? (_player.direction == 0 ? 1 : _player.direction)
@@ -654,6 +658,123 @@ namespace OriaAI.Content.Agents
                 MarkStateDirty();
             }
 
+            int currentNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                currentX, currentY, _player);
+            int forwardNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                currentX + direction * 2, currentY, _player);
+            int reverseNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                currentX - direction * 2, currentY, _player);
+            int leftNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                currentX - 2, currentY, _player);
+            int rightNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                currentX + 2, currentY, _player);
+
+            bool hasNearbyNpcThreat =
+                currentNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty ||
+                forwardNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty ||
+                reverseNpcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty;
+            int preferredDefensiveDirection = direction;
+            if (hasNearbyNpcThreat)
+            {
+                preferredDefensiveDirection = WorldNavigationSystem.SelectHostileNpcEvadeDirection(
+                    direction, currentNpcRisk, forwardNpcRisk, reverseNpcRisk,
+                    leftNpcRisk, rightNpcRisk);
+            }
+
+            bool shouldEnterRetreat = WorldNavigationSystem.ShouldEnterDefensiveRetreat(
+                _character.Life, _character.MaxLife, currentNpcRisk,
+                forwardNpcRisk, reverseNpcRisk);
+            if (shouldEnterRetreat)
+            {
+                preferredDefensiveDirection =
+                    WorldNavigationSystem.SelectDefensiveRetreatDirection(
+                        direction, forwardNpcRisk, reverseNpcRisk);
+            }
+
+            bool needsLaneAssessment =
+                hasNearbyNpcThreat || _defensiveStateMachine.IsDefending;
+            bool leftLaneSafe = true;
+            bool rightLaneSafe = true;
+            int safeVerticalDirection = 0;
+            if (needsLaneAssessment)
+            {
+                leftLaneSafe = IsSafeDefensiveLane(-1, currentX, currentY, grounded);
+                rightLaneSafe = IsSafeDefensiveLane(1, currentX, currentY, grounded);
+                safeVerticalDirection = GetSafeDefensiveVerticalDirection(
+                    currentX, currentY, grounded);
+            }
+
+            AgentDefensiveDecision defensiveDecision = _defensiveStateMachine.Update(
+                direction,
+                _character.Life,
+                _character.MaxLife,
+                hasNearbyNpcThreat,
+                preferredDefensiveDirection,
+                leftLaneSafe,
+                rightLaneSafe,
+                safeVerticalDirection);
+
+            bool defensiveActive = defensiveDecision.IsDefending;
+            bool defensiveHoldPosition = defensiveDecision.HoldPosition;
+            bool defensiveVerticalMovement = defensiveActive &&
+                defensiveDecision.VerticalDirection != 0;
+
+            if (defensiveDecision.EnteredDefensiveState)
+            {
+                // A defensive state owns movement until its timer expires. Drop
+                // stale exploration goals once, on state entry, not every tick.
+                int replanDelay = defensiveDecision.State == AgentDefensiveState.Retreating
+                    ? AgentDefensiveStateMachine.RetreatDurationTicks
+                    : AgentDefensiveStateMachine.EvadeCommitTicks;
+                _navigationRoute.Clear();
+                _navigationIndex = 0;
+                _navigationRefreshTimer = 0;
+                _navigationTargetX = -1;
+                _navigationTargetY = -1;
+                _plannedTargetX = -1;
+                _plannedTargetY = -1;
+                _plannedGoalType = AgentGoalType.ExploreWorld;
+                _plannedGoalItemType = ItemID.None;
+                _plannerTimer = Math.Max(_plannerTimer, replanDelay);
+                _resourceSearchDirection = 0;
+                _oreTargetDirection = 0;
+                _caveTargetDirection = 0;
+                _mineTargetX = -1;
+                _mineTargetY = -1;
+                _mineProgress = 0;
+                _mineRequiredTicks = 0;
+                _character.SetGoal(AgentGoalType.ExploreWorld);
+                MarkStateDirty();
+            }
+
+            if (defensiveActive)
+            {
+                direction = defensiveDecision.Direction;
+                routeJump = false;
+                routeDrop = false;
+                _playerJumpRequested = false;
+                if (defensiveDecision.VerticalDirection < 0)
+                {
+                    _playerUpRequested = true;
+                }
+                else if (defensiveDecision.VerticalDirection > 0)
+                {
+                    if (IsNearRope())
+                        _playerDownRequested = true;
+                    else if (grounded && IsStandingOnPlatform() &&
+                        HasSafeDropAt(currentX, currentY))
+                    {
+                        // This is a validated one-way-platform descent, not a jump
+                        // toward a threat. Keep it separate from ordinary jumps.
+                        _playerDownRequested = true;
+                        _playerJumpRequested = true;
+                    }
+                }
+                _navigationRoute.Clear();
+                _navigationIndex = 0;
+                _navigationRefreshTimer = 0;
+            }
+
             if (_collideX)
                 _stuckTimer++;
             else
@@ -663,7 +784,13 @@ namespace OriaAI.Content.Agents
             }
 
             bool mining = false;
-            if (_stuckTimer >= 45)
+            if (_stuckTimer >= 45 && defensiveActive)
+            {
+                _stuckTimer = 0;
+                _defensiveStateMachine.ForceHolding();
+                defensiveHoldPosition = true;
+            }
+            else if (_stuckTimer >= 45)
             {
                 if (grounded && IsUnderground && TryMineAhead(direction))
                 {
@@ -701,7 +828,7 @@ namespace OriaAI.Content.Agents
                     MarkStateDirty();
                 }
             }
-            else if (grounded)
+            else if (grounded && !defensiveActive)
             {
                 if (routeJump)
                 {
@@ -743,11 +870,14 @@ namespace OriaAI.Content.Agents
 
             // Evaluate rope intent outside grounded-only obstacle handling:
             // a Player attached to a rope must keep climbing while airborne.
-            int ropeDirection = GetRopeTraversalDirection(currentY);
-            if (ropeDirection < 0)
-                _playerUpRequested = true;
-            else if (ropeDirection > 0)
-                _playerDownRequested = true;
+            if (!defensiveHoldPosition)
+            {
+                int ropeDirection = GetRopeTraversalDirection(currentY);
+                if (ropeDirection < 0)
+                    _playerUpRequested = true;
+                else if (ropeDirection > 0)
+                    _playerDownRequested = true;
+            }
 
             _player.direction = direction;
             _ai[1] = direction;
@@ -755,7 +885,89 @@ namespace OriaAI.Content.Agents
                 _playerUseItemRequested = true;
             if (routeJump && !_collideY && (_player.wingTime > 0f || _player.rocketTime > 0))
                 _playerJumpRequested = true;
-            _playerIntentVelocity = new Vector2(mining || _doorActionTimer > 0 ? 0f : direction * WalkSpeed, 0f);
+            _playerIntentVelocity = new Vector2(
+                mining || _doorActionTimer > 0 || defensiveHoldPosition ||
+                defensiveVerticalMovement
+                    ? 0f
+                    : direction * WalkSpeed,
+                0f);
+        }
+
+
+        private int GetSafeDefensiveVerticalDirection(
+            int currentX, int currentY, bool grounded)
+        {
+            bool nearRope = IsNearRope();
+            bool canClimbUp = nearRope &&
+                IsSafeDefensiveVerticalOffset(currentX, currentY, -2);
+            bool canClimbDown = nearRope &&
+                IsSafeDefensiveVerticalOffset(currentX, currentY, 2);
+            bool canDropThroughPlatform = grounded && IsStandingOnPlatform() &&
+                HasSafeDropAt(currentX, currentY);
+
+            if (canClimbUp && canClimbDown)
+            {
+                int upNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    currentX, currentY - 2, _player);
+                int downNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    currentX, currentY + 2, _player);
+                if (upNpcRisk <= downNpcRisk)
+                    return -1;
+                return 1;
+            }
+
+            if (canClimbUp)
+                return -1;
+            if (canClimbDown || canDropThroughPlatform)
+                return 1;
+
+            return 0;
+        }
+
+
+        private bool IsSafeDefensiveVerticalOffset(
+            int currentX, int currentY, int verticalTileOffset)
+        {
+            int targetFeetY = currentY + verticalTileOffset;
+            if (targetFeetY < 3 || targetFeetY >= Main.maxTilesY - 1)
+                return false;
+
+            Vector2 targetPosition = _player.position +
+                new Vector2(0f, verticalTileOffset * 16f);
+            if (Collision.SolidCollision(
+                targetPosition, _player.width, _player.height))
+                return false;
+
+            int terrainRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                currentX, targetFeetY, _player);
+            if (terrainRisk >= WorldNavigationSystem.CriticalHazardPenalty)
+                return false;
+
+            int npcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                currentX, targetFeetY, _player);
+            return npcRisk < WorldNavigationSystem.HostileNpcThreatPenalty;
+        }
+
+
+        private bool IsSafeDefensiveLane(
+            int laneDirection, int currentX, int currentY, bool grounded)
+        {
+            int laneX = currentX + laneDirection * 2;
+            int terrainRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                laneX, currentY, _player);
+            int npcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                laneX, currentY, _player);
+            if (terrainRisk >= WorldNavigationSystem.CriticalHazardPenalty ||
+                npcRisk >= WorldNavigationSystem.HostileNpcThreatPenalty)
+                return false;
+
+            if (!grounded)
+                return true;
+
+            if (HasWallAhead(laneDirection))
+                return false;
+
+            return HasGroundAhead(laneDirection) || HasSafeDropAhead(laneDirection);
         }
 
 

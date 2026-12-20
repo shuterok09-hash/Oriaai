@@ -7,6 +7,7 @@ using Microsoft.Xna.Framework;
 using OriaAI.Content.Systems;
 using OriaAI.Content.Knowledge;
 using OriaAI.Content.Stages.Stage05_UniversalActions;
+using OriaAI.Content.Stages.Stage07_Campaign;
 using Terraria;
 using Terraria.ID;
 using Terraria.ObjectData;
@@ -109,6 +110,8 @@ namespace OriaAI.Content.Agents
                 TestHazardRiskAssessment();
                 TestWeightedRouteAvoidsHazard();
                 TestMovingProjectileRiskAssessment();
+                TestHostileNpcThreatAwareness();
+                TestDefensiveStateMachine();
                 TestDamageInvalidatesRoute();
                 TestSafeRespawnSelection();
                 TestNavigationRetryThrottle();
@@ -649,6 +652,211 @@ namespace OriaAI.Content.Agents
                 WorldNavigationSystem.ClearHazardMemory();
             }
         }
+
+        private static void TestHostileNpcThreatAwareness()
+        {
+            if (Main.npc == null || Main.npc.Length == 0)
+            {
+                Require(false, "NPC array is available for hostile-awareness validation");
+                return;
+            }
+
+            int npcIndex = Array.FindIndex(
+                Main.npc, candidate => candidate != null && !candidate.active);
+            if (npcIndex < 0)
+            {
+                Require(false, "an inactive NPC slot is available for hostile-awareness validation");
+                return;
+            }
+
+            NPC npc = Main.npc[npcIndex];
+            bool originalActive = npc.active;
+            bool originalFriendly = npc.friendly;
+            bool originalTownNpc = npc.townNPC;
+            int originalDamage = npc.damage;
+            int originalLife = npc.life;
+            int originalWidth = npc.width;
+            int originalHeight = npc.height;
+            bool originalNoGravity = npc.noGravity;
+            Vector2 originalPosition = npc.position;
+            Vector2 originalVelocity = npc.velocity;
+
+            try
+            {
+                int centerX = Math.Max(10, Math.Min(Main.maxTilesX - 12,
+                    (int)(_avatar.Center.X / 16f) + 10));
+                int feetY = Math.Max(6, Math.Min(Main.maxTilesY - 8,
+                    (int)((_avatar.position.Y + _avatar.height) / 16f)));
+
+                npc.active = true;
+                npc.friendly = false;
+                npc.townNPC = false;
+                npc.damage = 24;
+                npc.life = 100;
+                npc.width = 20;
+                npc.height = 40;
+                npc.noGravity = false;
+                npc.position = new Vector2(centerX * 16f + 4f, feetY * 16f - 28f);
+                npc.velocity = Vector2.Zero;
+
+                Require(WorldNavigationSystem.IsHostileNpcThreat(npc),
+                    "ordinary hostile NPCs are recognized as defensive navigation threats");
+                WorldNavigationSystem.ClearHazardMemory();
+                int groundThreat = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    centerX, feetY, _avatar);
+                int combinedGroundRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar);
+                Require(groundThreat >= WorldNavigationSystem.HostileNpcThreatPenalty &&
+                    combinedGroundRisk >= WorldNavigationSystem.HostileNpcThreatPenalty,
+                    "ordinary ground NPCs contribute to the shared navigation threat field");
+
+                // A no-gravity NPC crossing the player's vertical lane must be
+                // forecast even while it is still outside the player's current body box.
+                npc.noGravity = true;
+                npc.position = new Vector2((centerX - 6) * 16f, (feetY - 5) * 16f);
+                npc.velocity = new Vector2(8f, 0f);
+                WorldNavigationSystem.ClearHazardMemory();
+                int flyingThreat = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    centerX, feetY, _avatar);
+                Require(flyingThreat >= WorldNavigationSystem.HostileNpcThreatPenalty,
+                    "short-horizon prediction recognizes a flying NPC crossing the player's lane");
+
+                npc.friendly = true;
+                Require(!WorldNavigationSystem.IsHostileNpcThreat(npc),
+                    "friendly NPCs are excluded from hostile threat detection");
+                npc.friendly = false;
+                npc.damage = 0;
+                Require(!WorldNavigationSystem.IsHostileNpcThreat(npc),
+                    "non-damaging NPCs are excluded from hostile threat detection");
+
+                Require(WorldNavigationSystem.SelectHostileNpcEvadeDirection(
+                        1, 0, WorldNavigationSystem.HostileNpcThreatPenalty, 0, 0, 0) == -1,
+                    "defensive navigation turns away from a hostile NPC directly ahead");
+                Require(WorldNavigationSystem.SelectHostileNpcEvadeDirection(
+                        1, WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty, 0, 0,
+                        WorldNavigationSystem.HostileNpcThreatPenalty) == -1,
+                    "defensive navigation escapes toward the safer side when already near a hostile NPC");
+                Require(WorldNavigationSystem.SelectHostileNpcEvadeDirection(
+                        1, WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty) == 1,
+                    "equal-threat lanes preserve heading instead of oscillating left and right");
+                Require(WorldNavigationSystem.ShouldSuppressJumpTowardHostileNpc(
+                        0, WorldNavigationSystem.HostileNpcThreatPenalty),
+                    "navigation suppresses jumps toward a hostile NPC occupying the forward lane");
+                Require(!WorldNavigationSystem.ShouldSuppressJumpTowardHostileNpc(0, 0),
+                    "ordinary traversal keeps its jump policy when no NPC threat is nearby");
+
+                Require(WorldNavigationSystem.ShouldEnterDefensiveRetreat(
+                        30, 100, 0, WorldNavigationSystem.HostileNpcThreatPenalty, 0),
+                    "low-health agent prioritizes retreat when a hostile is in a nearby lane");
+                Require(!WorldNavigationSystem.ShouldEnterDefensiveRetreat(
+                        45, 100, 0, WorldNavigationSystem.HostileNpcThreatPenalty, 0),
+                    "healthy agent does not abandon exploration for a nearby hostile");
+                Require(!WorldNavigationSystem.ShouldEnterDefensiveRetreat(
+                        30, 100, 0, 0, 0),
+                    "low-health agent does not retreat when no hostile threat is nearby");
+                Require(WorldNavigationSystem.SelectDefensiveRetreatDirection(
+                        1, WorldNavigationSystem.HostileNpcThreatPenalty, 0) == -1,
+                    "low-health retreat reverses into a clear lane");
+                Require(WorldNavigationSystem.SelectDefensiveRetreatDirection(
+                        1, WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty) == 0,
+                    "low-health retreat holds when both lanes are threatened");
+                Require(WorldNavigationSystem.SelectDefensiveRetreatDirection(
+                        -1, 0, WorldNavigationSystem.HostileNpcThreatPenalty) == -1,
+                    "low-health retreat keeps moving forward when the threat is behind");
+            }
+            finally
+            {
+                npc.active = originalActive;
+                npc.friendly = originalFriendly;
+                npc.townNPC = originalTownNpc;
+                npc.damage = originalDamage;
+                npc.life = originalLife;
+                npc.width = originalWidth;
+                npc.height = originalHeight;
+                npc.noGravity = originalNoGravity;
+                npc.position = originalPosition;
+                npc.velocity = originalVelocity;
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
+        private static void TestDefensiveStateMachine()
+        {
+            var machine = new AgentDefensiveStateMachine();
+
+            AgentDefensiveDecision calm = machine.Update(
+                1, 100, 100, false, 1, true, true);
+            Require(calm.State == AgentDefensiveState.Exploring &&
+                !calm.IsDefending && !calm.SuppressJump,
+                "defensive state machine leaves ordinary exploration unchanged");
+
+            AgentDefensiveDecision detected = machine.Update(
+                1, 100, 100, true, -1, true, true);
+            Require(detected.State == AgentDefensiveState.ThreatDetected &&
+                detected.EnteredDefensiveState && detected.Direction == -1,
+                "defensive state machine registers a new threat and selects the safer lane");
+
+            AgentDefensiveDecision evading = machine.Update(
+                1, 100, 100, true, -1, true, true);
+            Require(evading.State == AgentDefensiveState.Evading &&
+                evading.SuppressJump && evading.SuspendTraversalActions,
+                "defensive state machine transitions from detection into evasion");
+
+            AgentDefensiveDecision retreating = machine.Update(
+                1, 30, 100, true, -1, true, false);
+            Require(retreating.State == AgentDefensiveState.Retreating &&
+                retreating.Direction == -1,
+                "defensive state machine prioritizes retreat at critical health");
+
+            AgentDefensiveDecision holding = machine.Update(
+                1, 30, 100, true, -1, false, false);
+            Require(holding.State == AgentDefensiveState.Holding &&
+                holding.HoldPosition,
+                "defensive state machine holds when both escape lanes are unsafe");
+
+            AgentDefensiveDecision recovering = machine.Update(
+                1, 100, 100, false, 1, true, true);
+            Require(recovering.State == AgentDefensiveState.Recovering &&
+                recovering.IsDefending,
+                "defensive state machine enters recovery after a threat clears");
+
+            int recoveryTicks = 0;
+            while (machine.IsDefending &&
+                recoveryTicks < AgentDefensiveStateMachine.RetreatDurationTicks + 2)
+            {
+                machine.Update(1, 100, 100, false, 1, true, true);
+                recoveryTicks++;
+            }
+            Require(machine.State == AgentDefensiveState.Exploring,
+                "defensive state machine eventually resumes exploration after recovery");
+
+            AgentDefensiveDecision verticalClimb = machine.Update(
+                1, 100, 100, true, 1, false, false, -1);
+            Require(verticalClimb.State == AgentDefensiveState.ThreatDetected &&
+                verticalClimb.VerticalDirection == -1 &&
+                verticalClimb.IsDefending && !verticalClimb.HoldPosition,
+                "defensive state machine selects a verified upward route when both horizontal lanes are blocked");
+
+            AgentDefensiveDecision verticalRetreat = machine.Update(
+                1, 25, 100, true, 1, false, false, 1);
+            Require(verticalRetreat.State == AgentDefensiveState.Retreating &&
+                verticalRetreat.VerticalDirection == 1 &&
+                !verticalRetreat.HoldPosition,
+                "low-health defensive state machine accepts a checked downward escape route");
+
+            AgentDefensiveDecision blocked = machine.Update(
+                1, 100, 100, true, 1, false, false);
+            Require(blocked.State == AgentDefensiveState.Holding &&
+                blocked.HoldPosition && blocked.SuppressJump,
+                "defensive state machine blocks movement when no horizontal or vertical safe lane exists");
+        }
+
 
         private static void TestDamageInvalidatesRoute()
         {
