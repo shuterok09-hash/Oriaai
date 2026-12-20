@@ -54,7 +54,7 @@ namespace OriaAI.Content.Agents
             character.TryAutoEquipBest();
 
             AgentGoalPlan armorPlan = CreateArmorUpgradePlan(
-                character, fromTileX, fromTileY, agentPlayer);
+                character, fromTileX, fromTileY);
             if (armorPlan != null)
                 return armorPlan;
 
@@ -198,7 +198,7 @@ namespace OriaAI.Content.Agents
         }
 
         private static AgentGoalPlan CreateArmorUpgradePlan(
-            AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
+            AgentCharacter character, int fromTileX, int fromTileY)
         {
             ArmorUpgradeCandidate best = null;
 
@@ -258,10 +258,8 @@ namespace OriaAI.Content.Agents
                     best.Materials.MissingAmount, fromTileX, fromTileY);
             }
 
-            AgentPlayerAvatar avatar = agentPlayer as AgentPlayerAvatar;
-            AgentCraftResult craft = avatar != null
-                ? AgentCraftingSystem.TryCraftDependencyStep(avatar, best.ItemType, fromTileX, fromTileY)
-                : AgentCraftingSystem.TryCraftDependencyStep(character, best.ItemType, fromTileX, fromTileY);
+            AgentCraftResult craft = AgentCraftingSystem.TryCraftDependencyStep(
+                character, best.ItemType, fromTileX, fromTileY);
             if (craft.Kind == AgentCraftResultKind.Crafted)
             {
                 character.TryAutoEquipBest();
@@ -282,15 +280,20 @@ namespace OriaAI.Content.Agents
                     fromTileX, fromTileY);
             }
 
-            return new AgentGoalPlan
-            {
-                Goal = AgentGoalType.CraftUpgrade,
-                GoalItemType = best.ItemType,
-                TargetX = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationX : -1,
-                TargetY = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationY : -1,
-                Summary = "Armor upgrade: " + (craft.Summary ??
-                    ("craft " + armorName + " at the required station."))
-            };
+            if (craft.Kind == AgentCraftResultKind.NeedsStation ||
+                craft.Kind == AgentCraftResultKind.StationPlaced)
+                return new AgentGoalPlan
+                {
+                    Goal = AgentGoalType.CraftUpgrade,
+                    GoalItemType = best.ItemType,
+                    TargetX = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationX : -1,
+                    TargetY = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationY : -1,
+                    Summary = "Armor upgrade: " + (craft.Summary ??
+                        ("craft " + armorName + " at the required station."))
+                };
+
+            // An unavailable or failed recipe must not starve other progression goals.
+            return null;
         }
 
         private static int GetArmorEquipmentSlot(Item item)
