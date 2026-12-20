@@ -179,10 +179,12 @@ namespace OriaAI.Content.Systems
 
         public static void RecordDamageHazard(int centerTileX, int feetTileY, long currentTick)
         {
-            for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
-                for (int y = feetTileY - 1; y <= feetTileY + 1; y++)
-                    if (x >= 0 && y >= 0 && x < Main.maxTilesX && y < Main.maxTilesY)
-                        RecentDamageLocations[GetTileKey(x, y)] = currentTick;
+            // Remember the observed impact tile, not a wide 3x3 block. The
+            // surrounding body probe already expands this into a cautious cell,
+            // while adjacent cells stay available as escape directions.
+            if (centerTileX >= 0 && feetTileY >= 0 &&
+                centerTileX < Main.maxTilesX && feetTileY < Main.maxTilesY)
+                RecentDamageLocations[GetTileKey(centerTileX, feetTileY)] = currentTick;
 
             PruneHazardMemory(currentTick);
         }
