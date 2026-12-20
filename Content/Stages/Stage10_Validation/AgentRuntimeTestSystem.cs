@@ -1910,6 +1910,59 @@ namespace OriaAI.Content.Agents
                     equipmentCharacter.GetEquipmentSlot(0).ItemType == ItemID.IronHelmet,
                     "Stage 6 does not replace an equipped upgrade with weaker armor");
             }
+
+            Item musketSample = ContentSamples.ItemsByType[ItemID.Musket];
+            Item musketBallSample = ContentSamples.ItemsByType[ItemID.MusketBall];
+            Item copperSwordSample = ContentSamples.ItemsByType[ItemID.CopperShortsword];
+            Require(musketSample != null && musketSample.useAmmo > 0 &&
+                musketBallSample != null && musketBallSample.ammo == musketSample.useAmmo &&
+                copperSwordSample != null,
+                "Stage 6 resolves a vanilla ammo weapon and its compatible ammunition");
+
+            var weaponCharacter = new AgentCharacter();
+            weaponCharacter.Mana = 100;
+            weaponCharacter.SetInventorySlot(0, ItemID.CopperShortsword, 1);
+            weaponCharacter.SetInventorySlot(1, ItemID.Musket, 1);
+            Require(weaponCharacter.GetBestWeaponItemType(preferRanged: true) ==
+                ItemID.CopperShortsword,
+                "Stage 6 does not select a ranged weapon while its required ammunition is missing");
+
+            weaponCharacter.TryAddItem(ItemID.MusketBall, 30);
+            Require(weaponCharacter.GetBestWeaponItemType(preferRanged: true) == ItemID.Musket,
+                "Stage 6 selects a usable ranged weapon when compatible ammunition is available");
+
+            var weaponEquipCharacter = new AgentCharacter();
+            weaponEquipCharacter.Mana = 100;
+            weaponEquipCharacter.SetInventorySlot(0, ItemID.CopperShortsword, 1);
+            weaponEquipCharacter.SetInventorySlot(1, ItemID.Musket, 1);
+            int initialWeaponEquip = weaponEquipCharacter.TryAutoEquipBest();
+            Require(initialWeaponEquip > 0 &&
+                weaponEquipCharacter.GetEquipmentSlot(10).ItemType == ItemID.CopperShortsword &&
+                weaponEquipCharacter.FindInventorySlot(ItemID.Musket) >= 0,
+                "Stage 6 keeps an ammo-dependent weapon in inventory until ammunition is available");
+
+            weaponEquipCharacter.TryAddItem(ItemID.MusketBall, 30);
+            int rangedUpgradeEquip = weaponEquipCharacter.TryAutoEquipBest();
+            Require(rangedUpgradeEquip > 0 &&
+                weaponEquipCharacter.GetEquipmentSlot(10).ItemType == ItemID.Musket,
+                "Stage 6 equips a stronger ranged weapon after its ammunition is acquired");
+
+            Item diamondStaffSample = ContentSamples.ItemsByType[ItemID.DiamondStaff];
+            Require(diamondStaffSample != null && diamondStaffSample.mana > 0,
+                "Stage 6 resolves a vanilla mana weapon");
+
+            var manaWeaponCharacter = new AgentCharacter();
+            manaWeaponCharacter.Mana = 0;
+            manaWeaponCharacter.SetInventorySlot(0, ItemID.CopperShortsword, 1);
+            manaWeaponCharacter.SetInventorySlot(1, ItemID.DiamondStaff, 1);
+            Require(manaWeaponCharacter.GetBestWeaponItemType(preferRanged: true) ==
+                ItemID.CopperShortsword,
+                "Stage 6 does not select a mana weapon when the agent has insufficient mana");
+
+            manaWeaponCharacter.Mana = diamondStaffSample == null ? 0 : diamondStaffSample.mana;
+            Require(manaWeaponCharacter.GetBestWeaponItemType(preferRanged: true) ==
+                ItemID.DiamondStaff,
+                "Stage 6 selects a mana weapon when sufficient personal mana is available");
         }
 
         private static void TestExtendedPlayerStateRoundTrip()
