@@ -391,6 +391,20 @@ namespace OriaAI.Content.Agents
                     expiredWireRisk < WorldNavigationSystem.CriticalHazardPenalty,
                     "recent wire activation creates a temporary dynamic hazard");
 
+                WorldNavigationSystem.ClearHazardMemory();
+                trap.HasTile = true;
+                trap.TileType = TileID.Traps;
+                trap.RedWire = true;
+                ModContent.GetInstance<WorldHazardGlobalTile>().HitWire(
+                    centerX + 1, feetY - 1, TileID.Traps);
+                int observedWireRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar);
+                Require(observedWireRisk >= WorldNavigationSystem.DynamicHazardPenalty,
+                    "GlobalTile HitWire callback records a live trap activation");
+                WorldNavigationSystem.ClearHazardMemory();
+                trap.HasTile = false;
+                trap.RedWire = false;
+
                 WorldNavigationSystem.RecordDamageHazard(centerX, feetY, testTick);
                 int damageMemoryRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
                     centerX, feetY, _avatar, testTick + 1L);
