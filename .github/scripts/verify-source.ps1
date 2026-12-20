@@ -148,7 +148,7 @@ $checks = @(
     @{ Name = 'failed global paths are retry throttled'; Text = $navigationBrain; Pattern = '_damageRecoveryTimer > 0 \? 30 : 180|routeFound \? 90' },
     @{ Name = 'local movement escapes detected hazards'; Text = $navigationBrain; Pattern = 'currentRisk >= WorldNavigationSystem\.CriticalHazardPenalty' },
     @{ Name = 'rope traversal decisions'; Text = $brain; Pattern = 'IsNearRope|_playerUpRequested' },
-    @{ Name = 'rope traversal intent works without grounded state'; Text = $brain; Pattern = 'GetRopeTraversalDirection\(currentY\)' },
+    @{ Name = 'rope traversal intent works without grounded state'; Text = $navigationBrain; Pattern = 'GetRopeTraversalDirection\(currentY\)' },
     @{ Name = 'server-authoritative door interaction'; Text = $brain; Pattern = 'WorldGen\.OpenDoor' },
     @{ Name = 'server-authoritative grapple launch'; Text = $brain; Pattern = 'TryLaunchGrapple|Main\.projHook' },
     @{ Name = 'surface mount usage'; Text = $brain; Pattern = 'mount\.SetMount' },
