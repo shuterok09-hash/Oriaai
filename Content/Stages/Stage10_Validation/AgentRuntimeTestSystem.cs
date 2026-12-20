@@ -2425,7 +2425,7 @@ namespace OriaAI.Content.Agents
                 "Stage 6 discovers an available non-combat recipe with a registered alternative ingredient group");
             if (selectedRecipe != null && alternativeIngredientType > ItemID.None)
             {
-                var alternativeCharacter = new AgentCharacter("Stage 6 recipe-group fixture");
+                var alternativeCharacter = new AgentCharacter();
                 for (int i = 0; i < selectedRecipe.requiredItem.Count; i++)
                 {
                     Item ingredient = selectedRecipe.requiredItem[i];
