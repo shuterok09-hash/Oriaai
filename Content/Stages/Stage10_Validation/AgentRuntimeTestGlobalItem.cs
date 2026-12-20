@@ -14,6 +14,7 @@ namespace OriaAI.Content.Agents
     public sealed class AgentRuntimeTestGlobalItem : GlobalItem
     {
         public int PersistenceMarker;
+        public static bool ThrowOnSaveForTest;
 
         public override bool InstancePerEntity => true;
         protected override bool CloneNewInstances => true;
@@ -36,6 +37,9 @@ namespace OriaAI.Content.Agents
 
         public override void SaveData(Item item, TagCompound tag)
         {
+            if (ThrowOnSaveForTest)
+                throw new InvalidOperationException("Injected test-only GlobalItem SaveData failure.");
+
             if (PersistenceMarker != 0)
                 tag["oriaAiTestPersistenceMarker"] = PersistenceMarker;
         }

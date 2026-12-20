@@ -1467,12 +1467,24 @@ namespace OriaAI.Content.Agents
                     !AgentItemStack.CanPreserveItemData(stack.ItemData))
                     continue;
 
-                Item item = stack.CreateItem();
-                values.Add(new TagCompound
+                try
                 {
-                    ["slot"] = i,
-                    ["item"] = ItemIO.Save(item)
-                });
+                    Item item = stack.CreateItem();
+                    TagCompound itemData = ItemIO.Save(item);
+                    if (itemData == null)
+                        continue;
+
+                    values.Add(new TagCompound
+                    {
+                        ["slot"] = i,
+                        ["item"] = itemData
+                    });
+                }
+                catch
+                {
+                    // The compact type/stack/prefix record was already saved.
+                    // A broken mod SaveData hook must not abort the agent/world save.
+                }
             }
             return values;
         }
@@ -1483,19 +1495,29 @@ namespace OriaAI.Content.Agents
             if (root == null || !root.ContainsKey(key))
                 return;
 
-            IList<TagCompound> values = root.GetList<TagCompound>(key);
+            IList<TagCompound> values;
+            try
+            {
+                values = root.GetList<TagCompound>(key);
+            }
+            catch
+            {
+                // A malformed extension list must not invalidate compact slots.
+                return;
+            }
+
             foreach (TagCompound saved in values)
             {
-                if (saved == null || !saved.ContainsKey("slot") ||
-                    !saved.ContainsKey("item"))
-                    continue;
-
-                int index = saved.GetInt("slot");
-                if (index < 0 || index >= slots.Length || slots[index].IsEmpty)
-                    continue;
-
                 try
                 {
+                    if (saved == null || !saved.ContainsKey("slot") ||
+                        !saved.ContainsKey("item"))
+                        continue;
+
+                    int index = saved.GetInt("slot");
+                    if (index < 0 || index >= slots.Length || slots[index].IsEmpty)
+                        continue;
+
                     Item item = ItemIO.Load(saved.GetCompound("item"));
                     if (item == null || item.IsAir ||
                         item.type != slots[index].ItemType ||
@@ -1510,7 +1532,7 @@ namespace OriaAI.Content.Agents
                 catch
                 {
                     // Keep the compact type/stack/prefix record loaded above.
-                    // A temporarily missing dependency mod must not discard the slot.
+                    // A damaged item payload or missing dependency must not discard the slot.
                 }
             }
         }
