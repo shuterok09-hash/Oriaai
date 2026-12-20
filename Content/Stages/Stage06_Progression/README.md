@@ -11,12 +11,13 @@
 - Exact inventory adds are all-or-nothing and restore inventory/counters on an unexpected partial add.
 - Batch crafting scales every ingredient reservation before mutation, reports the complete material deficit, and propagates inventory/hook failures instead of hiding them as an unavailable recipe.
 - Existing upgrade planning selects the next pickaxe tier and expands recipe dependencies toward gatherable materials.
+- The goal planner also evaluates craftable head/body/leg armor upgrades against the currently equipped slot, filters disabled/unavailable recipes and chooses a material-gathering goal by upgrade value relative to material cost.
 - Existing auto-equipment selection equips a stronger available armor piece and keeps the replaced piece in the agent's inventory.
 - Weapon selection compares approximate damage per attack interval, requires compatible ammunition for ammo-dependent weapons, and excludes mana weapons the agent cannot currently use. Auto-equipment leaves unavailable ammo/mana weapons in inventory until their resource requirement is met.
 
 ## Runtime validation
 
-The dedicated-server suite covers native per-item stack caps (including non-stackable armor), combined matching-stack/empty-slot capacity, exact-add rollback, output-full rejection without ingredient loss, successful single- and multi-batch Work Bench crafting, accurate multi-batch material deficits, and stronger-armor selection without regressing on a later pass.
+The dedicated-server suite covers native per-item stack caps (including non-stackable armor), combined matching-stack/empty-slot capacity, exact-add rollback, output-full rejection without ingredient loss, successful single- and multi-batch Work Bench crafting, accurate multi-batch material deficits, stronger-armor selection, resource-aware weapon choice and the armor-upgrade gather planner.
 
 ## Remaining Stage 6 work
 
