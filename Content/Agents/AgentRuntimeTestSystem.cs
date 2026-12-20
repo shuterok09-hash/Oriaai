@@ -359,11 +359,13 @@ namespace OriaAI.Content.Agents
                     !WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
                     "floor spikes are rejected as a landing");
 
+                spikes.HasActuator = true;
                 spikes.IsActuated = true;
                 int actuatedSpikeRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
                 Require(actuatedSpikeRisk < WorldNavigationSystem.CriticalHazardPenalty,
                     "actuated spikes are treated as disabled hazards");
                 spikes.IsActuated = false;
+                spikes.HasActuator = false;
 
                 spikes.HasTile = false;
                 Tile trap = Framing.GetTileSafely(centerX + 1, feetY - 1);
