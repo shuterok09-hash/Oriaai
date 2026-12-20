@@ -105,6 +105,7 @@ namespace OriaAI.Content.Agents
                 TestHazardRiskAssessment();
                 TestWeightedRouteAvoidsHazard();
                 TestMovingProjectileRiskAssessment();
+                TestDamageInvalidatesRoute();
                 TestSafeRespawnSelection();
                 TestNavigationRetryThrottle();
                 TestDoorInteraction();
@@ -600,6 +601,75 @@ namespace OriaAI.Content.Agents
                 projectile.height = originalHeight;
                 projectile.position = originalPosition;
                 projectile.velocity = originalVelocity;
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
+        private static void TestDamageInvalidatesRoute()
+        {
+            Type brainType = typeof(AgentBrain);
+            FieldInfo routeField = brainType.GetField(
+                "_navigationRoute", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo indexField = brainType.GetField(
+                "_navigationIndex", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo refreshField = brainType.GetField(
+                "_navigationRefreshTimer", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo navigationXField = brainType.GetField(
+                "_navigationTargetX", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo navigationYField = brainType.GetField(
+                "_navigationTargetY", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo recoveryField = brainType.GetField(
+                "_damageRecoveryTimer", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo registerDamage = brainType.GetMethod(
+                "RegisterDamageHazard", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            if (routeField == null || indexField == null || refreshField == null ||
+                navigationXField == null || navigationYField == null ||
+                recoveryField == null || registerDamage == null)
+                throw new MissingMemberException("AgentBrain damage recovery test members");
+
+            object brain = _avatar.Brain;
+            var route = (List<Point>)routeField.GetValue(brain);
+            Point[] oldRoute = route.ToArray();
+            int oldIndex = (int)indexField.GetValue(brain);
+            int oldRefresh = (int)refreshField.GetValue(brain);
+            int oldNavigationX = (int)navigationXField.GetValue(brain);
+            int oldNavigationY = (int)navigationYField.GetValue(brain);
+            int oldRecovery = (int)recoveryField.GetValue(brain);
+
+            try
+            {
+                route.Clear();
+                route.Add(new Point(123, 456));
+                indexField.SetValue(brain, 0);
+                refreshField.SetValue(brain, 100);
+                navigationXField.SetValue(brain, 20);
+                navigationYField.SetValue(brain, 30);
+                WorldNavigationSystem.ClearHazardMemory();
+
+                registerDamage.Invoke(brain, null);
+
+                int centerX = (int)(_avatar.Center.X / 16f);
+                int feetY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                int damageRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar);
+                Require(route.Count == 0 &&
+                    (int)refreshField.GetValue(brain) == 0 &&
+                    (int)navigationXField.GetValue(brain) == -1 &&
+                    (int)navigationYField.GetValue(brain) == -1 &&
+                    (int)recoveryField.GetValue(brain) == 90 &&
+                    damageRisk >= WorldNavigationSystem.RecentDamagePenalty,
+                    "damage memory invalidates the current route and starts recovery");
+            }
+            finally
+            {
+                route.Clear();
+                route.AddRange(oldRoute);
+                indexField.SetValue(brain, oldIndex);
+                refreshField.SetValue(brain, oldRefresh);
+                navigationXField.SetValue(brain, oldNavigationX);
+                navigationYField.SetValue(brain, oldNavigationY);
+                recoveryField.SetValue(brain, oldRecovery);
                 WorldNavigationSystem.ClearHazardMemory();
             }
         }
