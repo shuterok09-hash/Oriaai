@@ -13,6 +13,8 @@
 - Suppresses a jump when the forward lane is occupied by a hostile NPC, avoiding accidental movement toward an overhead/flying threat.
 - At 35% health or lower, a nearby hostile temporarily takes priority over resource collection and exploration. The agent retreats into a clear lane for a short recovery window, does not mine/open doors/jump during that retreat, and holds position when both directions are threatened.
 - The retreat direction is re-evaluated as threats move; a terrain hazard blocks an otherwise unsafe retreat lane.
+- Defensive movement is coordinated by an explicit state machine: Exploring → ThreatDetected → Evading or Retreating → Holding when no lane is safe → Recovering → Exploring.
+- The state machine uses short commitment windows and remembers the chosen lane to reduce direction oscillation. The navigation layer supplies lane-safety checks; the state machine itself remains deterministic and independent of Terraria entity APIs.
 
 ## Runtime validation
 
@@ -24,7 +26,10 @@ The dedicated-server suite checks:
 - choosing a safer side when already close to a hostile;
 - stable heading when both escape lanes have equal risk;
 - jump suppression when a hostile is in the forward lane;
-- low-health retreat activation thresholds, clear-lane selection and holding position when both lanes are threatened.
+- low-health retreat activation thresholds, clear-lane selection and holding position when both lanes are threatened;
+- state transitions from exploration through threat detection, evasion, retreat, holding and recovery;
+- suppression of traversal actions while defensive states are active;
+- resumption of exploration after defensive timers expire.
 
 ## Acceptance boundary
 
