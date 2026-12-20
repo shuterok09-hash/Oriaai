@@ -842,8 +842,8 @@ namespace OriaAI.Content.Agents
                 equipmentSlot < 3 || equipmentSlot > 9)
                 return false;
 
-            Item candidate = ContentSamples.ItemsByType[itemType];
-            if (candidate == null || !candidate.accessory || candidate.vanity)
+            Item candidate = new Item(itemType);
+            if (candidate == null || candidate.IsAir || !candidate.accessory || candidate.vanity)
                 return false;
 
             if (player != null && !player.IsItemSlotUnlockedAndUsable(equipmentSlot))
@@ -859,7 +859,9 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 Item equippedItem = _equipment[otherSlot].CreateItem();
-                if (!ItemLoader.CanAccessoryBeEquippedWith(player, equippedItem, candidate))
+                if (equippedItem.IsTheSameAs(candidate) ||
+                    (equippedItem.wingSlot > 0 && candidate.wingSlot > 0) ||
+                    !ItemLoader.CanAccessoryBeEquippedWith(player, equippedItem, candidate))
                     return false;
             }
 

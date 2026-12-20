@@ -2183,10 +2183,14 @@ namespace OriaAI.Content.Agents
                     "Stage 6 values the complete defensive set above a small single-slot upgrade");
 
                 setCharacter.SetInventorySlot(0, ItemID.CopperHelmet, 1);
-                int changes = setCharacter.TryAutoEquipBest(_avatar);
-                Require(changes == 0 &&
-                    setCharacter.GetEquipmentSlot(0).ItemType == ItemID.WoodHelmet,
-                    "Stage 6 preserves a complete defensive armor set during auto-equipment");
+                long scoreBefore = setCharacter.GetArmorBuildUpgradeScore(0, ItemID.CopperHelmet);
+                int changes = setCharacter.TryAutoEquipBestArmor(_avatar);
+                long scoreAfter = setCharacter.GetArmorBuildUpgradeScore(0, ItemID.CopperHelmet);
+                int equippedHead = setCharacter.GetEquipmentSlot(0).ItemType;
+                Require(changes == 0 && equippedHead == ItemID.WoodHelmet,
+                    "Stage 6 preserves a complete defensive armor set during auto-equipment: " +
+                    "changes=" + changes + ", head=" + equippedHead +
+                    ", buildUpgradeBefore=" + scoreBefore + ", buildUpgradeAfter=" + scoreAfter);
             }
             finally
             {
@@ -2337,10 +2341,26 @@ namespace OriaAI.Content.Agents
                             group == null || !group.ValidItems.Contains(ingredient.type))
                             continue;
 
+                        bool groupOverlapsAnotherIngredient = false;
+                        for (int otherIndex = 0; otherIndex < recipe.requiredItem.Count; otherIndex++)
+                        {
+                            if (otherIndex != currentIngredientIndex &&
+                                recipe.requiredItem[otherIndex] != null &&
+                                group.ValidItems.Contains(recipe.requiredItem[otherIndex].type))
+                            {
+                                groupOverlapsAnotherIngredient = true;
+                                break;
+                            }
+                        }
+
+                        if (groupOverlapsAnotherIngredient)
+                            continue;
+
                         foreach (int alternative in group.ValidItems)
                         {
                             if (alternative <= ItemID.None || alternative == ingredient.type ||
-                                alternative >= ItemLoader.ItemCount)
+                                alternative >= ItemLoader.ItemCount ||
+                                !recipe.AcceptedByItemGroups(alternative, ingredient.type))
                                 continue;
 
                             bool usedByAnotherIngredient = false;
@@ -2395,13 +2415,18 @@ namespace OriaAI.Content.Agents
                     alternativeCharacter, selectedRecipe, baseIngredientType,
                     new Dictionary<int, int>());
                 Require(selected == alternativeIngredientType,
-                    "Stage 6 planner/executor share the inventory-aware recipe-group alternative selector");
+                    "Stage 6 planner/executor share the inventory-aware recipe-group alternative selector: " +
+                    "selected=" + selected + ", expected=" + alternativeIngredientType +
+                    ", base=" + baseIngredientType);
 
                 AgentCraftResult result = AgentCraftingSystem.TryCraftDependencyStep(
                     alternativeCharacter, outputType, Main.spawnTileX, Main.spawnTileY);
                 Require(result.Kind == AgentCraftResultKind.Crafted ||
                     result.Kind == AgentCraftResultKind.NeedsStation,
-                    "Stage 6 executor accepts a live alternative ingredient before checking station availability");
+                    "Stage 6 executor accepts a live alternative ingredient before checking station availability: " +
+                    "kind=" + result.Kind + ", summary=" + (result.Summary ?? "none") +
+                    ", selectedCount=" + alternativeCharacter.CountItem(selected) +
+                    ", output=" + outputType);
             }
 
             bool sawConditionalRecipe = false;
