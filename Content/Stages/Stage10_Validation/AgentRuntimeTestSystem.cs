@@ -838,9 +838,9 @@ namespace OriaAI.Content.Agents
 
             AgentDefensiveDecision verticalClimb = machine.Update(
                 1, 100, 100, true, 1, false, false, -1);
-            Require(verticalClimb.State == AgentDefensiveState.Evading &&
+            Require(verticalClimb.State == AgentDefensiveState.ThreatDetected &&
                 verticalClimb.VerticalDirection == -1 &&
-                !verticalClimb.HoldPosition,
+                verticalClimb.IsDefending && !verticalClimb.HoldPosition,
                 "defensive state machine selects a verified upward route when both horizontal lanes are blocked");
 
             AgentDefensiveDecision verticalRetreat = machine.Update(
