@@ -102,6 +102,7 @@ namespace OriaAI.Content.Agents
                 TestPlayerControlMapping();
                 TestPlatformDetection();
                 TestRopeDetection();
+                TestHazardRiskAssessment();
                 TestDoorInteraction();
                 TestBuffLifecycle();
                 TestBuffPotionConsumption();
@@ -250,6 +251,7 @@ namespace OriaAI.Content.Agents
             public short FrameY;
             public ushort WallType;
             public byte LiquidAmount;
+            public int LiquidType;
         }
 
         private static TileSnapshot CaptureTile(int x, int y)
@@ -264,7 +266,8 @@ namespace OriaAI.Content.Agents
                 FrameX = tile.TileFrameX,
                 FrameY = tile.TileFrameY,
                 WallType = tile.WallType,
-                LiquidAmount = tile.LiquidAmount
+                LiquidAmount = tile.LiquidAmount,
+                LiquidType = tile.LiquidType
             };
         }
 
@@ -277,6 +280,81 @@ namespace OriaAI.Content.Agents
             tile.TileFrameY = snapshot.FrameY;
             tile.WallType = snapshot.WallType;
             tile.LiquidAmount = snapshot.LiquidAmount;
+            tile.LiquidType = snapshot.LiquidType;
+        }
+
+
+        private static void TestHazardRiskAssessment()
+        {
+            int centerX = Math.Max(5, Math.Min(Main.maxTilesX - 6, (int)(_avatar.Center.X / 16f) + 10));
+            int feetY = Math.Max(5, Math.Min(Main.maxTilesY - 6,
+                (int)((_avatar.position.Y + _avatar.height) / 16f)));
+            var snapshots = new List<TileSnapshot>();
+            bool originalLavaImmune = _avatar.lavaImmune;
+
+            for (int x = centerX - 1; x <= centerX + 1; x++)
+                for (int y = feetY - 3; y <= feetY; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                {
+                    Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+                    tile.HasTile = false;
+                    tile.LiquidAmount = 0;
+                    tile.LiquidType = LiquidID.Water;
+                }
+
+                _avatar.lavaImmune = false;
+                int clearRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(clearRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "clear corridor has low navigation risk");
+
+                Tile lava = Framing.GetTileSafely(centerX, feetY - 1);
+                lava.LiquidAmount = byte.MaxValue;
+                lava.LiquidType = LiquidID.Lava;
+                int lavaRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(lavaRisk >= WorldNavigationSystem.CriticalHazardPenalty &&
+                    !WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
+                    "lava is treated as an unsafe route and landing");
+
+                _avatar.lavaImmune = true;
+                Require(WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
+                    "complete lava immunity changes lava route risk");
+
+                _avatar.lavaImmune = false;
+                lava.LiquidAmount = 0;
+                Tile spikes = Framing.GetTileSafely(centerX, feetY);
+                spikes.HasTile = true;
+                spikes.TileType = TileID.Spikes;
+                int spikeRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(spikeRisk >= WorldNavigationSystem.CriticalHazardPenalty &&
+                    !WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
+                    "floor spikes are rejected as a landing");
+
+                spikes.HasTile = false;
+                Tile trap = Framing.GetTileSafely(centerX + 1, feetY - 1);
+                trap.HasTile = true;
+                trap.TileType = TileID.Traps;
+                int trapRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(trapRisk >= WorldNavigationSystem.CriticalHazardPenalty,
+                    "vanilla trap tiles increase navigation risk");
+
+                trap.HasTile = false;
+                Tile honey = Framing.GetTileSafely(centerX, feetY - 1);
+                honey.LiquidAmount = byte.MaxValue;
+                honey.LiquidType = LiquidID.Honey;
+                int honeyRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(honeyRisk > clearRisk && honeyRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "deep honey adds a soft movement cost");
+            }
+            finally
+            {
+                _avatar.lavaImmune = originalLavaImmune;
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+            }
         }
 
         private static void TestDoorInteraction()
