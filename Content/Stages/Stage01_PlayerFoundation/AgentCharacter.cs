@@ -1006,6 +1006,9 @@ namespace OriaAI.Content.Agents
             return GetEquipmentScore(itemType, equipmentSlot);
         }
 
+        // Relative survival-preservation weights, expressed on the same rough scale
+        // as armor defense. They prioritize protective set effects but do not
+        // claim to simulate all vanilla Player.UpdateArmorSets behavior.
         private static readonly (int Head, int Body, int Legs, long BonusScore)[] BaseVanillaArmorSetBonuses =
         {
             // Early-game wood sets all gain their small full-set defense bonus.
@@ -1025,53 +1028,53 @@ namespace OriaAI.Content.Agents
             (ItemID.ObsidianOutlawHat, ItemID.ObsidianLongcoat, ItemID.ObsidianPants, 150000L),
 
             // Hardmode sets with multiple interchangeable headpieces.
-            (ItemID.CobaltHelmet, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 500000L),
-            (ItemID.CobaltMask, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 500000L),
-            (ItemID.CobaltHat, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 500000L),
+            (ItemID.CobaltHelmet, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 150000L),
+            (ItemID.CobaltMask, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 150000L),
+            (ItemID.CobaltHat, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 150000L),
             (ItemID.PalladiumMask, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 650000L),
             (ItemID.PalladiumHelmet, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 650000L),
             (ItemID.PalladiumHeadgear, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 650000L),
-            (ItemID.MythrilHelmet, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 500000L),
-            (ItemID.MythrilHat, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 500000L),
-            (ItemID.MythrilHood, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 500000L),
-            (ItemID.OrichalcumMask, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 500000L),
-            (ItemID.OrichalcumHelmet, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 500000L),
-            (ItemID.OrichalcumHeadgear, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 500000L),
-            (ItemID.AdamantiteHelmet, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
-            (ItemID.AdamantiteMask, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
-            (ItemID.AdamantiteHeadgear, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
+            (ItemID.MythrilHelmet, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 150000L),
+            (ItemID.MythrilHat, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 150000L),
+            (ItemID.MythrilHood, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 150000L),
+            (ItemID.OrichalcumMask, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 150000L),
+            (ItemID.OrichalcumHelmet, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 150000L),
+            (ItemID.OrichalcumHeadgear, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 150000L),
+            (ItemID.AdamantiteHelmet, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 150000L),
+            (ItemID.AdamantiteMask, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 150000L),
+            (ItemID.AdamantiteHeadgear, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 150000L),
             (ItemID.TitaniumHelmet, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
             (ItemID.TitaniumMask, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
             (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
-            (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings, 500000L),
-            (ItemID.SpiderMask, ItemID.SpiderBreastplate, ItemID.SpiderGreaves, 500000L),
-            (ItemID.ForbiddenMask, ItemID.ForbiddenRobes, ItemID.ForbiddenTreads, 500000L),
+            (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings, 100000L),
+            (ItemID.SpiderMask, ItemID.SpiderBreastplate, ItemID.SpiderGreaves, 150000L),
+            (ItemID.ForbiddenMask, ItemID.ForbiddenRobes, ItemID.ForbiddenTreads, 150000L),
 
             // Chlorophyte offers four headpiece variants.
-            (ItemID.ChlorophyteMask, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 500000L),
-            (ItemID.ChlorophyteHelmet, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 500000L),
-            (ItemID.ChlorophyteHeadgear, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 500000L),
-            (ItemID.ChlorophyteVisor, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 500000L),
+            (ItemID.ChlorophyteMask, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
+            (ItemID.ChlorophyteHelmet, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
+            (ItemID.ChlorophyteHeadgear, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
+            (ItemID.ChlorophyteVisor, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 100000L),
 
             // Later progression sets.
-            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 800000L),
-            (ItemID.HallowedHelmet, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 800000L),
-            (ItemID.HallowedHeadgear, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 800000L),
-            (ItemID.HallowedHood, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 800000L),
+            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 850000L),
+            (ItemID.HallowedHelmet, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 850000L),
+            (ItemID.HallowedHeadgear, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 850000L),
+            (ItemID.HallowedHood, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 850000L),
             (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings, 950000L),
             (ItemID.BeetleHelmet, ItemID.BeetleScaleMail, ItemID.BeetleLeggings, 250000L),
             (ItemID.BeetleHelmet, ItemID.BeetleShell, ItemID.BeetleLeggings, 1400000L),
             (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants, 700000L),
             (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants, 150000L),
-            (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
-            (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
-            (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
-            (ItemID.TikiMask, ItemID.TikiShirt, ItemID.TikiPants, 500000L),
-            (ItemID.SpookyHelmet, ItemID.SpookyBreastplate, ItemID.SpookyLeggings, 500000L),
+            (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 100000L),
+            (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 100000L),
+            (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 100000L),
+            (ItemID.TikiMask, ItemID.TikiShirt, ItemID.TikiPants, 100000L),
+            (ItemID.SpookyHelmet, ItemID.SpookyBreastplate, ItemID.SpookyLeggings, 100000L),
             (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings, 1400000L),
-            (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings, 500000L),
-            (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings, 500000L),
-            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings, 500000L)
+            (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings, 100000L),
+            (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings, 200000L),
+            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings, 100000L)
         };
 
         // Additional vanilla-only combinations are resolved by ItemID field name.
@@ -1163,7 +1166,7 @@ namespace OriaAI.Content.Agents
                     "AncientHallowedHeadgear", "AncientHallowedHood"
                 },
                 new[] { "HallowedPlateMail", "AncientHallowedPlateMail" },
-                new[] { "HallowedGreaves", "AncientHallowedGreaves" }, 750000L);
+                new[] { "HallowedGreaves", "AncientHallowedGreaves" }, 850000L);
 
             // Old One's Army base and upgraded armor tiers are distinct sets.
             // Keep each tier exact; mixing an Alt piece into a base set would
