@@ -1882,27 +1882,6 @@ namespace OriaAI.Content.Agents
             insufficientBatchCharacter.SetInventorySlot(0, ItemID.Wood, 15);
             AgentCraftResult insufficientBatchResult = AgentCraftingSystem.TryCraftDependencyStep(
                 insufficientBatchCharacter, ItemID.WorkBench, 2, Main.spawnTileX, Main.spawnTileY);
-            var batchInventoryDetails = new System.Text.StringBuilder();
-            for (int slot = 0; slot < AgentCharacter.InventorySlotCount; slot++)
-            {
-                AgentItemStack item = insufficientBatchCharacter.GetInventorySlot(slot);
-                if (!item.IsEmpty)
-                    batchInventoryDetails.Append(" [").Append(slot).Append(":")
-                        .Append(item.ItemType).Append("x").Append(item.Stack).Append("]");
-            }
-            IReadOnlyList<RecipeKnowledge> woodRecipeInfo =
-                TerrariaKnowledgeCatalog.GetRecipesForOutput(ItemID.Wood);
-            string batchDiagnostic = "ORIAAI_GAMETEST_INFO: Stage 6 multi-batch result=" +
-                insufficientBatchResult.Kind + " missingType=" +
-                insufficientBatchResult.MissingItemType + " missingAmount=" +
-                insufficientBatchResult.MissingAmount + " wood=" +
-                insufficientBatchCharacter.CountItem(ItemID.Wood) + " output=" +
-                insufficientBatchCharacter.CountItem(ItemID.WorkBench) + " crafted=" +
-                insufficientBatchCharacter.ItemsCrafted + " woodRecipes=" +
-                woodRecipeInfo.Count + " summary=" +
-                (insufficientBatchResult.Summary ?? "none") + " inventory=" + batchInventoryDetails;
-            WriteProgress(batchDiagnostic);
-            Console.WriteLine(batchDiagnostic);
             Require(insufficientBatchResult.Kind == AgentCraftResultKind.MissingMaterials &&
                 insufficientBatchResult.MissingItemType == ItemID.Wood &&
                 insufficientBatchResult.MissingAmount == 5 &&
