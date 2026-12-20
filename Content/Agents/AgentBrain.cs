@@ -625,7 +625,7 @@ namespace OriaAI.Content.Agents
             for (int x = left; x <= right; x++)
             {
                 Tile tile = Framing.GetTileSafely(x, tileY);
-                if (tile.HasTile && tile.TileType < TileID.Sets.Platforms.Length &&
+                if (tile.HasUnactuatedTile && tile.TileType < TileID.Sets.Platforms.Length &&
                     TileID.Sets.Platforms[tile.TileType])
                     return true;
             }
@@ -893,7 +893,8 @@ namespace OriaAI.Content.Agents
                 return false;
 
             Tile tile = Framing.GetTileSafely(tileX, tileY);
-            return tile.HasTile && (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]);
+            return tile.HasUnactuatedTile &&
+                (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]);
         }
 
         private bool HasSafeDropAhead(int direction)
@@ -920,7 +921,8 @@ namespace OriaAI.Content.Agents
                     for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
                     {
                         Tile tile = Framing.GetTileSafely(x, y);
-                        if (tile.HasTile && (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]))
+                        if (tile.HasUnactuatedTile &&
+                            (Main.tileSolid[tile.TileType] || Main.tileSolidTop[tile.TileType]))
                         {
                             shaftIsClear = false;
                             break;
