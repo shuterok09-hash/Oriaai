@@ -30,7 +30,7 @@ namespace OriaAI.Content.Agents
         private const int OreTargetSearchInterval = 45;
         private const int CaveSearchRangeX = 28;
         private const int CaveSearchRangeY = 16;
-        private const int MaxSafeDropDepth = 36;
+        private const int MaxSafeDropDepth = 18;
         private const int DirtMiningTicks = 36;
         private const int StoneMiningTicks = 58;
         private const int OreMiningTicks = 66;
@@ -379,7 +379,8 @@ namespace OriaAI.Content.Agents
                         Vector2 candidate = new Vector2(
                             x * 16f + 8f - _player.width * 0.5f,
                             y * 16f - _player.height);
-                        if (Collision.SolidCollision(candidate, _player.width, _player.height))
+                        if (Collision.SolidCollision(candidate, _player.width, _player.height) ||
+                            !WorldNavigationSystem.IsSafeLandingAt(x, y, _player))
                             continue;
 
                         Tile support = Framing.GetTileSafely(x, y + 1);
@@ -887,7 +888,7 @@ namespace OriaAI.Content.Agents
                     }
                 }
 
-                if (shaftIsClear)
+                if (shaftIsClear && WorldNavigationSystem.IsSafeLandingAt(centerTileX, landingY, _player))
                     return true;
             }
 
@@ -1405,7 +1406,7 @@ namespace OriaAI.Content.Agents
                 _navigationIndex = 0;
                 int fromX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(_player.Center.X / 16f)));
                 int fromY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((_player.position.Y + _player.height) / 16f)));
-                WorldNavigationSystem.TryFindRoute(fromX, fromY, _plannedTargetX, _plannedTargetY, _navigationRoute);
+                WorldNavigationSystem.TryFindRoute(fromX, fromY, _plannedTargetX, _plannedTargetY, _navigationRoute, _player);
                 _navigationIndex = _navigationRoute.Count > 1 ? 1 : 0;
                 _navigationRefreshTimer = 300;
                 _navigationTargetX = _plannedTargetX;
@@ -1606,6 +1607,41 @@ namespace OriaAI.Content.Agents
             Vector2 feetProbe = _player.position + new Vector2(2f, _player.height);
             bool grounded = _collideY || Collision.SolidCollision(feetProbe, _player.width - 4, 4);
             int currentY = (int)((_player.position.Y + _player.height) / 16f);
+            int currentX = (int)(_player.Center.X / 16f);
+            int currentRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX, currentY, _player);
+            int forwardRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX + direction * 2, currentY, _player);
+            int reverseRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX - direction * 2, currentY, _player);
+
+            // Avoid stepping into a known hazard even when a local exploration
+            // choice or an older route points straight through it.
+            if (forwardRisk >= WorldNavigationSystem.CriticalHazardPenalty &&
+                reverseRisk + 150 < forwardRisk)
+            {
+                direction *= -1;
+                routeJump = true;
+                routeDrop = false;
+                _navigationRoute.Clear();
+                _navigationIndex = 0;
+                _navigationRefreshTimer = 0;
+                MarkStateDirty();
+            }
+
+            // When already inside a hazardous cell, bias movement toward the
+            // safer side and request an upward escape where Player controls allow it.
+            if (currentRisk >= WorldNavigationSystem.CriticalHazardPenalty)
+            {
+                int leftRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX - 2, currentY, _player);
+                int rightRisk = WorldNavigationSystem.GetTraversalRiskPenalty(currentX + 2, currentY, _player);
+                if (leftRisk < rightRisk && leftRisk < currentRisk)
+                    direction = -1;
+                else if (rightRisk < leftRisk && rightRisk < currentRisk)
+                    direction = 1;
+
+                routeJump = true;
+                routeDrop = false;
+                _playerJumpRequested = true;
+                MarkStateDirty();
+            }
 
             if (_collideX)
                 _stuckTimer++;
