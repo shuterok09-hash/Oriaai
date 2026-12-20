@@ -1813,8 +1813,28 @@ namespace OriaAI.Content.Agents
                 "Stage 6 exact-add accepts a complete modded Item instance");
             AgentItemStack storedCraftStack = craftedInventory.GetInventorySlot(0);
             Item storedCraftOutput = storedCraftStack.CreateItem();
-            int storedMarker = storedCraftOutput.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker;
-            Require(storedCraftOutput.stack == 2 && storedMarker == 2468,
+            int storedMarker = 0;
+            bool storedGlobalPresent = false;
+            if (storedCraftOutput != null && !storedCraftOutput.IsAir)
+            {
+                foreach (GlobalItem global in storedCraftOutput.Globals)
+                {
+                    if (global is AgentRuntimeTestGlobalItem testGlobal)
+                    {
+                        storedGlobalPresent = true;
+                        storedMarker = testGlobal.PersistenceMarker;
+                        break;
+                    }
+                }
+            }
+            Console.WriteLine("ORIAAI_GAMETEST_INFO: exact-add itemData=" +
+                (storedCraftStack.ItemData != null) +
+                " type=" + storedCraftOutput?.type +
+                " globals=" + storedGlobalPresent +
+                " marker=" + storedMarker +
+                " preserve=" + AgentItemStack.CanPreserveItemData(storedCraftOutput));
+            Require(storedCraftOutput != null && storedCraftOutput.stack == 2 &&
+                storedGlobalPresent && storedMarker == 2468,
                 "Stage 6 exact-add retains post-hook GlobalItem data");
 
             var legacy = new TagCompound
