@@ -152,7 +152,7 @@ $checks = @(
     @{ Name = 'server-authoritative door interaction'; Text = $brain; Pattern = 'WorldGen\.OpenDoor' },
     @{ Name = 'server-authoritative grapple launch'; Text = $brain; Pattern = 'TryLaunchGrapple|Main\.projHook' },
     @{ Name = 'surface mount usage'; Text = $brain; Pattern = 'mount\.SetMount' },
-    @{ Name = 'standard wing and rocket flight input'; Text = $brain; Pattern = 'wingTime|rocketTime' },
+    @{ Name = 'standard wing and rocket flight input'; Text = $navigationBrain; Pattern = 'wingTime|rocketTime' },
     @{ Name = 'buff timers advance for synthetic Player agents'; Text = $brain; Pattern = 'UpdateAgentBuffTimers' },
     @{ Name = 'personal buff consumables'; Text = $brain; Pattern = 'TryUseBuffPotion' },
     @{ Name = 'Player buffs persist to world saves'; Text = $brain; Pattern = 'SavePlayerBuffs|LoadPlayerBuffs' },
