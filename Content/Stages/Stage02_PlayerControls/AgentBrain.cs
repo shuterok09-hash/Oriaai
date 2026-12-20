@@ -48,6 +48,8 @@ namespace OriaAI.Content.Agents
         private int _stuckTimer;
         private int _navigationBlockedAttempts;
         private int _damageRecoveryTimer;
+        private int _defensiveRetreatTimer;
+        private int _defensiveRetreatDirection;
         private int _resourceSearchTimer;
         private int _resourceSearchDirection;
         private int _resourceTargetItemType;
@@ -115,9 +117,11 @@ namespace OriaAI.Content.Agents
         public int OresMined => _oresMined;
         public int DepthTiles => Math.Max(0, (int)(_player.Center.Y / 16f - Main.worldSurface));
         public bool IsUnderground => _player.Center.Y / 16f > Main.worldSurface + 8.0;
-        public string CurrentActivity => _mineProgress > 0
-            ? "Mining"
-            : (_navigationRoute.Count > _navigationIndex ? "Navigating" : (IsUnderground ? "Cave exploring" : "Surface scouting"));
+        public string CurrentActivity => _defensiveRetreatTimer > 0
+            ? "Retreating"
+            : (_mineProgress > 0
+                ? "Mining"
+                : (_navigationRoute.Count > _navigationIndex ? "Navigating" : (IsUnderground ? "Cave exploring" : "Surface scouting")));
         public string GoalPlanSummary => _goalPlanSummary;
         public string NavigationStatus => _plannedTargetX >= 0
             ? (_navigationRoute.Count > _navigationIndex
@@ -413,6 +417,8 @@ namespace OriaAI.Content.Agents
             if (_mountRetryTimer > 0) _mountRetryTimer--;
             if (_grappleCooldown > 0) _grappleCooldown--;
             if (_damageRecoveryTimer > 0) _damageRecoveryTimer--;
+            if (_defensiveRetreatTimer > 0 && --_defensiveRetreatTimer == 0)
+                _defensiveRetreatDirection = 0;
 
             UpdateAgentBuffTimers();
             TryUseBuffPotion();
