@@ -620,7 +620,7 @@ namespace OriaAI.Content.Agents
                 };
             }
 
-            if (!character.TryAddItemExact(output.type, output.stack, (byte)output.prefix))
+            if (!character.TryAddItemExact(output))
             {
                 character.RestoreInventorySnapshot(inventoryBefore);
                 return new AgentCraftResult
