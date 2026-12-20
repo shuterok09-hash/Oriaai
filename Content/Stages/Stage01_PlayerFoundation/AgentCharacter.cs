@@ -1314,9 +1314,9 @@ namespace OriaAI.Content.Agents
                 new[] { "ShadowScalemail", "AncientShadowScalemail" },
                 new[] { "ShadowGreaves", "AncientShadowGreaves" }, 200000L);
             AddVanillaArmorSetFamily(sets,
-                new[] { "SnowHood", "PinkSnowHood" },
-                new[] { "SnowCoat", "PinkSnowCoat" },
-                new[] { "SnowPants", "PinkSnowPants" }, 300000L);
+                new[] { "EskimoHood", "PinkEskimoHood" },
+                new[] { "EskimoCoat", "PinkEskimoCoat" },
+                new[] { "EskimoPants", "PinkEskimoPants" }, 300000L);
 
             // Ash Wood is a full vanilla armor family introduced in later Terraria versions.
             AddVanillaArmorSetFamily(sets,
