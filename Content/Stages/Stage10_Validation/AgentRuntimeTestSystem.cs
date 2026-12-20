@@ -1882,6 +1882,30 @@ namespace OriaAI.Content.Agents
             insufficientBatchCharacter.SetInventorySlot(0, ItemID.Wood, 15);
             AgentCraftResult insufficientBatchResult = AgentCraftingSystem.TryCraftDependencyStep(
                 insufficientBatchCharacter, ItemID.WorkBench, 2, Main.spawnTileX, Main.spawnTileY);
+            if (insufficientBatchResult.Kind != AgentCraftResultKind.MissingMaterials ||
+                insufficientBatchResult.MissingItemType != ItemID.Wood ||
+                insufficientBatchResult.MissingAmount != 5)
+            {
+                var details = new System.Text.StringBuilder();
+                foreach (RecipeKnowledge info in TerrariaKnowledgeCatalog.GetRecipesForOutput(ItemID.WorkBench))
+                {
+                    if (info == null || info.RecipeIndex < 0 || info.RecipeIndex >= Recipe.numRecipes)
+                        continue;
+                    Recipe liveRecipe = Main.recipe[info.RecipeIndex];
+                    details.Append(" recipe#").Append(info.RecipeIndex).Append(" ingredients=");
+                    if (liveRecipe != null)
+                        foreach (Item ingredient in liveRecipe.requiredItem)
+                            if (ingredient != null && !ingredient.IsAir)
+                                details.Append(ingredient.type).Append("x").Append(ingredient.stack).Append(",");
+                }
+                Console.WriteLine("ORIAAI_GAMETEST_INFO: Stage 6 multi-batch result=" +
+                    insufficientBatchResult.Kind + " missingType=" +
+                    insufficientBatchResult.MissingItemType + " missingAmount=" +
+                    insufficientBatchResult.MissingAmount + " wood=" +
+                    insufficientBatchCharacter.CountItem(ItemID.Wood) + " output=" +
+                    insufficientBatchCharacter.CountItem(ItemID.WorkBench) + " summary=" +
+                    (insufficientBatchResult.Summary ?? "none") + details);
+            }
             Require(insufficientBatchResult.Kind == AgentCraftResultKind.MissingMaterials &&
                 insufficientBatchResult.MissingItemType == ItemID.Wood &&
                 insufficientBatchResult.MissingAmount == 5 &&
