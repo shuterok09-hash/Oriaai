@@ -95,6 +95,55 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
     }
 
     /// <summary>
+    /// Places vanilla platforms through their dedicated placement path. Platforms
+    /// are solid-top tiles and must not be handled by the generic terrain adapter.
+    /// </summary>
+    public sealed class AgentVanillaPlatformPlacementHandler : IAgentItemActionHandler
+    {
+        public string Id => "oriaai.vanilla.place-platform";
+        public int Priority => 105;
+
+        public bool CanExecute(AgentActionContext context)
+        {
+            if (!AgentPlacementHelper.IsValidContext(context))
+                return false;
+
+            return context.Item.createTile == TileID.Platforms &&
+                context.Item.tileWand <= 0 &&
+                TileLoader.GetTile(TileID.Platforms) == null;
+        }
+
+        public AgentActionResult Execute(AgentActionContext context)
+        {
+            if (!AgentPlacementHelper.IsValidContext(context))
+                return AgentActionResult.Rejected("The platform item is no longer available.");
+            if (!CanExecute(context))
+                return AgentActionResult.Unsupported("This item is not a vanilla platform.");
+
+            if (!AgentPlacementHelper.CanUseAt(context))
+                return AgentActionResult.Rejected(
+                    "The platform target is outside reach or the item cannot be used.");
+
+            int x = context.TargetX;
+            int y = context.TargetY;
+            if (Framing.GetTileSafely(x, y).HasTile)
+                return AgentActionResult.Rejected("The platform target is already occupied.");
+
+            WorldGen.PlaceTile(
+                x, y, TileID.Platforms, mute: true, forced: false,
+                plr: context.Player.whoAmI, style: context.Item.placeStyle);
+
+            Tile placed = Framing.GetTileSafely(x, y);
+            if (!placed.HasTile || placed.TileType != TileID.Platforms)
+                return AgentActionResult.Failed("Terraria rejected the platform placement.");
+
+            AgentPlacementHelper.ConsumeSuccessfulPlacement(context);
+            AgentPlacementHelper.SynchronizePlacement(x, y);
+            return AgentActionResult.Success("Placed platform at " + x + "," + y + ".");
+        }
+    }
+
+    /// <summary>
     /// Places only ordinary solid terrain blocks. Multi-tile objects, platforms,
     /// frame-important tiles, wands and custom ModTile objects are left to dedicated
     /// adapters so their origin/anchor/footprint rules cannot be bypassed.
@@ -147,6 +196,82 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
             AgentPlacementHelper.ConsumeSuccessfulPlacement(context);
             AgentPlacementHelper.SynchronizePlacement(x, y);
             return AgentActionResult.Success("Placed solid block at " + x + "," + y + ".");
+        }
+    }
+
+    /// <summary>
+    /// Places the ordinary vanilla torch fixture using TileObjectData anchors and
+    /// origin. Wall/floor placement style is left to Terraria's placement rules.
+    /// </summary>
+    public sealed class AgentVanillaTorchPlacementHandler : IAgentItemActionHandler
+    {
+        public string Id => "oriaai.vanilla.place-torch";
+        public int Priority => 108;
+
+        private static TileObjectData GetPlacementData(AgentActionContext context)
+        {
+            if (!AgentPlacementHelper.IsValidContext(context) ||
+                context.Item.createTile != TileID.Torches ||
+                context.Item.tileWand > 0 ||
+                TileLoader.GetTile(TileID.Torches) != null)
+                return null;
+
+            return TileObjectData.GetTileData(
+                TileID.Torches, context.Item.placeStyle);
+        }
+
+        public bool CanExecute(AgentActionContext context)
+        {
+            TileObjectData data = GetPlacementData(context);
+            return data != null && data.Width > 0 && data.Height > 0 &&
+                data.Origin.X >= 0 && data.Origin.Y >= 0 &&
+                data.Origin.X < data.Width && data.Origin.Y < data.Height;
+        }
+
+        public AgentActionResult Execute(AgentActionContext context)
+        {
+            if (!AgentPlacementHelper.IsValidContext(context))
+                return AgentActionResult.Rejected("The torch item is no longer available.");
+
+            TileObjectData data = GetPlacementData(context);
+            if (data == null)
+                return AgentActionResult.Unsupported(
+                    "Only vanilla torches use this placement adapter.");
+
+            if (!AgentPlacementHelper.CanUseObjectAt(context, data, out Rectangle footprint))
+                return AgentActionResult.Rejected(
+                    "The torch footprint is outside reach or intersects the agent.");
+
+            int left = footprint.X / 16;
+            int top = footprint.Y / 16;
+            for (int x = left; x < left + data.Width; x++)
+                for (int y = top; y < top + data.Height; y++)
+                    if (Framing.GetTileSafely(x, y).HasTile)
+                        return AgentActionResult.Rejected(
+                            "The torch footprint contains an occupied tile.");
+
+            bool placed = WorldGen.PlaceObject(
+                context.TargetX, context.TargetY, TileID.Torches,
+                mute: true, style: context.Item.placeStyle,
+                direction: context.Player.direction);
+            if (!placed)
+                return AgentActionResult.Rejected("Terraria rejected the torch placement.");
+
+            bool complete = true;
+            for (int x = left; x < left + data.Width; x++)
+                for (int y = top; y < top + data.Height; y++)
+                {
+                    Tile tile = Framing.GetTileSafely(x, y);
+                    if (!tile.HasTile || tile.TileType != TileID.Torches)
+                        complete = false;
+                }
+            if (!complete)
+                return AgentActionResult.Failed(
+                    "Terraria did not create the complete torch footprint.");
+
+            AgentPlacementHelper.ConsumeSuccessfulPlacement(context);
+            AgentPlacementHelper.SynchronizePlacement(left, top, data.Width, data.Height);
+            return AgentActionResult.Success("Placed torch at " + left + "," + top + ".");
         }
     }
 

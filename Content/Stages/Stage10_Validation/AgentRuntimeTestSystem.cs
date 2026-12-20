@@ -1011,6 +1011,12 @@ namespace OriaAI.Content.Agents
             Item originalFurniture = _avatar.inventory[2] == null
                 ? new Item()
                 : _avatar.inventory[2].Clone();
+            Item originalPlatform = _avatar.inventory[3] == null
+                ? new Item()
+                : _avatar.inventory[3].Clone();
+            Item originalTorch = _avatar.inventory[4] == null
+                ? new Item()
+                : _avatar.inventory[4].Clone();
             Vector2 originalPosition = _avatar.position;
 
             int centerX = Math.Max(8, Math.Min(Main.maxTilesX - 10,
@@ -1020,6 +1026,9 @@ namespace OriaAI.Content.Agents
             int blockX = centerX + 2;
             int wallX = centerX + 3;
             int unsupportedObjectX = centerX + 4;
+            int platformX = centerX + 5;
+            int torchLeft = centerX + 10;
+            int torchFloorY = feetY;
             int targetY = feetY - 1;
 
             Item workbenchSample = new Item(ItemID.WorkBench, 2);
@@ -1044,11 +1053,34 @@ namespace OriaAI.Content.Agents
             int furnitureOriginY = hasFurnitureData
                 ? furnitureTop + furnitureData.Origin.Y
                 : furnitureTop;
+
+            Item torchSample = new Item(ItemID.Torch, 2);
+            TileObjectData torchData = TileObjectData.GetTileData(
+                torchSample.createTile, torchSample.placeStyle);
+            bool hasTorchData = torchData != null &&
+                torchData.Width > 0 && torchData.Height > 0 &&
+                torchData.Origin.X >= 0 && torchData.Origin.Y >= 0 &&
+                torchData.Origin.X < torchData.Width &&
+                torchData.Origin.Y < torchData.Height;
+            Require(hasTorchData,
+                "Stage 5 resolves vanilla torch tile-object dimensions and origin");
+
+            int torchTop = hasTorchData
+                ? torchFloorY - torchData.Height
+                : torchFloorY - 1;
+            int torchOriginX = hasTorchData
+                ? torchLeft + torchData.Origin.X
+                : torchLeft;
+            int torchOriginY = hasTorchData
+                ? torchTop + torchData.Origin.Y
+                : torchTop;
+
             var snapshots = new List<TileSnapshot>
             {
                 CaptureTile(blockX, targetY),
                 CaptureTile(wallX, targetY),
-                CaptureTile(unsupportedObjectX, targetY)
+                CaptureTile(unsupportedObjectX, targetY),
+                CaptureTile(platformX, targetY)
             };
             var furnitureSnapshots = new List<TileSnapshot>();
             if (hasFurnitureData)
@@ -1058,11 +1090,21 @@ namespace OriaAI.Content.Agents
                         furnitureSnapshots.Add(CaptureTile(x, y));
             }
 
+            var torchSnapshots = new List<TileSnapshot>();
+            if (hasTorchData)
+            {
+                for (int x = torchLeft; x < torchLeft + torchData.Width; x++)
+                    for (int y = torchTop; y <= torchFloorY; y++)
+                        torchSnapshots.Add(CaptureTile(x, y));
+            }
+
             try
             {
                 foreach (TileSnapshot snapshot in snapshots)
                     ClearPlacementTestTile(snapshot.X, snapshot.Y);
                 foreach (TileSnapshot snapshot in furnitureSnapshots)
+                    ClearPlacementTestTile(snapshot.X, snapshot.Y);
+                foreach (TileSnapshot snapshot in torchSnapshots)
                     ClearPlacementTestTile(snapshot.X, snapshot.Y);
 
                 if (hasFurnitureData)
@@ -1147,6 +1189,93 @@ namespace OriaAI.Content.Agents
                         "Stage 5 rejects containers instead of treating all multi-tile objects as furniture");
                 }
 
+                int platformItemType = ItemID.None;
+                for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+                {
+                    Item sample = ContentSamples.ItemsByType[itemType];
+                    if (sample != null && !sample.IsAir && sample.consumable &&
+                        sample.createTile == TileID.Platforms &&
+                        TileLoader.GetTile(sample.createTile) == null)
+                    {
+                        platformItemType = itemType;
+                        break;
+                    }
+                }
+
+                Require(platformItemType > ItemID.None,
+                    "Stage 5 finds a vanilla platform item");
+                if (platformItemType > ItemID.None)
+                {
+                    _avatar.position = new Vector2(
+                        platformX * 16f - _avatar.width - 32f,
+                        targetY * 16f - _avatar.height - 2f);
+                    _avatar.inventory[3] = new Item(platformItemType, 2);
+
+                    AgentActionResult platformResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 3, platformX, targetY);
+                    Tile placedPlatform = Framing.GetTileSafely(platformX, targetY);
+                    Require(platformResult.Succeeded &&
+                        platformResult.HandlerId == "oriaai.vanilla.place-platform" &&
+                        placedPlatform.HasTile &&
+                        placedPlatform.TileType == TileID.Platforms,
+                        "Stage 5 places a vanilla platform through the dedicated handler");
+                    Require(_avatar.inventory[3].stack == 1 &&
+                        _avatar.Brain.Character.GetInventorySlot(3).Stack == 1,
+                        "Stage 5 consumes one platform and captures the agent inventory");
+
+                    AgentActionResult occupiedPlatformResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 3, platformX, targetY);
+                    Require(occupiedPlatformResult.Status == AgentActionStatus.Rejected &&
+                        _avatar.inventory[3].stack == 1,
+                        "Stage 5 refuses to overwrite an occupied platform cell");
+                }
+
+                if (hasTorchData)
+                {
+                    for (int x = torchLeft; x < torchLeft + torchData.Width; x++)
+                    {
+                        Tile floor = Framing.GetTileSafely(x, torchFloorY);
+                        floor.HasTile = true;
+                        floor.TileType = TileID.Dirt;
+                        floor.TileFrameX = 0;
+                        floor.TileFrameY = 0;
+                        floor.Slope = SlopeType.Solid;
+                        floor.IsHalfBlock = false;
+                        floor.HasActuator = false;
+                        floor.IsActuated = false;
+                    }
+
+                    _avatar.position = new Vector2(
+                        torchLeft * 16f - _avatar.width - 16f,
+                        torchFloorY * 16f - _avatar.height - 2f);
+                    _avatar.inventory[4] = new Item(ItemID.Torch, 2);
+
+                    AgentActionResult torchResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 4, torchOriginX, torchOriginY);
+                    bool completeTorchFootprint = true;
+                    for (int x = torchLeft; x < torchLeft + torchData.Width; x++)
+                        for (int y = torchTop; y < torchTop + torchData.Height; y++)
+                        {
+                            Tile placed = Framing.GetTileSafely(x, y);
+                            if (!placed.HasTile || placed.TileType != TileID.Torches)
+                                completeTorchFootprint = false;
+                        }
+
+                    Require(torchResult.Succeeded &&
+                        torchResult.HandlerId == "oriaai.vanilla.place-torch" &&
+                        completeTorchFootprint,
+                        "Stage 5 places a vanilla torch and verifies its complete footprint");
+                    Require(_avatar.inventory[4].stack == 1 &&
+                        _avatar.Brain.Character.GetInventorySlot(4).Stack == 1,
+                        "Stage 5 consumes one torch and captures the agent inventory");
+
+                    AgentActionResult occupiedTorchResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 4, torchOriginX, torchOriginY);
+                    Require(occupiedTorchResult.Status == AgentActionStatus.Rejected &&
+                        _avatar.inventory[4].stack == 1,
+                        "Stage 5 refuses to overwrite an occupied torch footprint");
+                }
+
                 if (hasFurnitureData)
                 {
                     _avatar.position = new Vector2(
@@ -1186,17 +1315,23 @@ namespace OriaAI.Content.Agents
                     RestoreTile(snapshot);
                 foreach (TileSnapshot snapshot in furnitureSnapshots)
                     RestoreTile(snapshot);
+                foreach (TileSnapshot snapshot in torchSnapshots)
+                    RestoreTile(snapshot);
 
                 _avatar.position = originalPosition;
                 _avatar.inventory[0] = originalBlock;
                 _avatar.inventory[1] = originalWall;
                 _avatar.inventory[2] = originalFurniture;
+                _avatar.inventory[3] = originalPlatform;
+                _avatar.inventory[4] = originalTorch;
                 _avatar.CaptureCharacterState(_avatar.Brain.Character);
                 if (Main.netMode == NetmodeID.Server)
                 {
                     foreach (TileSnapshot snapshot in snapshots)
                         NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
                     foreach (TileSnapshot snapshot in furnitureSnapshots)
+                        NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
+                    foreach (TileSnapshot snapshot in torchSnapshots)
                         NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
                 }
             }

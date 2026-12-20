@@ -92,7 +92,9 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
         {
             ClearHandlers();
             RegisterHandler(new AgentVanillaCraftingStationPlacementHandler());
+            RegisterHandler(new AgentVanillaTorchPlacementHandler());
             RegisterHandler(new AgentVanillaFurniturePlacementHandler());
+            RegisterHandler(new AgentVanillaPlatformPlacementHandler());
             RegisterHandler(new AgentSolidBlockPlacementHandler());
             RegisterHandler(new AgentWallPlacementHandler());
         }
