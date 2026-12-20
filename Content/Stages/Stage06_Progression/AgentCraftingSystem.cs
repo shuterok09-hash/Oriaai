@@ -204,10 +204,28 @@ namespace OriaAI.Content.Agents
                     }
 
                     if (nested.Kind == AgentCraftResultKind.MissingMaterials)
+                    {
                         missingResult = nested;
+                    }
+                    else if (nested.Kind == AgentCraftResultKind.NothingAvailable)
+                    {
+                        // A dependency can have registered recipes without any usable
+                        // recipe for the agent's current inventory. Preserve the actual
+                        // ingredient deficit instead of hiding it as "nothing available".
+                        missingResult = new AgentCraftResult
+                        {
+                            Kind = AgentCraftResultKind.MissingMaterials,
+                            MissingItemType = missingType,
+                            MissingAmount = missingAmount,
+                            Summary = "No currently usable dependency recipe can provide " +
+                                Lang.GetItemNameValue(missingType) + " x" + missingAmount + "."
+                        };
+                    }
                     else if (nested.Kind == AgentCraftResultKind.InventoryFull ||
                         nested.Kind == AgentCraftResultKind.Failed)
+                    {
                         failureResult = nested;
+                    }
                     continue;
                 }
 
