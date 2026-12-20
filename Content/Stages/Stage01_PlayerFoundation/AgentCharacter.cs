@@ -640,9 +640,11 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 int accepted = Math.Min(remaining, itemMaxStack);
-                Item stored = template.Clone();
-                stored.stack = accepted;
-                _inventory[i] = new AgentItemStack(stored);
+                template.stack = accepted;
+                _inventory[i] = new AgentItemStack(template);
+                // Clone once from the source Item. Re-cloning a per-entity GlobalItem
+                // can lose its registered instance on some tModLoader item paths.
+                template = item.Clone();
                 remaining -= accepted;
             }
 
