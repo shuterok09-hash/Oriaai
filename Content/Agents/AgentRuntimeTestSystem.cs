@@ -103,6 +103,8 @@ namespace OriaAI.Content.Agents
                 TestPlatformDetection();
                 TestRopeDetection();
                 TestHazardRiskAssessment();
+                TestSafeRespawnSelection();
+                TestNavigationRetryThrottle();
                 TestDoorInteraction();
                 TestBuffLifecycle();
                 TestBuffPotionConsumption();
@@ -433,6 +435,97 @@ namespace OriaAI.Content.Agents
                 _avatar.lavaImmune = originalLavaImmune;
                 foreach (TileSnapshot snapshot in snapshots)
                     RestoreTile(snapshot);
+            }
+        }
+
+        private static void TestSafeRespawnSelection()
+        {
+            Vector2 respawn = InvokeBrain<Vector2>("FindSafeRespawnPosition");
+            int tileX = (int)((respawn.X + _avatar.width * 0.5f) / 16f);
+            int feetY = (int)((respawn.Y + _avatar.height) / 16f);
+            bool insideWorld = tileX >= 3 && tileX < Main.maxTilesX - 3 &&
+                feetY >= 4 && feetY < Main.maxTilesY - 4;
+            bool clearBody = insideWorld &&
+                !Collision.SolidCollision(respawn, _avatar.width, _avatar.height);
+            bool safeRisk = insideWorld &&
+                WorldNavigationSystem.IsSafeLandingAt(tileX, feetY, _avatar);
+            Tile support = insideWorld ? Framing.GetTileSafely(tileX, feetY + 1) : Framing.GetTileSafely(0, 0);
+            bool stableSupport = support.HasUnactuatedTile &&
+                (Main.tileSolid[support.TileType] || Main.tileSolidTop[support.TileType]);
+
+            Require(clearBody && safeRisk,
+                "respawn search avoids solid and critical-hazard cells");
+            Require(stableSupport,
+                "respawn search chooses an active solid landing support");
+        }
+
+        private static void TestNavigationRetryThrottle()
+        {
+            Type brainType = typeof(AgentBrain);
+            FieldInfo refreshField = brainType.GetField(
+                "_navigationRefreshTimer", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo targetXField = brainType.GetField(
+                "_plannedTargetX", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo targetYField = brainType.GetField(
+                "_plannedTargetY", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo navigationXField = brainType.GetField(
+                "_navigationTargetX", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo navigationYField = brainType.GetField(
+                "_navigationTargetY", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo routeIndexField = brainType.GetField(
+                "_navigationIndex", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo routeField = brainType.GetField(
+                "_navigationRoute", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo directionMethod = brainType.GetMethod(
+                "GetGlobalNavigationDirection", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            if (refreshField == null || targetXField == null || targetYField == null ||
+                navigationXField == null || navigationYField == null ||
+                routeIndexField == null || routeField == null || directionMethod == null)
+                throw new MissingMemberException("AgentBrain navigation retry test members");
+
+            object brain = _avatar.Brain;
+            int oldRefresh = (int)refreshField.GetValue(brain);
+            int oldTargetX = (int)targetXField.GetValue(brain);
+            int oldTargetY = (int)targetYField.GetValue(brain);
+            int oldNavigationX = (int)navigationXField.GetValue(brain);
+            int oldNavigationY = (int)navigationYField.GetValue(brain);
+            int oldRouteIndex = (int)routeIndexField.GetValue(brain);
+            var route = (List<Point>)routeField.GetValue(brain);
+            Point[] oldRoute = route.ToArray();
+
+            try
+            {
+                int currentX = (int)(_avatar.Center.X / 16f);
+                int currentY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                int targetX = Math.Min(Main.maxTilesX - 2, currentX + 40);
+                int targetY = currentY;
+
+                targetXField.SetValue(brain, targetX);
+                targetYField.SetValue(brain, targetY);
+                navigationXField.SetValue(brain, targetX);
+                navigationYField.SetValue(brain, targetY);
+                refreshField.SetValue(brain, 10);
+                routeIndexField.SetValue(brain, 0);
+                route.Clear();
+
+                int expandedBefore = WorldNavigationSystem.LastExpandedNodeCount;
+                directionMethod.Invoke(brain, new object[] { false, false });
+                int refreshAfter = (int)refreshField.GetValue(brain);
+                Require(refreshAfter == 9 &&
+                    WorldNavigationSystem.LastExpandedNodeCount == expandedBefore,
+                    "empty route waits for retry cooldown instead of rerunning A star");
+            }
+            finally
+            {
+                refreshField.SetValue(brain, oldRefresh);
+                targetXField.SetValue(brain, oldTargetX);
+                targetYField.SetValue(brain, oldTargetY);
+                navigationXField.SetValue(brain, oldNavigationX);
+                navigationYField.SetValue(brain, oldNavigationY);
+                routeIndexField.SetValue(brain, oldRouteIndex);
+                route.Clear();
+                route.AddRange(oldRoute);
             }
         }
 
