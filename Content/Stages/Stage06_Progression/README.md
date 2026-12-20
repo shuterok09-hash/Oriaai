@@ -12,6 +12,7 @@
 - Batch crafting scales every ingredient reservation before mutation, reports the complete material deficit, and propagates inventory/hook failures instead of hiding them as an unavailable recipe.
 - Existing upgrade planning selects the next pickaxe tier and expands recipe dependencies toward gatherable materials.
 - Existing auto-equipment selection equips a stronger available armor piece and keeps the replaced piece in the agent's inventory.
+- Weapon selection compares approximate damage per attack interval, requires compatible ammunition for ammo-dependent weapons, and excludes mana weapons the agent cannot currently use. Auto-equipment leaves unavailable ammo/mana weapons in inventory until their resource requirement is met.
 
 ## Runtime validation
 
