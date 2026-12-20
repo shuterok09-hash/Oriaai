@@ -8,6 +8,7 @@ using OriaAI.Content.Systems;
 using OriaAI.Content.Knowledge;
 using OriaAI.Content.Stages.Stage05_UniversalActions;
 using Terraria;
+using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.ObjectData;
 using Terraria.ModLoader;
@@ -2041,6 +2042,10 @@ namespace OriaAI.Content.Agents
                 armorUpgradePlan.Summary.StartsWith("Armor upgrade:", StringComparison.Ordinal),
                 "Stage 6 plans materials or crafting for a craftable armor upgrade before continuing pickaxe progression");
 
+            TestStage6AlternativeRecipeAndConditionParity();
+            TestStage6ArmorSetAndAccessoryCompatibility();
+            TestStage6AccessoryCombatSynergy();
+
             var accessoryPlannerCharacter = new AgentCharacter();
             AgentGoalPlan accessoryUpgradePlan = AgentGoalPlanner.CreateAccessoryUpgradePlan(
                 accessoryPlannerCharacter, Main.spawnTileX, Main.spawnTileY, _avatar);
@@ -2153,6 +2158,256 @@ namespace OriaAI.Content.Agents
                 ItemID.DiamondStaff &&
                 manaWeaponCharacter.PreferredCombatClass == AgentCombatClass.Magic,
                 "Stage 6 selects and infers the class of a mana weapon when sufficient personal mana is available");
+        }
+
+        private static void TestStage6ArmorSetAndAccessoryCompatibility()
+        {
+            ArmorSetBonus fixture = null;
+            foreach (ArmorSetBonus bonus in ArmorSetBonuses.All)
+            {
+                if (bonus == null || bonus.Head <= ItemID.None ||
+                    bonus.Body <= ItemID.None || bonus.Legs <= ItemID.None ||
+                    bonus.Head >= ItemLoader.ItemCount ||
+                    bonus.Body >= ItemLoader.ItemCount ||
+                    bonus.Legs >= ItemLoader.ItemCount)
+                    continue;
+
+                fixture = bonus;
+                break;
+            }
+
+            Require(fixture != null,
+                "Stage 6 reads the loaded vanilla/modded armor set-bonus registry");
+            if (fixture != null)
+            {
+                var setCharacter = new AgentCharacter("Stage 6 complete armor set fixture");
+                setCharacter.SetEquipmentSlot(0, fixture.Head, 1);
+                setCharacter.SetEquipmentSlot(1, fixture.Body, 1);
+                setCharacter.SetEquipmentSlot(2, fixture.Legs, 1);
+                Require(AgentCharacter.HasCompleteArmorSetBonus(
+                        fixture.Head, fixture.Body, fixture.Legs),
+                    "Stage 6 recognizes a complete armor set through tModLoader's live registry");
+
+                int weakerReplacement = ItemID.None;
+                int replacementSlot = -1;
+                long bestBreakPenalty = 0;
+                for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+                {
+                    Item sample = ContentSamples.ItemsByType[itemType];
+                    if (sample == null || sample.vanity || sample.defense <= 0)
+                        continue;
+
+                    int slot = sample.headSlot >= 0 ? 0 :
+                        sample.bodySlot >= 0 ? 1 :
+                        sample.legSlot >= 0 ? 2 : -1;
+                    if (slot < 0)
+                        continue;
+
+                    int currentType = slot == 0 ? fixture.Head :
+                        slot == 1 ? fixture.Body : fixture.Legs;
+                    if (itemType == currentType)
+                        continue;
+
+                    long localUpgrade = AgentCharacter.GetEquipmentScoreForSlot(itemType, slot) -
+                        AgentCharacter.GetEquipmentScoreForSlot(currentType, slot);
+                    long buildUpgrade = setCharacter.GetArmorBuildUpgradeScore(slot, itemType);
+                    bool keepsSet = slot == 0
+                        ? AgentCharacter.HasCompleteArmorSetBonus(itemType, fixture.Body, fixture.Legs)
+                        : slot == 1
+                            ? AgentCharacter.HasCompleteArmorSetBonus(fixture.Head, itemType, fixture.Legs)
+                            : AgentCharacter.HasCompleteArmorSetBonus(fixture.Head, fixture.Body, itemType);
+
+                    if (!keepsSet && localUpgrade > 0 && buildUpgrade < 0 &&
+                        -buildUpgrade > bestBreakPenalty)
+                    {
+                        weakerReplacement = itemType;
+                        replacementSlot = slot;
+                        bestBreakPenalty = -buildUpgrade;
+                    }
+                }
+
+                Require(weakerReplacement > ItemID.None,
+                    "Stage 6 finds an isolated armor upgrade that would sacrifice a complete set");
+                if (weakerReplacement > ItemID.None)
+                {
+                    setCharacter.SetInventorySlot(0, weakerReplacement, 1);
+                    int changes = setCharacter.TryAutoEquipBest();
+                    Require(changes == 0 &&
+                        setCharacter.GetEquipmentSlot(replacementSlot).ItemType ==
+                            (replacementSlot == 0 ? fixture.Head :
+                             replacementSlot == 1 ? fixture.Body : fixture.Legs),
+                        "Stage 6 preserves a complete set when an isolated armor score would break it");
+                }
+            }
+
+            var slotRejectedCharacter = new AgentCharacter("Stage 6 accessory slot hook fixture");
+            slotRejectedCharacter.SetInventorySlot(0, ItemID.LuckyHorseshoe, 1);
+            AgentRuntimeTestGlobalItem.RejectAccessorySlotItemType = ItemID.LuckyHorseshoe;
+            try
+            {
+                int changes = slotRejectedCharacter.TryAutoEquipBest(_avatar);
+                Require(changes == 0 &&
+                    slotRejectedCharacter.GetEquipmentSlot(3).IsEmpty &&
+                    slotRejectedCharacter.GetEquipmentSlot(9).IsEmpty,
+                    "Stage 6 respects ModItem/GlobalItem accessory slot rejection hooks");
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.RejectAccessorySlotItemType = ItemID.None;
+            }
+
+            var pairRejectedCharacter = new AgentCharacter("Stage 6 accessory pair hook fixture");
+            pairRejectedCharacter.SetInventorySlot(0, ItemID.LuckyHorseshoe, 1);
+            pairRejectedCharacter.SetInventorySlot(1, ItemID.HermesBoots, 1);
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.LuckyHorseshoe;
+            AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.HermesBoots;
+            try
+            {
+                pairRejectedCharacter.TryAutoEquipBest(_avatar);
+                int equippedAccessories = 0;
+                for (int slot = 3; slot <= 9; slot++)
+                {
+                    if (!pairRejectedCharacter.GetEquipmentSlot(slot).IsEmpty)
+                        equippedAccessories++;
+                }
+
+                Require(equippedAccessories == 1,
+                    "Stage 6 respects bidirectional ModItem/GlobalItem accessory-pair compatibility");
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairFirst = ItemID.None;
+                AgentRuntimeTestGlobalItem.RejectAccessoryPairSecond = ItemID.None;
+            }
+        }
+
+        private static void TestStage6AccessoryCombatSynergy()
+        {
+            Item warriorEmblem = ContentSamples.ItemsByType[ItemID.WarriorEmblem];
+            Item rangerEmblem = ContentSamples.ItemsByType[ItemID.RangerEmblem];
+            Item sorcererEmblem = ContentSamples.ItemsByType[ItemID.SorcererEmblem];
+            Item summonerEmblem = ContentSamples.ItemsByType[ItemID.SummonerEmblem];
+
+            Require(warriorEmblem != null && rangerEmblem != null &&
+                sorcererEmblem != null && summonerEmblem != null &&
+                warriorEmblem.accessory && rangerEmblem.accessory &&
+                sorcererEmblem.accessory && summonerEmblem.accessory,
+                "Stage 6 resolves the four vanilla combat-class emblems as accessories");
+
+            Require(AgentCharacter.GetCombatClassForAccessory(warriorEmblem) == AgentCombatClass.Melee &&
+                AgentCharacter.GetCombatClassForAccessory(rangerEmblem) == AgentCombatClass.Ranged &&
+                AgentCharacter.GetCombatClassForAccessory(sorcererEmblem) == AgentCombatClass.Magic &&
+                AgentCharacter.GetCombatClassForAccessory(summonerEmblem) == AgentCombatClass.Summon,
+                "Stage 6 recognizes melee, ranged, magic and summon accessory affinities");
+
+            Require(AgentCharacter.GetAccessoryLoadoutScoreForItem(
+                    ItemID.RangerEmblem, AgentCombatClass.Ranged) >
+                AgentCharacter.GetAccessoryLoadoutScoreForItem(
+                    ItemID.RangerEmblem, AgentCombatClass.Melee),
+                "Stage 6 scores a class-matching accessory above the same item for a different specialization");
+
+            var classBuild = new AgentCharacter("Stage 6 ranged accessory build fixture");
+            classBuild.SetEquipmentSlot(10, ItemID.Musket, 1);
+            classBuild.TryAddItem(ItemID.MusketBall, 30);
+            Require(classBuild.PreferredCombatClass == AgentCombatClass.Ranged &&
+                classBuild.GetAccessoryLoadoutScore(ItemID.RangerEmblem) >
+                AgentCharacter.GetAccessoryLoadoutScoreForItem(
+                    ItemID.RangerEmblem, AgentCombatClass.Melee),
+                "Stage 6 derives accessory synergy from the agent's current combat specialization");
+        }
+
+        private static void TestStage6AlternativeRecipeAndConditionParity()
+        {
+            Recipe workbenchRecipe = null;
+            int alternativeIngredientType = ItemID.None;
+            int baseIngredientType = ItemID.None;
+            int ingredientAmount = 0;
+
+            foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.GetRecipesForOutput(ItemID.WorkBench))
+            {
+                if (knowledge == null || knowledge.RecipeIndex < 0 ||
+                    knowledge.RecipeIndex >= Recipe.numRecipes)
+                    continue;
+
+                Recipe recipe = Main.recipe[knowledge.RecipeIndex];
+                if (!AgentCraftingSystem.IsRecipeAvailable(recipe) ||
+                    recipe.createItem == null || recipe.createItem.type != ItemID.WorkBench)
+                    continue;
+
+                foreach (Item ingredient in recipe.requiredItem)
+                {
+                    if (ingredient == null || ingredient.type <= ItemID.None)
+                        continue;
+
+                    foreach (int groupId in recipe.acceptedGroups)
+                    {
+                        if (!RecipeGroup.recipeGroups.TryGetValue(groupId, out RecipeGroup group) ||
+                            group == null || !group.ValidItems.Contains(ingredient.type))
+                            continue;
+
+                        foreach (int alternative in group.ValidItems)
+                        {
+                            if (alternative > ItemID.None && alternative != ingredient.type &&
+                                alternative < ItemLoader.ItemCount)
+                            {
+                                workbenchRecipe = recipe;
+                                alternativeIngredientType = alternative;
+                                baseIngredientType = ingredient.type;
+                                ingredientAmount = ingredient.stack;
+                                break;
+                            }
+                        }
+
+                        if (alternativeIngredientType > ItemID.None)
+                            break;
+                    }
+
+                    if (alternativeIngredientType > ItemID.None)
+                        break;
+                }
+
+                if (alternativeIngredientType > ItemID.None)
+                    break;
+            }
+
+            Require(workbenchRecipe != null && alternativeIngredientType > ItemID.None,
+                "Stage 6 finds a live alternative ingredient in a recipe group");
+            if (workbenchRecipe != null && alternativeIngredientType > ItemID.None)
+            {
+                var alternativeCharacter = new AgentCharacter("Stage 6 recipe-group fixture");
+                alternativeCharacter.SetInventorySlot(0, alternativeIngredientType, ingredientAmount);
+                int selected = AgentCraftingSystem.SelectIngredientType(
+                    alternativeCharacter, workbenchRecipe,
+                    baseIngredientType, new Dictionary<int, int>());
+                Require(selected == alternativeIngredientType,
+                    "Stage 6 planner/executor share the same inventory-aware recipe-group alternative selector");
+
+                AgentCraftResult result = AgentCraftingSystem.TryCraftDependencyStep(
+                    alternativeCharacter, ItemID.WorkBench, Main.spawnTileX, Main.spawnTileY);
+                Require(result.Kind == AgentCraftResultKind.Crafted &&
+                    alternativeCharacter.CountItem(ItemID.WorkBench) > 0,
+                    "Stage 6 executes a recipe-group alternative selected from the agent's inventory");
+            }
+
+            bool sawConditionalRecipe = false;
+            bool conditionsMatch = true;
+            foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.AllRecipes)
+            {
+                if (knowledge == null || knowledge.RecipeIndex < 0 ||
+                    knowledge.RecipeIndex >= Recipe.numRecipes)
+                    continue;
+
+                Recipe recipe = Main.recipe[knowledge.RecipeIndex];
+                if (recipe == null || recipe.Conditions == null || recipe.Conditions.Count == 0)
+                    continue;
+
+                sawConditionalRecipe = true;
+                conditionsMatch &= AgentCraftingSystem.IsRecipeAvailable(recipe) ==
+                    (!recipe.Disabled && RecipeLoader.RecipeAvailable(recipe));
+            }
+
+            Require(sawConditionalRecipe && conditionsMatch,
+                "Stage 6 planner and executor use the same live tModLoader recipe-condition predicate");
         }
 
         private static void TestExtendedPlayerStateRoundTrip()

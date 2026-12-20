@@ -16,6 +16,9 @@ namespace OriaAI.Content.Agents
         public int PersistenceMarker;
         public static bool ThrowOnSaveForTest;
         public static int ThrowOnSaveItemType = ItemID.None;
+        public static int RejectAccessorySlotItemType = ItemID.None;
+        public static int RejectAccessoryPairFirst = ItemID.None;
+        public static int RejectAccessoryPairSecond = ItemID.None;
 
         public override bool InstancePerEntity => true;
         protected override bool CloneNewInstances => true;
@@ -30,13 +33,34 @@ namespace OriaAI.Content.Agents
                 (entity.type == ItemID.Mushroom ||
                  entity.type == ItemID.Goggles ||
                  entity.type == ItemID.RedDye ||
-                 entity.type == ItemID.CompanionCube);
+                 entity.type == ItemID.CompanionCube ||
+                 entity.type == ItemID.LuckyHorseshoe ||
+                 entity.type == ItemID.HermesBoots);
         }
 
         public override GlobalItem Clone(Item from, Item to)
         {
             var clone = (AgentRuntimeTestGlobalItem)MemberwiseClone();
             return clone;
+        }
+
+        public override bool CanEquipAccessory(Item item, Player player, int slot, bool modded)
+        {
+            return RejectAccessorySlotItemType != item.type;
+        }
+
+        public override bool CanAccessoryBeEquippedWith(
+            Item equippedItem, Item incomingItem, Player player)
+        {
+            if (RejectAccessoryPairFirst <= ItemID.None ||
+                RejectAccessoryPairSecond <= ItemID.None)
+                return true;
+
+            bool direct = equippedItem.type == RejectAccessoryPairFirst &&
+                incomingItem.type == RejectAccessoryPairSecond;
+            bool reverse = equippedItem.type == RejectAccessoryPairSecond &&
+                incomingItem.type == RejectAccessoryPairFirst;
+            return !direct && !reverse;
         }
 
         public override void SaveData(Item item, TagCompound tag)
