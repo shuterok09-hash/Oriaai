@@ -759,7 +759,15 @@ namespace OriaAI.Content.Agents
             return true;
         }
 
-        public int TryAutoEquipBest()
+        public int TryAutoEquipBest() => TryAutoEquipBest(null);
+
+        public int TryAutoEquipBest(Player player)
+        {
+            int armorChanges = TryAutoEquipBestArmor(player);
+            return armorChanges + TryAutoEquipBestNonArmor(player);
+        }
+
+        private int TryAutoEquipBestNonArmor(Player player)
         {
             int changes = 0;
             for (int pass = 0; pass < EquipmentSlotCount; pass++)
@@ -783,7 +791,7 @@ namespace OriaAI.Content.Agents
                         continue;
 
                     int equipmentSlot = GetPreferredEquipmentSlot(sample);
-                    if (equipmentSlot < 0)
+                    if (equipmentSlot < 0 || equipmentSlot <= 2)
                         continue;
 
                     if (sample.accessory && equipmentSlot == 3)
@@ -817,8 +825,13 @@ namespace OriaAI.Content.Agents
                     }
                 }
 
-                if (bestInventorySlot < 0 || bestEquipmentSlot < 0 || !TryEquip(bestEquipmentSlot, bestInventorySlot))
+                if (bestInventorySlot < 0 || bestEquipmentSlot < 0 ||
+                    !TryEquip(bestEquipmentSlot, bestInventorySlot))
                     break;
+
+                if (player is AgentPlayerAvatar avatar &&
+                    ReferenceEquals(avatar.Brain?.Character, this))
+                    avatar.SynchronizeCharacter(this);
 
                 changes++;
             }

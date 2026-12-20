@@ -69,7 +69,7 @@ namespace OriaAI.Content.Agents
                 TerrariaKnowledgeCatalog.Build();
 
             UpdateProgressionStage(character);
-            character.TryAutoEquipBest();
+            character.TryAutoEquipBest(agentPlayer);
 
             AgentGoalPlan armorPlan = CreateArmorUpgradePlan(
                 character, fromTileX, fromTileY, agentPlayer);
@@ -130,7 +130,7 @@ namespace OriaAI.Content.Agents
 
                 if (craft.Kind == AgentCraftResultKind.Crafted)
                 {
-                    character.TryAutoEquipBest();
+                    character.TryAutoEquipBest(agentPlayer);
                     return new AgentGoalPlan
                     {
                         Goal = AgentGoalType.CraftUpgrade,
@@ -291,7 +291,7 @@ namespace OriaAI.Content.Agents
                         character, best.ItemType, fromTileX, fromTileY);
             if (craft.Kind == AgentCraftResultKind.Crafted)
             {
-                character.TryAutoEquipBestArmor(agentPlayer);
+                character.TryAutoEquipBest(agentPlayer);
                 return new AgentGoalPlan
                 {
                     Goal = AgentGoalType.CraftUpgrade,
@@ -421,7 +421,7 @@ namespace OriaAI.Content.Agents
 
             if (craft.Kind == AgentCraftResultKind.Crafted)
             {
-                character.TryAutoEquipBest();
+                character.TryAutoEquipBest(agentPlayer);
                 return new AgentGoalPlan
                 {
                     Goal = AgentGoalType.CraftUpgrade,
@@ -533,7 +533,7 @@ namespace OriaAI.Content.Agents
 
             if (craft.Kind == AgentCraftResultKind.Crafted)
             {
-                character.TryAutoEquipBest();
+                character.TryAutoEquipBest(agentPlayer);
                 return new AgentGoalPlan
                 {
                     Goal = AgentGoalType.CraftUpgrade,

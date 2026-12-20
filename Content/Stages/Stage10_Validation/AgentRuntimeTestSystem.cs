@@ -2181,7 +2181,7 @@ namespace OriaAI.Content.Agents
                     "Stage 6 values the complete defensive set above a small single-slot upgrade");
 
                 setCharacter.SetInventorySlot(0, ItemID.CopperHelmet, 1);
-                int changes = setCharacter.TryAutoEquipBestArmor(_avatar);
+                int changes = setCharacter.TryAutoEquipBest(_avatar);
                 Require(changes == 0 &&
                     setCharacter.GetEquipmentSlot(0).ItemType == ItemID.WoodHelmet,
                     "Stage 6 preserves a complete defensive armor set during auto-equipment");
