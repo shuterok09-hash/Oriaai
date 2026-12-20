@@ -1944,10 +1944,30 @@ namespace OriaAI.Content.Agents
             Item musketSample = ContentSamples.ItemsByType[ItemID.Musket];
             Item musketBallSample = ContentSamples.ItemsByType[ItemID.MusketBall];
             Item copperSwordSample = ContentSamples.ItemsByType[ItemID.CopperShortsword];
+            Item ironBroadswordSample = ContentSamples.ItemsByType[ItemID.IronBroadsword];
             Require(musketSample != null && musketSample.useAmmo > 0 &&
                 musketBallSample != null && musketBallSample.ammo == musketSample.useAmmo &&
                 copperSwordSample != null,
                 "Stage 6 resolves a vanilla ammo weapon and its compatible ammunition");
+
+            Require(copperSwordSample.DamageType == DamageClass.MeleeNoSpeed &&
+                AgentCharacter.GetCombatClassForWeapon(copperSwordSample) == AgentCombatClass.Melee &&
+                ironBroadswordSample != null &&
+                ironBroadswordSample.DamageType == DamageClass.Melee &&
+                AgentCharacter.GetCombatClassForWeapon(ironBroadswordSample) == AgentCombatClass.Melee &&
+                AgentCharacter.GetCombatClassForWeapon(musketSample) == AgentCombatClass.Ranged,
+                "Stage 6 classifies MeleeNoSpeed shortswords, standard melee weapons and ranged weapons correctly");
+
+            var classAffinityCharacter = new AgentCharacter();
+            classAffinityCharacter.SetEquipmentSlot(10, ItemID.CopperShortsword, 1);
+            long meleeAffinityScore = AgentCharacter.GetWeaponLoadoutScoreForItem(
+                ItemID.CopperShortsword, AgentCombatClass.Melee);
+            long rangedAffinityScore = AgentCharacter.GetWeaponLoadoutScoreForItem(
+                ItemID.CopperShortsword, AgentCombatClass.Ranged);
+            Require(classAffinityCharacter.PreferredCombatClass == AgentCombatClass.Melee &&
+                meleeAffinityScore > rangedAffinityScore &&
+                classAffinityCharacter.GetWeaponLoadoutScore(ItemID.CopperShortsword) == meleeAffinityScore,
+                "Stage 6 derives combat specialization from the usable equipped weapon and rewards matching-class weapons");
 
             var weaponCharacter = new AgentCharacter();
             weaponCharacter.Mana = 100;
@@ -1958,8 +1978,9 @@ namespace OriaAI.Content.Agents
                 "Stage 6 does not select a ranged weapon while its required ammunition is missing");
 
             weaponCharacter.TryAddItem(ItemID.MusketBall, 30);
-            Require(weaponCharacter.GetBestWeaponItemType(preferRanged: true) == ItemID.Musket,
-                "Stage 6 selects a usable ranged weapon when compatible ammunition is available");
+            Require(weaponCharacter.GetBestWeaponItemType(preferRanged: true) == ItemID.Musket &&
+                weaponCharacter.PreferredCombatClass == AgentCombatClass.Ranged,
+                "Stage 6 selects and infers the class of a usable ranged weapon when compatible ammunition is available");
 
             var weaponEquipCharacter = new AgentCharacter();
             weaponEquipCharacter.Mana = 100;
@@ -1991,8 +2012,9 @@ namespace OriaAI.Content.Agents
 
             manaWeaponCharacter.Mana = diamondStaffSample == null ? 0 : diamondStaffSample.mana;
             Require(manaWeaponCharacter.GetBestWeaponItemType(preferRanged: true) ==
-                ItemID.DiamondStaff,
-                "Stage 6 selects a mana weapon when sufficient personal mana is available");
+                ItemID.DiamondStaff &&
+                manaWeaponCharacter.PreferredCombatClass == AgentCombatClass.Magic,
+                "Stage 6 selects and infers the class of a mana weapon when sufficient personal mana is available");
         }
 
         private static void TestExtendedPlayerStateRoundTrip()

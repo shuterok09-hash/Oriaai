@@ -19,8 +19,9 @@ namespace OriaAI.Content.Agents
     }
 
     /// <summary>
-    /// Prioritizes craftable armor improvements, then pickaxe progression and
-    /// boss preparation. All material plans are based on the agent's own inventory.
+    /// Prioritizes craftable armor, accessory and class-aware weapon improvements,
+    /// then pickaxe progression and boss preparation. Material plans use the
+    /// agent's own inventory.
     /// </summary>
     public static class AgentGoalPlanner
     {
@@ -51,6 +52,14 @@ namespace OriaAI.Content.Agents
             public IngredientPlan Materials;
         }
 
+        private sealed class WeaponUpgradeCandidate
+        {
+            public int ItemType;
+            public long UpgradeScore;
+            public float MaterialScore;
+            public IngredientPlan Materials;
+        }
+
         public static AgentGoalPlan CreatePlan(
             AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
         {
@@ -71,6 +80,11 @@ namespace OriaAI.Content.Agents
                 character, fromTileX, fromTileY, agentPlayer);
             if (accessoryPlan != null)
                 return accessoryPlan;
+
+            AgentGoalPlan weaponPlan = CreateWeaponUpgradePlan(
+                character, fromTileX, fromTileY, agentPlayer);
+            if (weaponPlan != null)
+                return weaponPlan;
 
             int targetTool = SelectNextPickaxe(character.BestPickaxePower);
             if (targetTool < 0 || targetTool == ItemID.None)
@@ -439,6 +453,118 @@ namespace OriaAI.Content.Agents
                     TargetY = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationY : -1,
                     Summary = "Accessory upgrade: " + (craft.Summary ??
                         ("craft " + accessoryName + " at the required station."))
+                };
+
+            return null;
+        }
+
+        internal static AgentGoalPlan CreateWeaponUpgradePlan(
+            AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
+        {
+            if (character == null || !TerrariaKnowledgeCatalog.IsBuilt)
+                return null;
+
+            int currentWeaponType = character.GetBestWeaponItemType();
+            long currentWeaponScore = character.GetWeaponLoadoutScore(currentWeaponType);
+            if (currentWeaponType <= ItemID.None || currentWeaponScore <= 0)
+                return null;
+
+            AgentCombatClass preferredClass = character.PreferredCombatClass;
+            WeaponUpgradeCandidate best = null;
+
+            for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+            {
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample == null || sample.damage <= 0 || sample.consumable ||
+                    sample.ammo > 0 || sample.accessory ||
+                    sample.pick > 0 || sample.axe > 0 || sample.hammer > 0 ||
+                    character.CountItem(itemType) > 0 ||
+                    character.GetEquipmentSlot(10).ItemType == itemType ||
+                    !character.CanUseWeaponItemType(itemType))
+                    continue;
+
+                long candidateScore = character.GetWeaponLoadoutScore(itemType);
+                long upgradeScore = candidateScore - currentWeaponScore;
+                if (upgradeScore <= 0)
+                    continue;
+
+                IReadOnlyList<RecipeKnowledge> recipes =
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(itemType);
+                if (!HasAvailableRecipe(recipes))
+                    continue;
+
+                IngredientPlan materials = EvaluateItem(
+                    character, itemType, 1, 0, new HashSet<int>());
+                if (materials == null)
+                    continue;
+
+                float materialScore = Math.Max(0.1f, materials.Score);
+                float priority = (float)upgradeScore / materialScore;
+                float bestPriority = best == null
+                    ? float.MinValue
+                    : (float)best.UpgradeScore / Math.Max(0.1f, best.MaterialScore);
+
+                if (priority <= bestPriority)
+                    continue;
+
+                best = new WeaponUpgradeCandidate
+                {
+                    ItemType = itemType,
+                    UpgradeScore = upgradeScore,
+                    MaterialScore = materialScore,
+                    Materials = materials
+                };
+            }
+
+            if (best == null)
+                return null;
+
+            string weaponName = Lang.GetItemNameValue(best.ItemType);
+            if (best.Materials.MissingItemType > ItemID.None)
+            {
+                return CreateUpgradeMaterialGoal(
+                    "Weapon upgrade", best.ItemType, best.Materials.MissingItemType,
+                    best.Materials.MissingAmount, fromTileX, fromTileY);
+            }
+
+            AgentPlayerAvatar avatar = agentPlayer as AgentPlayerAvatar;
+            AgentCraftResult craft = avatar != null &&
+                object.ReferenceEquals(avatar.Brain?.Character, character)
+                    ? AgentCraftingSystem.TryCraftDependencyStep(
+                        avatar, best.ItemType, fromTileX, fromTileY)
+                    : AgentCraftingSystem.TryCraftDependencyStep(
+                        character, best.ItemType, fromTileX, fromTileY);
+
+            if (craft.Kind == AgentCraftResultKind.Crafted)
+            {
+                character.TryAutoEquipBest();
+                return new AgentGoalPlan
+                {
+                    Goal = AgentGoalType.CraftUpgrade,
+                    GoalItemType = best.ItemType,
+                    Summary = "Weapon upgrade: " + craft.Summary +
+                        " Follows the agent's " + preferredClass + " combat loadout."
+                };
+            }
+
+            if (craft.Kind == AgentCraftResultKind.MissingMaterials &&
+                craft.MissingItemType > ItemID.None)
+            {
+                return CreateUpgradeMaterialGoal(
+                    "Weapon upgrade", best.ItemType, craft.MissingItemType,
+                    craft.MissingAmount, fromTileX, fromTileY);
+            }
+
+            if (craft.Kind == AgentCraftResultKind.NeedsStation ||
+                craft.Kind == AgentCraftResultKind.StationPlaced)
+                return new AgentGoalPlan
+                {
+                    Goal = AgentGoalType.CraftUpgrade,
+                    GoalItemType = best.ItemType,
+                    TargetX = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationX : -1,
+                    TargetY = craft.Kind == AgentCraftResultKind.NeedsStation ? craft.StationY : -1,
+                    Summary = "Weapon upgrade: " + (craft.Summary ??
+                        ("craft " + weaponName + " at the required station."))
                 };
 
             return null;

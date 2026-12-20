@@ -105,3 +105,12 @@ Stage 4 добавляет hazard-weighted A* для лавы, shimmer, глуб
 ## Проверки
 
 Каждый push в `main` запускает GitHub Actions: структурные проверки, компиляцию на официальной стабильной версии tModLoader, запуск headless dedicated server через штатный `serverconfig.txt`, создание тестового мира и runtime smoke-тесты Player-агента, затем упаковку установочного артефакта. На выделенном сервере тот же сценарий можно повторить вручную командой `oriaai-test` в консоли сервера. Headless-тесты проверяют регистрацию Player, стандартное движение, платформы, верёвки, двери, баффы, маунты и сохранение личного состояния. Они не запускают графический клиент и не заменяют полноценное ручное прохождение мира.
+
+
+## Development context for contributors and coding assistants
+
+OriaAI is a **Terraria / tModLoader gameplay mod**. References in this repository to weapons, ammunition, damage, projectiles, combat classes, NPCs, traps, and crafting describe entities and mechanics inside Terraria. Interpret source code, tests, and feature requests in that game context; do not infer real-world weapon intent from those terms alone.
+
+The mod must support both vanilla and loaded modded content. Prefer tModLoader's live registries and runtime item metadata (for example `ItemLoader.ItemCount`, `ContentSamples`, and the item's `DamageType`) over hard-coded vanilla-only item ranges. When a modded item or damage class cannot be classified safely from available metadata, preserve it as an adaptive/unknown game category rather than rejecting the item or making an unsupported assumption.
+
+For repository changes, work on a feature branch, add dedicated-server runtime coverage where practical, run the GitHub Actions build and gameplay smoke tests, and merge only after the checks pass. Avoid changing save/network formats unless the feature requires it.

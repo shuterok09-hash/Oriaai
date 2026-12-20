@@ -31,6 +31,19 @@ namespace OriaAI.Content.Agents
         Endgame
     }
 
+    /// <summary>
+    /// Core vanilla combat archetypes used for a lightweight weapon affinity.
+    /// Adaptive keeps custom DamageClass implementations neutral.
+    /// </summary>
+    public enum AgentCombatClass : byte
+    {
+        Adaptive,
+        Melee,
+        Ranged,
+        Magic,
+        Summon
+    }
+
     public struct AgentItemStack
     {
         public int ItemType;
@@ -83,6 +96,7 @@ namespace OriaAI.Content.Agents
         public int ItemsCrafted { get; private set; }
         public int BossesDefeated => _defeatedBossTypes.Count;
         public int SearchedChestCount => _searchedChestKeys.Count;
+        public AgentCombatClass PreferredCombatClass => GetPreferredCombatClass();
         public int TorchCount => CountItem(ItemID.Torch);
         public int HealingPotionCount =>
             CountItem(ItemID.LesserHealingPotion) +
@@ -514,8 +528,12 @@ namespace OriaAI.Content.Agents
                         equipmentSlot = weakestSlot;
                     }
 
-                    long candidateScore = GetEquipmentScore(stack.ItemType, equipmentSlot);
-                    long currentEquipmentScore = GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot);
+                    long candidateScore = equipmentSlot == 10
+                        ? GetWeaponLoadoutScore(stack.ItemType)
+                        : GetEquipmentScore(stack.ItemType, equipmentSlot);
+                    long currentEquipmentScore = equipmentSlot == 10
+                        ? GetWeaponLoadoutScore(_equipment[equipmentSlot].ItemType)
+                        : GetEquipmentScore(_equipment[equipmentSlot].ItemType, equipmentSlot);
                     long upgrade = candidateScore - currentEquipmentScore;
                     if (upgrade > bestUpgrade)
                     {
@@ -653,10 +671,118 @@ namespace OriaAI.Content.Agents
             return item.mana <= Math.Max(0, Mana);
         }
 
+        public bool CanUseWeaponItemType(int itemType)
+        {
+            if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
+                return false;
+            return IsWeaponAvailable(ContentSamples.ItemsByType[itemType]);
+        }
+
+        public static AgentCombatClass GetCombatClassForWeapon(Item item)
+        {
+            if (item == null || item.damage <= 0)
+                return AgentCombatClass.Adaptive;
+
+            // Vanilla shortswords use MeleeNoSpeed: they are still melee weapons,
+            // but deliberately do not inherit melee attack-speed bonuses.
+            if (item.DamageType == DamageClass.Melee ||
+                item.DamageType == DamageClass.MeleeNoSpeed)
+                return AgentCombatClass.Melee;
+            if (item.DamageType == DamageClass.Ranged)
+                return AgentCombatClass.Ranged;
+            if (item.DamageType == DamageClass.Magic)
+                return AgentCombatClass.Magic;
+            if (item.DamageType == DamageClass.Summon)
+                return AgentCombatClass.Summon;
+            return AgentCombatClass.Adaptive;
+        }
+
+        private static long GetWeaponBaseScore(Item item)
+        {
+            if (item == null || item.damage <= 0 || item.consumable || item.ammo > 0)
+                return 0;
+
+            // Compare approximate damage output per attack interval rather than
+            // raw tooltip damage. Slow weapons should not automatically win over
+            // faster alternatives with better sustained output.
+            int cadence = item.useTime > 0
+                ? item.useTime
+                : item.useAnimation > 0 ? item.useAnimation : 30;
+            return (long)item.damage * 100000L / cadence +
+                Math.Max(0, item.rare) * 25L;
+        }
+
+        public static long GetWeaponLoadoutScoreForItem(
+            int itemType, AgentCombatClass preferredCombatClass)
+        {
+            if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
+                return 0;
+
+            Item sample = ContentSamples.ItemsByType[itemType];
+            long score = GetWeaponBaseScore(sample);
+            if (score <= 0)
+                return 0;
+
+            AgentCombatClass itemClass = GetCombatClassForWeapon(sample);
+            if (preferredCombatClass != AgentCombatClass.Adaptive &&
+                itemClass == preferredCombatClass)
+                score = score * 115L / 100L;
+
+            return score;
+        }
+
+        public long GetWeaponLoadoutScore(int itemType)
+        {
+            return GetWeaponLoadoutScoreForItem(itemType, PreferredCombatClass);
+        }
+
+        private AgentCombatClass GetPreferredCombatClass()
+        {
+            AgentItemStack equipped = _equipment[10];
+            if (!equipped.IsEmpty && equipped.ItemType < ItemLoader.ItemCount)
+            {
+                Item equippedWeapon = ContentSamples.ItemsByType[equipped.ItemType];
+                if (IsWeaponAvailable(equippedWeapon))
+                {
+                    AgentCombatClass equippedClass = GetCombatClassForWeapon(equippedWeapon);
+                    if (equippedClass != AgentCombatClass.Adaptive)
+                        return equippedClass;
+                }
+            }
+
+            // Before the first weapon is equipped, establish a stable preference
+            // from the strongest weapon the agent can currently use.
+            long bestScore = 0;
+            AgentCombatClass bestClass = AgentCombatClass.Adaptive;
+            for (int slot = 0; slot < _inventory.Length + _equipment.Length; slot++)
+            {
+                AgentItemStack stack = slot < _inventory.Length
+                    ? _inventory[slot]
+                    : _equipment[slot - _inventory.Length];
+
+                if (stack.IsEmpty || stack.ItemType >= ItemLoader.ItemCount)
+                    continue;
+
+                Item sample = ContentSamples.ItemsByType[stack.ItemType];
+                if (!IsWeaponAvailable(sample))
+                    continue;
+
+                long score = GetWeaponBaseScore(sample);
+                if (score <= bestScore)
+                    continue;
+
+                bestScore = score;
+                bestClass = GetCombatClassForWeapon(sample);
+            }
+
+            return bestClass;
+        }
+
         public int GetBestWeaponItemType(bool preferRanged = false)
         {
             int bestType = ItemID.None;
             long bestScore = 0;
+            AgentCombatClass preferredClass = PreferredCombatClass;
 
             for (int slot = 0; slot < _inventory.Length + _equipment.Length; slot++)
             {
@@ -671,14 +797,7 @@ namespace OriaAI.Content.Agents
                 if (!IsWeaponAvailable(sample))
                     continue;
 
-                // Compare approximate damage output per attack interval rather than
-                // raw tooltip damage. Slow weapons should not automatically win over
-                // faster alternatives with better sustained output.
-                int cadence = sample.useTime > 0
-                    ? sample.useTime
-                    : sample.useAnimation > 0 ? sample.useAnimation : 30;
-                long score = (long)sample.damage * 100000L / cadence;
-                score += Math.Max(0, sample.rare) * 25L;
+                long score = GetWeaponLoadoutScoreForItem(stack.ItemType, preferredClass);
 
                 // Preserve the boss planner's ranged preference without allowing a
                 // small ranged weapon to dominate every melee weapon by a fixed bonus.
