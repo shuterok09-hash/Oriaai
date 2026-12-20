@@ -808,7 +808,9 @@ namespace OriaAI.Content.Agents
                     }
 
                     long upgradeScore = equipmentSlot <= 2
-                        ? GetArmorBuildUpgradeScore(equipmentSlot, stack.ItemType)
+                        ? GetArmorBuildUpgradeScore(equipmentSlot, stack.ItemType) +
+                            GetArmorSetAssemblyPotentialScore(
+                                equipmentSlot, stack.ItemType, out _)
                         : (equipmentSlot == 10
                             ? GetWeaponLoadoutScore(stack.ItemType) -
                                 GetWeaponLoadoutScore(_equipment[equipmentSlot].ItemType)
@@ -959,7 +961,9 @@ namespace OriaAI.Content.Agents
                     if (equipmentSlot < 0 || equipmentSlot > 2)
                         continue;
 
-                    long upgrade = GetArmorBuildUpgradeScore(equipmentSlot, stack.ItemType);
+                    long upgrade = GetArmorBuildUpgradeScore(equipmentSlot, stack.ItemType) +
+                        GetArmorSetAssemblyPotentialScore(
+                            equipmentSlot, stack.ItemType, out _);
                     if (upgrade > bestUpgrade)
                     {
                         bestUpgrade = upgrade;
