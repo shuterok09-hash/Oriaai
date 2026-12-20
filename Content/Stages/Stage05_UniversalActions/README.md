@@ -11,9 +11,17 @@ Implemented vanilla adapters:
 - Crafting-station use through Terraria's Player.AdjTiles API. The recipe planner checks the active agent Player's real adjacency state, including vanilla adjacency and ModTile.AdjTiles aliases, rather than approximating range with a fixed tile scan.
 - Positive buff consumables through a dedicated handler; healing potions and debuffs remain with the survival system. AgentBrain delegates successful buff use to the Stage 5 registry, which runs item hooks, applies the buff, consumes according to mod hooks and captures the agent inventory.
 
-Vanilla closed doors are handled by a dedicated tile adapter with reach validation and server tile synchronization. Arbitrary containers, trapdoors, mechanisms, traps, modded doors/tiles and unreviewed multi-tile objects remain unsupported and need dedicated adapters and regression fixtures.
+Vanilla closed doors and registered vanilla 2x2 chests are handled by dedicated tile adapters. Door actions verify reach and synchronize tile state. Chest actions verify the full footprint, lock/open state, nearby human players, transfer only safe non-combat vanilla items, synchronize changed slots, and prevent repeat collection. Modded item instances are not transferred because the durable agent inventory currently stores only type/stack/prefix.
 
-Fishing is deliberately not simulated by the dedicated server. tModLoader marks important fishing hooks such as ModifyFishingAttempt and CanConsumeBait as local-client-only, and player-owned projectile creation must run on the client that owns the source. A synthetic agent Player is not Main.myPlayer; fabricating that identity or rolling fish drops on the server would bypass vanilla/modded hooks and create incorrect multiplayer behavior. Fishing needs a separate owner-client protocol or supported tModLoader adapter before it can be enabled safely.
+## Fishing: unresolved owner-client integration
+
+Fishing is intentionally **not enabled** for synthetic agent Players. This is not just a missing server-side hook call:
+
+- tModLoader documents `ModPlayer.ModifyFishingAttempt`, `CatchFish`, `ModifyCaughtFish`, and `CanConsumeBait` as local-client-only hooks ([ModPlayer API](https://docs.tmodloader.net/docs/stable/class_mod_player.html)).
+- `Projectile.owner` identifies the client that owns a projectile; tModLoader says the normal projectile owner should correspond to `Main.myPlayer` ([Projectile API](https://docs.tmodloader.net/docs/stable/class_projectile.html)).
+- Agent avatars occupy separate free `Main.player` slots and are not owned by any connected client. Calling a subset of public `PlayerLoader` hook methods directly does not recreate Terraria's projectile ownership, fishing-attempt resolution, bait handling, and item synchronization as one supported pipeline ([PlayerLoader API](https://docs.tmodloader.net/docs/stable/class_player_loader.html)).
+
+The mod must not temporarily replace `Main.player[Main.myPlayer]`, impersonate the human player, call local-only hooks on the dedicated server, or fabricate server-side fish drops. A correct implementation requires a supported owner-client protocol that explicitly carries the agent fishing context and validates the returned result on the server. Until that exists, fishing remains the one unimplemented core Stage 5 action.
 
 ## Third-party adapter integration
 
