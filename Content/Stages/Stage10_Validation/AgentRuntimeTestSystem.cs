@@ -8,7 +8,6 @@ using OriaAI.Content.Stages.Stage05_UniversalActions;
 using Terraria;
 using Terraria.ID;
 using Terraria.ObjectData;
-using Terraria.Enums;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Default;
 using Terraria.ModLoader.IO;
