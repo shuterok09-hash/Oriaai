@@ -248,11 +248,14 @@ namespace OriaAI.Content.Agents
             for (int i = Math.Max(0, startIndex); i < items.Length; i++)
             {
                 Item item = items[i] ?? new Item();
+                // Store scalar fallback values as invariant decimal strings.
+                // TagIO may compact small numeric tags to Int16, while GetInt
+                // requires an Int32 tag and is intentionally strict.
                 var saved = new TagCompound
                 {
-                    ["oriaAiItemType"] = item.IsAir ? ItemID.None : item.type,
-                    ["oriaAiItemStack"] = item.IsAir ? 0 : item.stack,
-                    ["oriaAiItemPrefix"] = item.IsAir ? 0 : item.prefix
+                    ["oriaAiItemType"] = item.IsAir ? string.Empty : item.type.ToString(),
+                    ["oriaAiItemStack"] = item.IsAir ? string.Empty : item.stack.ToString(),
+                    ["oriaAiItemPrefix"] = item.IsAir ? string.Empty : item.prefix.ToString()
                 };
 
                 try
@@ -302,9 +305,9 @@ namespace OriaAI.Content.Agents
                     continue;
                 }
 
-                int savedType = saved.GetInt("oriaAiItemType");
-                int savedStack = saved.GetInt("oriaAiItemStack");
-                int savedPrefix = saved.GetInt("oriaAiItemPrefix");
+                int.TryParse(saved.GetString("oriaAiItemType"), out int savedType);
+                int.TryParse(saved.GetString("oriaAiItemStack"), out int savedStack);
+                int.TryParse(saved.GetString("oriaAiItemPrefix"), out int savedPrefix);
                 Item loaded = null;
 
                 if (saved.ContainsKey("oriaAiItemData"))
