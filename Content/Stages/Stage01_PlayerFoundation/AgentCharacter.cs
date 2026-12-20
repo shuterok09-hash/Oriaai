@@ -683,7 +683,10 @@ namespace OriaAI.Content.Agents
             if (item == null || item.damage <= 0)
                 return AgentCombatClass.Adaptive;
 
-            if (item.DamageType == DamageClass.Melee)
+            // Vanilla shortswords use MeleeNoSpeed: they are still melee weapons,
+            // but deliberately do not inherit melee attack-speed bonuses.
+            if (item.DamageType == DamageClass.Melee ||
+                item.DamageType == DamageClass.MeleeNoSpeed)
                 return AgentCombatClass.Melee;
             if (item.DamageType == DamageClass.Ranged)
                 return AgentCombatClass.Ranged;
