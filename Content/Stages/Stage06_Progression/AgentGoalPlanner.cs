@@ -258,8 +258,13 @@ namespace OriaAI.Content.Agents
                     best.Materials.MissingAmount, fromTileX, fromTileY);
             }
 
-            AgentCraftResult craft = AgentCraftingSystem.TryCraftDependencyStep(
-                character, best.ItemType, fromTileX, fromTileY);
+            AgentPlayerAvatar avatar = agentPlayer as AgentPlayerAvatar;
+            AgentCraftResult craft = avatar != null &&
+                object.ReferenceEquals(avatar.Brain?.Character, character)
+                    ? AgentCraftingSystem.TryCraftDependencyStep(
+                        avatar, best.ItemType, fromTileX, fromTileY)
+                    : AgentCraftingSystem.TryCraftDependencyStep(
+                        character, best.ItemType, fromTileX, fromTileY);
             if (craft.Kind == AgentCraftResultKind.Crafted)
             {
                 character.TryAutoEquipBest();
