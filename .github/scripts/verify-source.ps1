@@ -134,7 +134,7 @@ $checks = @(
     @{ Name = 'Player inventory changes persist into agent model'; Text = $avatar; Pattern = 'CaptureCharacterState' },
     @{ Name = 'Player vanity and dye state is serialized'; Text = $avatarPersistence; Pattern = 'SaveExtendedPlayerState|LoadExtendedPlayerState|ItemIO\.Save|ItemIO\.Load' },
     @{ Name = 'Player modded accessory slots are preserved'; Text = $avatarPersistence; Pattern = 'ModAccessorySlotPlayer|AccessorySlotLoader|FunctionalItem|VanityItem|DyeItem' },
-    @{ Name = 'Player immunities and cooldowns are persisted'; Text = $avatarPersistence; Pattern = 'buffImmune|hurtCooldowns|immuneTime|potionDelay' },
+    @{ Name = 'Player immunities and cooldowns are persisted'; Text = $avatarPersistence; Pattern = 'buffImmunities|hurtCooldowns|immuneTime|potionDelay|manaRegenDelay' },
     @{ Name = 'extended Player state is synchronized over network'; Text = $avatarPersistence; Pattern = 'WriteExtendedPlayerNetState|ReadExtendedPlayerNetState|ItemIO\.Send|ItemIO\.Receive' },
     @{ Name = 'functional Player equipment persists into agent model'; Text = $character; Pattern = 'SetEquipmentSlot' },
     @{ Name = 'inventory hotbar selection uses personal slots'; Text = $character; Pattern = 'MoveInventorySlot' },
