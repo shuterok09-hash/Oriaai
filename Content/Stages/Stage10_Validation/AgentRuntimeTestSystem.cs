@@ -1794,6 +1794,10 @@ namespace OriaAI.Content.Agents
             Require(capacityCharacter.CanAcceptItem(ItemID.Wood, AgentCharacter.MaximumStack + 1) &&
                 !capacityCharacter.CanAcceptItem(ItemID.Wood, AgentCharacter.MaximumStack + 2),
                 "Stage 6 capacity combines matching-stack space and empty-slot space");
+            Require(capacityCharacter.TryAddItemExact(
+                    ItemID.Wood, AgentCharacter.MaximumStack + 1) &&
+                capacityCharacter.CountItem(ItemID.Wood) == AgentCharacter.MaximumStack * 2,
+                "Stage 6 exact add spans a compatible stack and an empty slot");
 
             var fullInventory = new AgentCharacter("Stage 6 full inventory fixture");
             fullInventory.SetInventorySlot(0, ItemID.Wood, 30);
