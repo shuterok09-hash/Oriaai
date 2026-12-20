@@ -70,7 +70,7 @@ namespace OriaAI.Content.Systems
                 feetTileY < 3 || feetTileY >= Main.maxTilesY - 1)
                 return LavaHazardPenalty;
 
-            RefreshProjectileThreatSnapshot(traversalPlayer, currentTick);
+            RefreshProjectileThreatSnapshot(currentTick);
             bool lavaImmune = traversalPlayer != null && traversalPlayer.lavaImmune;
             bool canWalkOnLiquids = traversalPlayer != null &&
                 (traversalPlayer.waterWalk || traversalPlayer.waterWalk2);
@@ -226,7 +226,7 @@ namespace OriaAI.Content.Systems
         /// Straight-line extrapolation is intentionally conservative and short-lived;
         /// Terraria remains authoritative for actual projectile motion and collision.
         /// </summary>
-        private static void RefreshProjectileThreatSnapshot(Player traversalPlayer, long currentTick)
+        private static void RefreshProjectileThreatSnapshot(long currentTick)
         {
             if (ProjectileThreatSnapshotTick == currentTick)
                 return;
