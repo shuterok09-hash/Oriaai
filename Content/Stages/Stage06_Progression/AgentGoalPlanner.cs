@@ -781,7 +781,7 @@ namespace OriaAI.Content.Agents
                 int outputPerCraft = Math.Max(1, recipe.createItem.stack);
                 int craftCount = (missing + outputPerCraft - 1) / outputPerCraft;
                 float score = (recipe.Conditions == null ? 0 : recipe.Conditions.Count) * 1.8f +
-                    (recipe.requiredTile == null ? 0 : recipe.requiredTile.Length) * 0.35f;
+                    (recipe.requiredTile == null ? 0 : recipe.requiredTile.Count) * 0.35f;
                 int firstMissingItem = ItemID.None;
                 int firstMissingAmount = 0;
                 bool hasMissingMaterials = false;

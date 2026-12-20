@@ -2162,82 +2162,35 @@ namespace OriaAI.Content.Agents
 
         private static void TestStage6ArmorSetAndAccessoryCompatibility()
         {
-            ArmorSetBonus fixture = null;
-            foreach (ArmorSetBonus bonus in ArmorSetBonuses.All)
+            AgentRuntimeTestGlobalItem.EnableArmorSetBonusTest = true;
+            try
             {
-                if (bonus == null || bonus.Head <= ItemID.None ||
-                    bonus.Body <= ItemID.None || bonus.Legs <= ItemID.None ||
-                    bonus.Head >= ItemLoader.ItemCount ||
-                    bonus.Body >= ItemLoader.ItemCount ||
-                    bonus.Legs >= ItemLoader.ItemCount)
-                    continue;
+                var setCharacter = new AgentCharacter("Stage 6 registered armor-set fixture");
+                setCharacter.SetEquipmentSlot(0, ItemID.WoodHelmet, 1);
+                setCharacter.SetEquipmentSlot(1, ItemID.WoodBreastplate, 1);
+                setCharacter.SetEquipmentSlot(2, ItemID.WoodGreaves, 1);
 
-                fixture = bonus;
-                break;
-            }
-
-            Require(fixture != null,
-                "Stage 6 reads the loaded vanilla/modded armor set-bonus registry");
-            if (fixture != null)
-            {
-                var setCharacter = new AgentCharacter("Stage 6 complete armor set fixture");
-                setCharacter.SetEquipmentSlot(0, fixture.Head, 1);
-                setCharacter.SetEquipmentSlot(1, fixture.Body, 1);
-                setCharacter.SetEquipmentSlot(2, fixture.Legs, 1);
                 Require(AgentCharacter.HasCompleteArmorSetBonus(
-                        fixture.Head, fixture.Body, fixture.Legs),
-                    "Stage 6 recognizes a complete armor set through tModLoader's live registry");
+                        ItemID.WoodHelmet, ItemID.WoodBreastplate, ItemID.WoodGreaves),
+                    "Stage 6 reads the live GlobalItem.IsArmorSet contract in current tModLoader");
 
-                int weakerReplacement = ItemID.None;
-                int replacementSlot = -1;
-                long bestBreakPenalty = 0;
-                for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
-                {
-                    Item sample = ContentSamples.ItemsByType[itemType];
-                    if (sample == null || sample.vanity || sample.defense <= 0)
-                        continue;
+                long brokenSetUpgrade = setCharacter.GetArmorBuildUpgradeScore(
+                    0, ItemID.CopperHelmet);
+                long localHelmetUpgrade = AgentCharacter.GetEquipmentScoreForSlot(
+                    ItemID.CopperHelmet, 0) -
+                    AgentCharacter.GetEquipmentScoreForSlot(ItemID.WoodHelmet, 0);
+                Require(localHelmetUpgrade > 0 && brokenSetUpgrade < 0,
+                    "Stage 6 values the complete set over a small isolated helmet defense increase");
 
-                    int slot = sample.headSlot >= 0 ? 0 :
-                        sample.bodySlot >= 0 ? 1 :
-                        sample.legSlot >= 0 ? 2 : -1;
-                    if (slot < 0)
-                        continue;
-
-                    int currentType = slot == 0 ? fixture.Head :
-                        slot == 1 ? fixture.Body : fixture.Legs;
-                    if (itemType == currentType)
-                        continue;
-
-                    long localUpgrade = AgentCharacter.GetEquipmentScoreForSlot(itemType, slot) -
-                        AgentCharacter.GetEquipmentScoreForSlot(currentType, slot);
-                    long buildUpgrade = setCharacter.GetArmorBuildUpgradeScore(slot, itemType);
-                    bool keepsSet = slot == 0
-                        ? AgentCharacter.HasCompleteArmorSetBonus(itemType, fixture.Body, fixture.Legs)
-                        : slot == 1
-                            ? AgentCharacter.HasCompleteArmorSetBonus(fixture.Head, itemType, fixture.Legs)
-                            : AgentCharacter.HasCompleteArmorSetBonus(fixture.Head, fixture.Body, itemType);
-
-                    if (!keepsSet && localUpgrade > 0 && buildUpgrade < 0 &&
-                        -buildUpgrade > bestBreakPenalty)
-                    {
-                        weakerReplacement = itemType;
-                        replacementSlot = slot;
-                        bestBreakPenalty = -buildUpgrade;
-                    }
-                }
-
-                Require(weakerReplacement > ItemID.None,
-                    "Stage 6 finds an isolated armor upgrade that would sacrifice a complete set");
-                if (weakerReplacement > ItemID.None)
-                {
-                    setCharacter.SetInventorySlot(0, weakerReplacement, 1);
-                    int changes = setCharacter.TryAutoEquipBest();
-                    Require(changes == 0 &&
-                        setCharacter.GetEquipmentSlot(replacementSlot).ItemType ==
-                            (replacementSlot == 0 ? fixture.Head :
-                             replacementSlot == 1 ? fixture.Body : fixture.Legs),
-                        "Stage 6 preserves a complete set when an isolated armor score would break it");
-                }
+                setCharacter.SetInventorySlot(0, ItemID.CopperHelmet, 1);
+                int changes = setCharacter.TryAutoEquipBest();
+                Require(changes == 0 &&
+                    setCharacter.GetEquipmentSlot(0).ItemType == ItemID.WoodHelmet,
+                    "Stage 6 auto-equipment preserves a complete armor-set bonus");
+            }
+            finally
+            {
+                AgentRuntimeTestGlobalItem.EnableArmorSetBonusTest = false;
             }
 
             var slotRejectedCharacter = new AgentCharacter("Stage 6 accessory slot hook fixture");

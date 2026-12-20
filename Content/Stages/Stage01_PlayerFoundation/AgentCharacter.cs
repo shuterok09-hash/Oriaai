@@ -945,17 +945,59 @@ namespace OriaAI.Content.Agents
             return candidateScore - currentScore;
         }
 
+        private static readonly (int Head, int Body, int Legs)[] VanillaArmorSetBonuses =
+        {
+            (ItemID.ShadowHelmet, ItemID.ShadowScalemail, ItemID.ShadowGreaves),
+            (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves),
+            (ItemID.NecroHelmet, ItemID.NecroBreastplate, ItemID.NecroGreaves),
+            (ItemID.JungleHat, ItemID.JungleShirt, ItemID.JunglePants),
+            (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings),
+            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves),
+            (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings),
+            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants),
+            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants),
+            (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
+            (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
+            (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
+            (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings),
+            (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings),
+            (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings),
+            (ItemID.StardustHelmet, ItemID.StardustPlate, ItemID.StardustLeggings)
+        };
+
         public static bool HasCompleteArmorSetBonus(int headType, int bodyType, int legType)
         {
-            if (headType <= ItemID.None || bodyType <= ItemID.None || legType <= ItemID.None)
+            if (headType <= ItemID.None || bodyType <= ItemID.None || legType <= ItemID.None ||
+                headType >= ItemLoader.ItemCount || bodyType >= ItemLoader.ItemCount ||
+                legType >= ItemLoader.ItemCount)
                 return false;
 
-            return ArmorSetBonuses.GetCompleteSet(new ArmorSetBonus.QueryContext
+            foreach ((int head, int body, int legs) in VanillaArmorSetBonuses)
             {
-                HeadItem = headType,
-                BodyItem = bodyType,
-                LegItem = legType
-            }) != null;
+                if (headType == head && bodyType == body && legType == legs)
+                    return true;
+            }
+
+            Item headItem = ContentSamples.ItemsByType[headType];
+            Item bodyItem = ContentSamples.ItemsByType[bodyType];
+            Item legsItem = ContentSamples.ItemsByType[legType];
+            if (headItem == null || bodyItem == null || legsItem == null)
+                return false;
+
+            // tModLoader v2026.10.3.1 exposes armor-set detection through
+            // ModItem.IsArmorSet and GlobalItem.IsArmorSet, not ArmorSetBonuses.
+            if (headItem.ModItem != null && headItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem) ||
+                bodyItem.ModItem != null && bodyItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem) ||
+                legsItem.ModItem != null && legsItem.ModItem.IsArmorSet(headItem, bodyItem, legsItem))
+                return true;
+
+            foreach (GlobalItem globalItem in ModContent.GetContent<GlobalItem>())
+            {
+                if (!string.IsNullOrEmpty(globalItem.IsArmorSet(headItem, bodyItem, legsItem)))
+                    return true;
+            }
+
+            return false;
         }
 
         private long GetArmorBuildScore(int overriddenSlot, int replacementItemType)

@@ -19,6 +19,7 @@ namespace OriaAI.Content.Agents
         public static int RejectAccessorySlotItemType = ItemID.None;
         public static int RejectAccessoryPairFirst = ItemID.None;
         public static int RejectAccessoryPairSecond = ItemID.None;
+        public static bool EnableArmorSetBonusTest;
 
         public override bool InstancePerEntity => true;
         protected override bool CloneNewInstances => true;
@@ -42,6 +43,18 @@ namespace OriaAI.Content.Agents
         {
             var clone = (AgentRuntimeTestGlobalItem)MemberwiseClone();
             return clone;
+        }
+
+        public override string IsArmorSet(Item head, Item body, Item legs)
+        {
+            if (!EnableArmorSetBonusTest)
+                return string.Empty;
+
+            return head.type == ItemID.WoodHelmet &&
+                body.type == ItemID.WoodBreastplate &&
+                legs.type == ItemID.WoodGreaves
+                ? "OriaAI.Stage6.TestWoodSet"
+                : string.Empty;
         }
 
         public override bool CanEquipAccessory(Item item, Player player, int slot, bool modded)
