@@ -5,6 +5,7 @@ using Microsoft.Xna.Framework;
 using OriaAI.Content.Agents;
 using OriaAI.Content.Systems;
 using OriaAI.Content.Stages.Stage05_UniversalActions;
+using OriaAI.Content.Stages.Stage07_Campaign;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -48,8 +49,8 @@ namespace OriaAI.Content.Agents
         private int _stuckTimer;
         private int _navigationBlockedAttempts;
         private int _damageRecoveryTimer;
-        private int _defensiveRetreatTimer;
-        private int _defensiveRetreatDirection;
+        private readonly AgentDefensiveStateMachine _defensiveStateMachine =
+            new AgentDefensiveStateMachine();
         private int _resourceSearchTimer;
         private int _resourceSearchDirection;
         private int _resourceTargetItemType;
@@ -117,8 +118,8 @@ namespace OriaAI.Content.Agents
         public int OresMined => _oresMined;
         public int DepthTiles => Math.Max(0, (int)(_player.Center.Y / 16f - Main.worldSurface));
         public bool IsUnderground => _player.Center.Y / 16f > Main.worldSurface + 8.0;
-        public string CurrentActivity => _defensiveRetreatTimer > 0
-            ? "Retreating"
+        public string CurrentActivity => _defensiveStateMachine.IsDefending
+            ? _defensiveStateMachine.ActivityLabel
             : (_mineProgress > 0
                 ? "Mining"
                 : (_navigationRoute.Count > _navigationIndex ? "Navigating" : (IsUnderground ? "Cave exploring" : "Surface scouting")));
@@ -417,8 +418,6 @@ namespace OriaAI.Content.Agents
             if (_mountRetryTimer > 0) _mountRetryTimer--;
             if (_grappleCooldown > 0) _grappleCooldown--;
             if (_damageRecoveryTimer > 0) _damageRecoveryTimer--;
-            if (_defensiveRetreatTimer > 0 && --_defensiveRetreatTimer == 0)
-                _defensiveRetreatDirection = 0;
 
             UpdateAgentBuffTimers();
             TryUseBuffPotion();
