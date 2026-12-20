@@ -312,12 +312,17 @@ namespace OriaAI.Content.Agents
             if (itemType <= ItemID.None || amount <= 0)
                 return false;
 
+            long availableCapacity = 0;
             for (int i = 0; i < _inventory.Length; i++)
             {
                 AgentItemStack slot = _inventory[i];
                 if (slot.IsEmpty)
-                    return true;
-                if (slot.ItemType == itemType && slot.Prefix == prefix && slot.Stack < MaximumStack)
+                    availableCapacity += MaximumStack;
+                else if (slot.ItemType == itemType && slot.Prefix == prefix &&
+                    slot.Stack < MaximumStack)
+                    availableCapacity += MaximumStack - slot.Stack;
+
+                if (availableCapacity >= amount)
                     return true;
             }
 
@@ -359,6 +364,37 @@ namespace OriaAI.Content.Agents
                 ResourcesCollected += added;
 
             return added;
+        }
+
+        /// <summary>
+        /// Adds a complete stack or leaves the inventory unchanged. Crafting uses this
+        /// after recipe hooks have produced the final output item.
+        /// </summary>
+        public bool TryAddItemExact(int itemType, int amount, byte prefix = 0)
+        {
+            if (!CanAcceptItem(itemType, amount, prefix))
+                return false;
+
+            AgentItemStack[] inventoryBefore = CaptureInventorySnapshot();
+            int resourcesBefore = ResourcesCollected;
+            int added = TryAddItem(itemType, amount, prefix);
+            if (added == amount)
+                return true;
+
+            RestoreInventorySnapshot(inventoryBefore);
+            ResourcesCollected = resourcesBefore;
+            return false;
+        }
+
+        internal AgentItemStack[] CaptureInventorySnapshot() =>
+            (AgentItemStack[])_inventory.Clone();
+
+        internal void RestoreInventorySnapshot(AgentItemStack[] snapshot)
+        {
+            if (snapshot == null || snapshot.Length != _inventory.Length)
+                throw new ArgumentException("Inventory snapshot has an invalid slot count.", nameof(snapshot));
+
+            Array.Copy(snapshot, _inventory, _inventory.Length);
         }
 
         public int CountItem(int itemType)

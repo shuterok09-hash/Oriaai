@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using OriaAI.Content.Systems;
+using OriaAI.Content.Knowledge;
 using OriaAI.Content.Stages.Stage05_UniversalActions;
 using Terraria;
 using Terraria.ID;
@@ -120,6 +121,7 @@ namespace OriaAI.Content.Agents
                 TestVanillaChestTileAction();
                 TestVanillaPlacementActions();
                 TestVanillaCraftingStationAction();
+                TestStage6CraftingAndEquipment();
                 TestExtendedPlayerStateRoundTrip();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
@@ -1754,6 +1756,116 @@ namespace OriaAI.Content.Agents
                 if (Main.netMode == NetmodeID.Server)
                     foreach (TileSnapshot snapshot in snapshots)
                         NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
+            }
+        }
+
+        private static void TestStage6CraftingAndEquipment()
+        {
+            if (!TerrariaKnowledgeCatalog.IsBuilt)
+                TerrariaKnowledgeCatalog.Build();
+
+            var capacityCharacter = new AgentCharacter("Stage 6 capacity fixture");
+            for (int slot = 0; slot < AgentCharacter.InventorySlotCount; slot++)
+                capacityCharacter.SetInventorySlot(
+                    slot, ItemID.DirtBlock, AgentCharacter.MaximumStack);
+            capacityCharacter.SetInventorySlot(
+                0, ItemID.Wood, AgentCharacter.MaximumStack - 1);
+
+            Require(capacityCharacter.CanAcceptItem(ItemID.Wood, 1),
+                "Stage 6 recognizes remaining capacity in a matching stack");
+            Require(!capacityCharacter.CanAcceptItem(ItemID.Wood, 2),
+                "Stage 6 does not overstate capacity in a nearly full matching stack");
+
+            int resourcesBeforeRejectedAdd = capacityCharacter.ResourcesCollected;
+            Require(!capacityCharacter.TryAddItemExact(ItemID.Wood, 2),
+                "Stage 6 exact inventory add rejects a partial fit");
+            Require(capacityCharacter.CountItem(ItemID.Wood) == AgentCharacter.MaximumStack - 1 &&
+                capacityCharacter.ResourcesCollected == resourcesBeforeRejectedAdd,
+                "Stage 6 rejected exact add leaves inventory and counters unchanged");
+
+            Require(capacityCharacter.TryAddItemExact(ItemID.Wood, 1) &&
+                capacityCharacter.CountItem(ItemID.Wood) == AgentCharacter.MaximumStack,
+                "Stage 6 exact inventory add commits a fully fitting stack");
+
+            capacityCharacter.SetInventorySlot(
+                0, ItemID.Wood, AgentCharacter.MaximumStack - 1);
+            capacityCharacter.SetInventorySlot(
+                AgentCharacter.InventorySlotCount - 1, ItemID.None, 0);
+            Require(capacityCharacter.CanAcceptItem(ItemID.Wood, AgentCharacter.MaximumStack + 1) &&
+                !capacityCharacter.CanAcceptItem(ItemID.Wood, AgentCharacter.MaximumStack + 2),
+                "Stage 6 capacity combines matching-stack space and empty-slot space");
+            Require(capacityCharacter.TryAddItemExact(
+                    ItemID.Wood, AgentCharacter.MaximumStack + 1) &&
+                capacityCharacter.CountItem(ItemID.Wood) == AgentCharacter.MaximumStack * 2,
+                "Stage 6 exact add spans a compatible stack and an empty slot");
+
+            var fullInventory = new AgentCharacter("Stage 6 full inventory fixture");
+            fullInventory.SetInventorySlot(0, ItemID.Wood, 30);
+            for (int slot = 1; slot < AgentCharacter.InventorySlotCount; slot++)
+                fullInventory.SetInventorySlot(
+                    slot, ItemID.DirtBlock, AgentCharacter.MaximumStack);
+
+            int woodBeforeBlockedCraft = fullInventory.CountItem(ItemID.Wood);
+            AgentCraftResult blockedCraft = AgentCraftingSystem.TryCraftDependencyStep(
+                fullInventory, ItemID.WorkBench, Main.spawnTileX, Main.spawnTileY);
+            Require(blockedCraft.Kind == AgentCraftResultKind.InventoryFull &&
+                fullInventory.CountItem(ItemID.Wood) == woodBeforeBlockedCraft &&
+                fullInventory.CountItem(ItemID.WorkBench) == 0 &&
+                fullInventory.ItemsCrafted == 0,
+                "Stage 6 refuses an output that cannot fit without consuming ingredients");
+
+            var craftingCharacter = new AgentCharacter();
+            craftingCharacter.SetInventorySlot(0, ItemID.Wood, 30);
+            AgentCraftResult craftedWorkbench = AgentCraftingSystem.TryCraftDependencyStep(
+                craftingCharacter, ItemID.WorkBench, Main.spawnTileX, Main.spawnTileY);
+            if (craftedWorkbench.Kind != AgentCraftResultKind.Crafted)
+            {
+                IReadOnlyList<RecipeKnowledge> workbenchRecipes =
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(ItemID.WorkBench);
+                var recipeInfo = new System.Text.StringBuilder();
+                foreach (RecipeKnowledge info in workbenchRecipes)
+                {
+                    if (info == null || info.RecipeIndex < 0 || info.RecipeIndex >= Recipe.numRecipes)
+                        continue;
+                    Recipe liveRecipe = Main.recipe[info.RecipeIndex];
+                    recipeInfo.Append(" recipe#").Append(info.RecipeIndex)
+                        .Append(" available=").Append(liveRecipe != null && RecipeLoader.RecipeAvailable(liveRecipe))
+                        .Append(" requiredTiles=").Append(string.Join(",", info.RequiredTileTypes ?? Array.Empty<int>()));
+                }
+                Console.WriteLine("ORIAAI_GAMETEST_INFO: Stage 6 WorkBench craft result=" +
+                    craftedWorkbench.Kind + " summary=" + (craftedWorkbench.Summary ?? "none") +
+                    " wood=" + craftingCharacter.CountItem(ItemID.Wood) +
+                    " recipes=" + workbenchRecipes.Count + recipeInfo);
+            }
+            Require(craftedWorkbench.Kind == AgentCraftResultKind.Crafted &&
+                craftedWorkbench.CraftedItemType == ItemID.WorkBench &&
+                craftedWorkbench.CraftedStack > 0 &&
+                craftingCharacter.CountItem(ItemID.Wood) < 30 &&
+                craftingCharacter.CountItem(ItemID.WorkBench) == craftedWorkbench.CraftedStack &&
+                craftingCharacter.ItemsCrafted > 0,
+                "Stage 6 crafts a vanilla workbench from the agent's personal materials: " +
+                    craftedWorkbench.Kind + " — " + (craftedWorkbench.Summary ?? "no summary"));
+
+            var equipmentCharacter = new AgentCharacter("Stage 6 equipment fixture");
+            Item copperHelmet = ContentSamples.ItemsByType[ItemID.CopperHelmet];
+            Item ironHelmet = ContentSamples.ItemsByType[ItemID.IronHelmet];
+            Require(copperHelmet != null && ironHelmet != null &&
+                ironHelmet.defense > copperHelmet.defense,
+                "Stage 6 resolves stronger vanilla armor samples");
+            if (copperHelmet != null && ironHelmet != null &&
+                ironHelmet.defense > copperHelmet.defense)
+            {
+                equipmentCharacter.SetInventorySlot(0, ItemID.CopperHelmet, 1);
+                equipmentCharacter.SetInventorySlot(1, ItemID.IronHelmet, 1);
+                int equippedChanges = equipmentCharacter.TryAutoEquipBest();
+                Require(equippedChanges > 0 &&
+                    equipmentCharacter.GetEquipmentSlot(0).ItemType == ItemID.IronHelmet &&
+                    equipmentCharacter.GetInventorySlot(0).ItemType == ItemID.CopperHelmet,
+                    "Stage 6 equips the stronger armor piece and returns the weaker piece to inventory");
+
+                Require(equipmentCharacter.TryAutoEquipBest() == 0 &&
+                    equipmentCharacter.GetEquipmentSlot(0).ItemType == ItemID.IronHelmet,
+                    "Stage 6 does not replace an equipped upgrade with weaker armor");
             }
         }
 

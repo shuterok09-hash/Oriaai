@@ -9,7 +9,7 @@ using OriaAI.Content.Systems;
 
 namespace OriaAI.Content.Agents
 {
-    public enum AgentCraftResultKind { NothingAvailable, Crafted, StationPlaced, NeedsStation, MissingMaterials, InventoryFull }
+    public enum AgentCraftResultKind { NothingAvailable, Crafted, StationPlaced, NeedsStation, MissingMaterials, InventoryFull, Failed }
 
     public sealed class AgentCraftResult
     {
@@ -142,14 +142,39 @@ namespace OriaAI.Content.Agents
                     continue;
                 }
 
-                int craftCount = Math.Max(1, (missing + Math.Max(1, recipe.createItem.stack) - 1) /
-                    Math.Max(1, recipe.createItem.stack));
+                int outputPerCraft = Math.Max(1, recipe.createItem.stack);
+                long craftCountLong = ((long)missing + outputPerCraft - 1L) / outputPerCraft;
+                if (craftCountLong <= 0 || craftCountLong > int.MaxValue)
+                {
+                    recursion.Remove(targetType);
+                    return new AgentCraftResult
+                    {
+                        Kind = AgentCraftResultKind.InventoryFull,
+                        Summary = "The requested craft amount is too large to represent safely."
+                    };
+                }
+
+                int craftCount = (int)craftCountLong;
                 var multiplied = new List<IngredientUse>();
                 foreach (IngredientUse use in uses)
-                    multiplied.Add(new IngredientUse { Type = use.Type, Amount = checked(use.Amount * craftCount) });
+                {
+                    long scaledAmount = (long)use.Amount * craftCount;
+                    if (scaledAmount <= 0 || scaledAmount > int.MaxValue)
+                    {
+                        recursion.Remove(targetType);
+                        return new AgentCraftResult
+                        {
+                            Kind = AgentCraftResultKind.InventoryFull,
+                            Summary = "The required ingredient amount is too large to represent safely."
+                        };
+                    }
+                    multiplied.Add(new IngredientUse { Type = use.Type, Amount = (int)scaledAmount });
+                }
 
+                long outputAmount = (long)outputPerCraft * craftCount;
                 Item outputSample = recipe.createItem;
-                if (!character.CanAcceptItem(outputSample.type, outputSample.stack * craftCount, (byte)outputSample.prefix))
+                if (outputAmount > int.MaxValue ||
+                    !character.CanAcceptItem(outputSample.type, (int)outputAmount, (byte)outputSample.prefix))
                 {
                     recursion.Remove(targetType);
                     return new AgentCraftResult
@@ -435,12 +460,60 @@ namespace OriaAI.Content.Agents
         private static AgentCraftResult Execute(
             AgentCharacter character, Recipe recipe, List<IngredientUse> uses, int craftCount)
         {
+            AgentItemStack[] inventoryBefore = character.CaptureInventorySnapshot();
+            var requiredByType = new Dictionary<int, int>();
+            foreach (IngredientUse use in uses)
+            {
+                if (use == null || use.Type <= ItemID.None || use.Amount <= 0)
+                    return new AgentCraftResult
+                    {
+                        Kind = AgentCraftResultKind.Failed,
+                        Summary = "The recipe produced an invalid ingredient reservation."
+                    };
+
+                int alreadyRequired = requiredByType.TryGetValue(use.Type, out int used) ? used : 0;
+                long totalRequired = (long)alreadyRequired + use.Amount;
+                if (totalRequired > int.MaxValue)
+                    return new AgentCraftResult
+                    {
+                        Kind = AgentCraftResultKind.Failed,
+                        Summary = "The recipe ingredient amount is too large to represent safely."
+                    };
+                requiredByType[use.Type] = (int)totalRequired;
+            }
+
+            foreach (KeyValuePair<int, int> requirement in requiredByType)
+            {
+                if (character.CountItem(requirement.Key) < requirement.Value)
+                    return new AgentCraftResult
+                    {
+                        Kind = AgentCraftResultKind.MissingMaterials,
+                        MissingItemType = requirement.Key,
+                        MissingAmount = requirement.Value - character.CountItem(requirement.Key),
+                        Summary = "The agent no longer has all reserved crafting ingredients."
+                    };
+            }
+
+            // Consume each unique ingredient type once. A snapshot provides a
+            // deterministic rollback if a hook or an unexpected inventory change fails.
+            foreach (KeyValuePair<int, int> requirement in requiredByType)
+            {
+                if (character.RemoveItem(requirement.Key, requirement.Value) == requirement.Value)
+                    continue;
+
+                character.RestoreInventorySnapshot(inventoryBefore);
+                return new AgentCraftResult
+                {
+                    Kind = AgentCraftResultKind.MissingMaterials,
+                    MissingItemType = requirement.Key,
+                    MissingAmount = requirement.Value,
+                    Summary = "Crafting ingredients changed before the recipe could commit."
+                };
+            }
+
             var consumedItems = new List<Item>();
             foreach (IngredientUse use in uses)
             {
-                if (character.RemoveItem(use.Type, use.Amount) != use.Amount)
-                    return new AgentCraftResult { Kind = AgentCraftResultKind.MissingMaterials };
-
                 Item consumed = new Item();
                 consumed.SetDefaults(use.Type);
                 consumed.stack = use.Amount;
@@ -448,17 +521,56 @@ namespace OriaAI.Content.Agents
             }
 
             Item output = recipe.createItem.Clone();
-            output.stack = Math.Max(1, recipe.createItem.stack) * craftCount;
-            RecipeLoader.OnCraft(output, recipe, consumedItems, new Item());
-            int accepted = character.TryAddItem(output.type, output.stack, (byte)output.prefix);
-            if (accepted < output.stack)
+            long outputAmount = (long)Math.Max(1, recipe.createItem.stack) * craftCount;
+            if (outputAmount <= 0 || outputAmount > int.MaxValue)
+            {
+                character.RestoreInventorySnapshot(inventoryBefore);
+                return new AgentCraftResult
+                {
+                    Kind = AgentCraftResultKind.InventoryFull,
+                    Summary = "The crafted stack is too large to store safely."
+                };
+            }
+            output.stack = (int)outputAmount;
+
+            try
+            {
+                // Mod hooks may change the output type, prefix or stack. Validate the
+                // actual post-hook result before committing it to the agent inventory.
+                RecipeLoader.OnCraft(output, recipe, consumedItems, new Item());
+            }
+            catch (Exception exception)
+            {
+                character.RestoreInventorySnapshot(inventoryBefore);
+                return new AgentCraftResult
+                {
+                    Kind = AgentCraftResultKind.Failed,
+                    Summary = "A recipe hook failed; all ingredients were restored (" +
+                        exception.GetType().Name + ")."
+                };
+            }
+
+            if (output == null || output.IsAir || output.type <= ItemID.None ||
+                output.type >= ItemLoader.ItemCount || output.stack <= 0)
+            {
+                character.RestoreInventorySnapshot(inventoryBefore);
+                return new AgentCraftResult
+                {
+                    Kind = AgentCraftResultKind.Failed,
+                    Summary = "The recipe hook returned an invalid output; all ingredients were restored."
+                };
+            }
+
+            if (!character.TryAddItemExact(output.type, output.stack, (byte)output.prefix))
+            {
+                character.RestoreInventorySnapshot(inventoryBefore);
                 return new AgentCraftResult
                 {
                     Kind = AgentCraftResultKind.InventoryFull,
                     CraftedItemType = output.type,
-                    CraftedStack = accepted,
-                    Summary = "The crafted stack did not fit completely in the personal inventory."
+                    Summary = "The final recipe output did not fit; all ingredients were restored."
                 };
+            }
 
             character.RecordCraftedItem(craftCount);
             return new AgentCraftResult
