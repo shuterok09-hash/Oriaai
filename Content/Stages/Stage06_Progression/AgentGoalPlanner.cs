@@ -358,9 +358,8 @@ namespace OriaAI.Content.Agents
                     if (!character.CanEquipAccessoryInSlot(agentPlayer, itemType, slot))
                         continue;
 
-                    long slotUpgrade = character.GetAccessoryLoadoutScore(itemType) -
-                        character.GetAccessoryLoadoutScore(
-                            character.GetEquipmentSlot(slot).ItemType);
+                    long slotUpgrade =
+                        character.GetAccessoryReplacementUpgradeScore(slot, itemType);
                     if (slotUpgrade > upgradeScore)
                     {
                         upgradeScore = slotUpgrade;

@@ -872,6 +872,49 @@ namespace OriaAI.Content.Agents
         public long GetAccessoryLoadoutScore(int itemType) =>
             GetAccessoryLoadoutScoreForItem(itemType, PreferredCombatClass);
 
+        // Compare a candidate against the complete functional accessory loadout,
+        // not just the item currently occupying one slot. Matching-class pairs
+        // receive a modest synergy bonus without overwhelming item quality.
+        public long GetAccessoryReplacementUpgradeScore(int equipmentSlot, int candidateItemType)
+        {
+            if (equipmentSlot < 3 || equipmentSlot > 9 ||
+                candidateItemType <= ItemID.None || candidateItemType >= ItemLoader.ItemCount)
+                return 0;
+
+            long before = GetAccessoryLoadoutBuildScore(-1, ItemID.None);
+            long after = GetAccessoryLoadoutBuildScore(equipmentSlot, candidateItemType);
+            return after - before;
+        }
+
+        private long GetAccessoryLoadoutBuildScore(int overriddenSlot, int replacementItemType)
+        {
+            AgentCombatClass preferred = PreferredCombatClass;
+            var classes = new List<AgentCombatClass>();
+            long score = 0;
+            for (int slot = 3; slot <= 9; slot++)
+            {
+                int type = slot == overriddenSlot
+                    ? replacementItemType
+                    : _equipment[slot].ItemType;
+                if (type <= ItemID.None || type >= ItemLoader.ItemCount)
+                    continue;
+
+                score += GetAccessoryLoadoutScoreForItem(type, preferred);
+                AgentCombatClass itemClass = GetCombatClassForAccessory(ContentSamples.ItemsByType[type]);
+                if (itemClass != AgentCombatClass.Adaptive)
+                    classes.Add(itemClass);
+            }
+
+            // Reward useful same-archetype combinations (e.g. summon damage +
+            // minion capacity, or ranged scopes + quiver effects) conservatively.
+            for (int i = 0; i < classes.Count; i++)
+                for (int j = i + 1; j < classes.Count; j++)
+                    if (classes[i] == classes[j] && classes[i] == preferred)
+                        score += 25000L;
+
+            return score;
+        }
+
         public static long GetAccessoryLoadoutScoreForItem(
             int itemType, AgentCombatClass preferredCombatClass)
         {
@@ -912,21 +955,42 @@ namespace OriaAI.Content.Agents
                 case ItemID.WarriorEmblem:
                 case ItemID.MechanicalGlove:
                 case ItemID.FireGauntlet:
+                case ItemID.FeralClaws:
+                case ItemID.PowerGlove:
+                case ItemID.TitanGlove:
+                case ItemID.BerserkerGlove:
+                case ItemID.YoyoBag:
                     return AgentCombatClass.Melee;
 
                 case ItemID.RangerEmblem:
                 case ItemID.SniperScope:
+                case ItemID.RifleScope:
+                case ItemID.ReconScope:
                 case ItemID.MagicQuiver:
+                case ItemID.MoltenQuiver:
+                case ItemID.StalkersQuiver:
                     return AgentCombatClass.Ranged;
 
                 case ItemID.SorcererEmblem:
                 case ItemID.CelestialEmblem:
+                case ItemID.ManaFlower:
+                case ItemID.ManaCloak:
+                case ItemID.CelestialCuffs:
+                case ItemID.MagicCuffs:
+                case ItemID.ManaRegenerationBand:
+                case ItemID.ArcaneFlower:
+                case ItemID.MagnetFlower:
                     return AgentCombatClass.Magic;
 
                 case ItemID.SummonerEmblem:
                 case ItemID.PygmyNecklace:
                 case ItemID.NecromanticScroll:
                 case ItemID.PapyrusScarab:
+                case ItemID.HerculesBeetle:
+                case ItemID.ApprenticeScarf:
+                case ItemID.HuntressBuckler:
+                case ItemID.MonkBelt:
+                case ItemID.SquireShield:
                     return AgentCombatClass.Summon;
 
                 default:
@@ -1023,7 +1087,32 @@ namespace OriaAI.Content.Agents
             (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings),
             (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings),
             (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings),
-            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings)
+            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings),
+
+            // Pre-hardmode and early hardmode class variants.
+            (ItemID.CrimsonHelmet, ItemID.CrimsonScalemail, ItemID.CrimsonGreaves),
+            (ItemID.BeeHeadgear, ItemID.BeeBreastplate, ItemID.BeeGreaves),
+            (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings),
+            (ItemID.SpiderMask, ItemID.SpiderBreastplate, ItemID.SpiderGreaves),
+
+            // Cobalt, Mythril, Adamantite and Titanium have three class helmets.
+            (ItemID.CobaltHelmet, ItemID.CobaltBreastplate, ItemID.CobaltLeggings),
+            (ItemID.CobaltMask, ItemID.CobaltBreastplate, ItemID.CobaltLeggings),
+            (ItemID.CobaltHat, ItemID.CobaltBreastplate, ItemID.CobaltLeggings),
+            (ItemID.MythrilHelmet, ItemID.MythrilChainmail, ItemID.MythrilGreaves),
+            (ItemID.MythrilMask, ItemID.MythrilChainmail, ItemID.MythrilGreaves),
+            (ItemID.MythrilHood, ItemID.MythrilChainmail, ItemID.MythrilGreaves),
+            (ItemID.AdamantiteHelmet, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings),
+            (ItemID.AdamantiteMask, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings),
+            (ItemID.AdamantiteHeadgear, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings),
+            (ItemID.TitaniumHelmet, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings),
+            (ItemID.TitaniumMask, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings),
+            (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings),
+
+            // Chlorophyte class variants.
+            (ItemID.ChlorophyteMask, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves),
+            (ItemID.ChlorophyteHelmet, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves),
+            (ItemID.ChlorophyteHeadgear, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves)
         };
 
         public long GetArmorBuildUpgradeScore(int equipmentSlot, int candidateItemType)

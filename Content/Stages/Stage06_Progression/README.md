@@ -11,9 +11,9 @@
 - Exact inventory adds are all-or-nothing and restore inventory/counters on an unexpected partial add.
 - Batch crafting scales every ingredient reservation before mutation, reports the complete material deficit, and propagates inventory/hook failures instead of hiding them as an unavailable recipe.
 - Existing upgrade planning selects the next pickaxe tier and expands recipe dependencies toward gatherable materials.
-- The goal planner compares head/body/leg armor as one defensive build, recognizes documented vanilla armor sets and modded sets through the current tModLoader ModItem.IsArmorSet and GlobalItem.IsArmorSet hooks, and preserves a completed set when a small local defense upgrade would break it.
+- The goal planner compares head/body/leg armor as one defensive build, recognizes documented vanilla armor sets (including class-variant Cobalt, Mythril, Adamantite, Titanium and Chlorophyte helmets) and preserves a completed set when a local defense upgrade would break it. Modded set hooks remain supported but are not required for vanilla play.
 - All progression recipe plans—mining tools, armor, accessories and weapons—evaluate live recipes in execution order and share recipe availability/conditions, inventory-aware ingredient-group alternatives and ConsumeIngredient hooks with the crafting executor.
-- Accessory planning and auto-equipment score class-aligned items against the agent's current combat specialization, recognize vanilla melee/ranged/magic/summon emblems and supported accessories, and honor modded accessories that declare a vanilla DamageType.
+- Accessory planning and auto-equipment score class-aligned vanilla melee/ranged/magic/summon accessories. Planning evaluates the complete functional accessory loadout and adds a conservative synergy bonus for multiple accessories aligned with the current combat specialization.
 - Accessory equipment checks the current tModLoader CanEquipAccessory and bidirectional CanAccessoryBeEquippedWith hooks, so slot restrictions and incompatible accessory pairs are respected.
 - Existing auto-equipment selection equips a stronger available armor piece and keeps the replaced piece in the agent's inventory.
 - Weapon selection compares approximate damage per attack interval, requires compatible ammunition for ammo-dependent weapons, and excludes mana weapons the agent cannot currently use. Auto-equipment leaves unavailable ammo/mana weapons in inventory until their resource requirement is met.
@@ -31,8 +31,8 @@ The dedicated-server suite covers native per-item stack caps (including non-stac
 
 ## Remaining Stage 6 work
 
-- Expand vanilla armor-set coverage and add additional dedicated-server fixtures for complex modded armor-set hook combinations.
-- Extend accessory-affinity metadata to additional vanilla and modded accessory families.
+- Continue expanding vanilla armor-set coverage where class variants or alternate pieces are not represented.
+- Continue expanding accessory-affinity metadata and refine pair-synergy weights from gameplay feedback.
 - Extend the non-combat recipe planner to more condition-specific defensive armor and mining-tool progression paths.
 - Extend full item-instance persistence to additional item categories with dedicated runtime validation; the current ItemIO slice intentionally covers non-combat items with per-item ModItem/GlobalItem data.
 - Validate long progression runs across world difficulty, evil biome and hardmode transitions.
