@@ -490,6 +490,10 @@ namespace OriaAI.Content.Agents
                     if (sample == null || sample.vanity)
                         continue;
 
+                    if (sample.damage > 0 && !sample.consumable && sample.ammo <= 0 &&
+                        !IsWeaponAvailable(sample))
+                        continue;
+
                     int equipmentSlot = GetPreferredEquipmentSlot(sample);
                     if (equipmentSlot < 0)
                         continue;
@@ -633,6 +637,15 @@ namespace OriaAI.Content.Agents
             return ((tileY & 0xFFFF) << 16) | (tileX & 0xFFFF);
         }
 
+        private bool IsWeaponAvailable(Item item)
+        {
+            if (item == null || item.damage <= 0 || item.consumable || item.ammo > 0)
+                return false;
+            if (item.useAmmo > 0 && !HasAmmoFor(item.useAmmo))
+                return false;
+            return item.mana <= Math.Max(0, Mana);
+        }
+
         public int GetBestWeaponItemType(bool preferRanged = false)
         {
             int bestType = ItemID.None;
@@ -648,21 +661,22 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 Item sample = ContentSamples.ItemsByType[stack.ItemType];
-                if (sample == null || sample.damage <= 0 || sample.consumable || sample.ammo > 0)
+                if (!IsWeaponAvailable(sample))
                     continue;
 
-                bool ranged = sample.shoot > 0;
-                long score = sample.damage * 1000L + Math.Max(0, sample.rare) * 50L;
-                if (ranged)
-                    score += 100000L;
-                if (preferRanged && !ranged)
-                    score /= 2L;
-                if (sample.useAmmo > 0 && !HasAmmoFor(sample.useAmmo))
-                {
-                    if (preferRanged)
-                        continue;
-                    score /= 3L;
-                }
+                // Compare approximate damage output per attack interval rather than
+                // raw tooltip damage. Slow weapons should not automatically win over
+                // faster alternatives with better sustained output.
+                int cadence = sample.useTime > 0
+                    ? sample.useTime
+                    : sample.useAnimation > 0 ? sample.useAnimation : 30;
+                long score = (long)sample.damage * 100000L / cadence;
+                score += Math.Max(0, sample.rare) * 25L;
+
+                // Preserve the boss planner's ranged preference without allowing a
+                // small ranged weapon to dominate every melee weapon by a fixed bonus.
+                if (preferRanged && sample.shoot > ProjectileID.None)
+                    score = score * 120L / 100L;
 
                 if (score > bestScore)
                 {
