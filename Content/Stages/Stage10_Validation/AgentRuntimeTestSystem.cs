@@ -747,6 +747,26 @@ namespace OriaAI.Content.Agents
                     "navigation suppresses jumps toward a hostile NPC occupying the forward lane");
                 Require(!WorldNavigationSystem.ShouldSuppressJumpTowardHostileNpc(0, 0),
                     "ordinary traversal keeps its jump policy when no NPC threat is nearby");
+
+                Require(WorldNavigationSystem.ShouldEnterDefensiveRetreat(
+                        30, 100, 0, WorldNavigationSystem.HostileNpcThreatPenalty, 0),
+                    "low-health agent prioritizes retreat when a hostile is in a nearby lane");
+                Require(!WorldNavigationSystem.ShouldEnterDefensiveRetreat(
+                        45, 100, 0, WorldNavigationSystem.HostileNpcThreatPenalty, 0),
+                    "healthy agent does not abandon exploration for a nearby hostile");
+                Require(!WorldNavigationSystem.ShouldEnterDefensiveRetreat(
+                        30, 100, 0, 0, 0),
+                    "low-health agent does not retreat when no hostile threat is nearby");
+                Require(WorldNavigationSystem.SelectDefensiveRetreatDirection(
+                        1, WorldNavigationSystem.HostileNpcThreatPenalty, 0) == -1,
+                    "low-health retreat reverses into a clear lane");
+                Require(WorldNavigationSystem.SelectDefensiveRetreatDirection(
+                        1, WorldNavigationSystem.HostileNpcThreatPenalty,
+                        WorldNavigationSystem.HostileNpcThreatPenalty) == 0,
+                    "low-health retreat holds when both lanes are threatened");
+                Require(WorldNavigationSystem.SelectDefensiveRetreatDirection(
+                        -1, 0, WorldNavigationSystem.HostileNpcThreatPenalty) == -1,
+                    "low-health retreat keeps moving forward when the threat is behind");
             }
             finally
             {
