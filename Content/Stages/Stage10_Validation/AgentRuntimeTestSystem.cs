@@ -2293,9 +2293,9 @@ namespace OriaAI.Content.Agents
                             {
                                 new TagCompound
                                 {
-                                    ["oriaAiItemType"] = ItemID.Goggles,
-                                    ["oriaAiItemStack"] = 1,
-                                    ["oriaAiItemPrefix"] = 0,
+                                    ["oriaAiItemType"] = ItemID.Goggles.ToString(),
+                                    ["oriaAiItemStack"] = "1",
+                                    ["oriaAiItemPrefix"] = "0",
                                     ["oriaAiItemData"] = new TagCompound()
                                 }
                             }
