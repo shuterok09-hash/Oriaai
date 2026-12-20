@@ -313,6 +313,8 @@ namespace OriaAI.Content.Agents
                 (int)((_avatar.position.Y + _avatar.height) / 16f)));
             var snapshots = new List<TileSnapshot>();
             bool originalLavaImmune = _avatar.lavaImmune;
+            bool originalWaterWalk = _avatar.waterWalk;
+            bool originalWaterWalk2 = _avatar.waterWalk2;
 
             for (int x = centerX - 1; x <= centerX + 1; x++)
                 for (int y = feetY - 3; y <= feetY; y++)
@@ -335,6 +337,8 @@ namespace OriaAI.Content.Agents
                 }
 
                 _avatar.lavaImmune = false;
+                _avatar.waterWalk = false;
+                _avatar.waterWalk2 = false;
                 int clearRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
                 Require(clearRisk < WorldNavigationSystem.CriticalHazardPenalty,
                     "clear corridor has low navigation risk");
@@ -442,6 +446,12 @@ namespace OriaAI.Content.Agents
                 Require(deepWaterRisk > clearRisk && deepWaterRisk < WorldNavigationSystem.CriticalHazardPenalty,
                     "deep water remains traversable with a soft cost");
 
+                _avatar.waterWalk = true;
+                int waterWalkingRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(waterWalkingRisk < deepWaterRisk,
+                    "water-walking ability reduces deep-water traversal cost");
+                _avatar.waterWalk = false;
+
                 honey.LiquidType = LiquidID.Shimmer;
                 int shimmerRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
                 Require(shimmerRisk >= WorldNavigationSystem.CriticalHazardPenalty &&
@@ -451,6 +461,8 @@ namespace OriaAI.Content.Agents
             finally
             {
                 _avatar.lavaImmune = originalLavaImmune;
+                _avatar.waterWalk = originalWaterWalk;
+                _avatar.waterWalk2 = originalWaterWalk2;
                 foreach (TileSnapshot snapshot in snapshots)
                     RestoreTile(snapshot);
                 WorldNavigationSystem.ClearHazardMemory();
