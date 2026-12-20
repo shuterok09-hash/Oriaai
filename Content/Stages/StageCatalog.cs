@@ -62,7 +62,7 @@ namespace OriaAI.Content.Stages
                 AgentStageId.ExtendedPlayerState, AgentStageId.NavigationSurvival),
             new AgentStageDescriptor(AgentStageId.ProgressionEquipment, "Progression and equipment",
                 "Content/Stages/Stage06_Progression",
-                "Transactional personal crafting, recipe dependency steps, pickaxe-upgrade goals and automatic equipment selection; broader loadout planning remains in progress.",
+                "Transactional personal crafting, live-recipe dependency plans, craftable armor and pickaxe upgrade goals, resource-aware weapon choice and equipment selection; class loadouts remain in progress.",
                 AgentStageStatus.Active, AgentStageId.PlayerFoundation, AgentStageId.ExtendedPlayerState,
                 AgentStageId.UniversalActions),
             new AgentStageDescriptor(AgentStageId.CampaignCompletion, "Campaign completion",

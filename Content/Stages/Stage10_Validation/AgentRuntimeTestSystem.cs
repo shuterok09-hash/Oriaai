@@ -1889,6 +1889,20 @@ namespace OriaAI.Content.Agents
                 insufficientBatchCharacter.CountItem(ItemID.WorkBench) == 0,
                 "Stage 6 reports the full multi-batch ingredient deficit without spending partial materials");
 
+            var armorPlannerCharacter = new AgentCharacter();
+            armorPlannerCharacter.SetEquipmentSlot(0, ItemID.CopperHelmet, 1);
+            AgentGoalPlan armorUpgradePlan = AgentGoalPlanner.CreatePlan(
+                armorPlannerCharacter, Main.spawnTileX, Main.spawnTileY, _avatar);
+            Require(armorUpgradePlan != null &&
+                (armorUpgradePlan.Goal == AgentGoalType.GatherResource ||
+                 armorUpgradePlan.Goal == AgentGoalType.CraftUpgrade) &&
+                armorUpgradePlan.GoalItemType > ItemID.None &&
+                (armorUpgradePlan.Goal != AgentGoalType.GatherResource ||
+                 armorUpgradePlan.GatherAmount > 0) &&
+                armorUpgradePlan.Summary != null &&
+                armorUpgradePlan.Summary.StartsWith("Armor upgrade:", StringComparison.Ordinal),
+                "Stage 6 plans materials or crafting for a craftable armor upgrade before continuing pickaxe progression");
+
             var equipmentCharacter = new AgentCharacter("Stage 6 equipment fixture");
             Item copperHelmet = ContentSamples.ItemsByType[ItemID.CopperHelmet];
             Item ironHelmet = ContentSamples.ItemsByType[ItemID.IronHelmet];
