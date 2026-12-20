@@ -54,7 +54,7 @@ namespace OriaAI.Content.Agents
             character.TryAutoEquipBest();
 
             AgentGoalPlan armorPlan = CreateArmorUpgradePlan(
-                character, fromTileX, fromTileY);
+                character, fromTileX, fromTileY, agentPlayer);
             if (armorPlan != null)
                 return armorPlan;
 
@@ -198,7 +198,7 @@ namespace OriaAI.Content.Agents
         }
 
         private static AgentGoalPlan CreateArmorUpgradePlan(
-            AgentCharacter character, int fromTileX, int fromTileY)
+            AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
         {
             ArmorUpgradeCandidate best = null;
 
