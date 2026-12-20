@@ -88,7 +88,7 @@ namespace OriaAI.Content.Agents
             if (weaponPlan != null)
                 return weaponPlan;
 
-            int targetTool = SelectNextPickaxe(character.BestPickaxePower);
+            int targetTool = SelectNextPickaxe(character);
             if (targetTool < 0 || targetTool == ItemID.None)
                 return CreateBossGoalPlan(character, fromTileX, fromTileY, agentPlayer);
 
@@ -615,7 +615,7 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 Recipe recipe = Main.recipe[knowledge.RecipeIndex];
-                if (recipe != null && !recipe.Disabled && RecipeLoader.RecipeAvailable(recipe))
+                if (AgentCraftingSystem.IsRecipeAvailable(recipe))
                     return true;
             }
 
@@ -656,99 +656,74 @@ namespace OriaAI.Content.Agents
             };
         }
 
-        private static int SelectNextPickaxe(int currentPower)
+        internal static int SelectNextPickaxe(AgentCharacter character)
         {
-            if (!Main.hardMode)
-            {
-                int candidate = ChooseOrePair(
-                    ItemID.IronOre, ItemID.IronPickaxe,
-                    ItemID.LeadOre, ItemID.LeadPickaxe,
-                    ItemID.IronPickaxe);
-                if (PickaxePower(candidate) > currentPower)
-                    return candidate;
-
-                candidate = ChooseOrePair(
-                    ItemID.SilverOre, ItemID.SilverPickaxe,
-                    ItemID.TungstenOre, ItemID.TungstenPickaxe,
-                    ItemID.SilverPickaxe);
-                if (PickaxePower(candidate) > currentPower)
-                    return candidate;
-
-                candidate = ChooseOrePair(
-                    ItemID.GoldOre, ItemID.GoldPickaxe,
-                    ItemID.PlatinumOre, ItemID.PlatinumPickaxe,
-                    ItemID.GoldPickaxe);
-                if (PickaxePower(candidate) > currentPower)
-                    return candidate;
-
-                if (currentPower < 65)
-                {
-                    if (!NPC.downedBoss2)
-                        return -1;
-
-                    WorldBiomeFlags evilFlags = WorldKnowledgeSystem.GetRegionFlags(
-                        Math.Max(0, Math.Min(Main.maxTilesX - 1, Main.spawnTileX)),
-                        Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)Main.worldSurface))
-                    );
-                    candidate = (evilFlags & WorldBiomeFlags.Crimson) != 0
-                        ? ItemID.DeathbringerPickaxe
-                        : ItemID.NightmarePickaxe;
-                    if (PickaxePower(candidate) > currentPower)
-                        return candidate;
-                }
-
-                if (currentPower < 100 && !NPC.downedBoss3)
-                    return -1;
-
-                if (currentPower < 100)
-                    return ItemID.MoltenPickaxe;
+            if (character == null)
                 return ItemID.None;
-            }
 
-            if (currentPower < 100)
-                return ChooseOrePair(
-                    ItemID.CobaltOre, ItemID.CobaltPickaxe,
-                    ItemID.PalladiumOre, ItemID.PalladiumPickaxe,
-                    ItemID.CobaltPickaxe);
+            int currentPower = character.BestPickaxePower;
+            int bestPower = int.MaxValue;
+            float bestMaterialScore = float.MaxValue;
+            int bestItemType = ItemID.None;
 
-            if (currentPower < 150)
-                return ChooseOrePair(
-                    ItemID.MythrilOre, ItemID.MythrilPickaxe,
-                    ItemID.OrichalcumOre, ItemID.OrichalcumPickaxe,
-                    ItemID.MythrilPickaxe);
-
-            if (currentPower < 180)
-                return ChooseOrePair(
-                    ItemID.AdamantiteOre, ItemID.AdamantitePickaxe,
-                    ItemID.TitaniumOre, ItemID.TitaniumPickaxe,
-                    ItemID.AdamantitePickaxe);
-
-            if (currentPower >= 180 && !NPC.downedPlantBoss)
-                return -1;
-
-            if (currentPower < 200)
-                return ItemID.ChlorophytePickaxe;
-
-            return ItemID.None;
-        }
-
-        private static int ChooseOrePair(int firstOre, int firstPickaxe, int secondOre, int secondPickaxe, int fallbackPickaxe)
-        {
-            if (WorldKnowledgeSystem.IsMapComplete)
+            // Choose the closest useful upgrade from live content and available
+            // recipes. This covers alternate ore tiers and supported modded tools
+            // without hard-coding every possible recipe chain.
+            for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
             {
-                if (WorldKnowledgeSystem.HasOreInWorld(firstOre))
-                    return firstPickaxe;
-                if (WorldKnowledgeSystem.HasOreInWorld(secondOre))
-                    return secondPickaxe;
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample == null || sample.IsAir || sample.pick <= currentPower ||
+                    !AgentCharacter.IsItemAvailableAtDifficulty(
+                        sample, Main.expertMode, Main.masterMode) ||
+                    !IsVanillaPickaxeAvailableInProgression(itemType))
+                    continue;
+
+                IReadOnlyList<RecipeKnowledge> recipes =
+                    TerrariaKnowledgeCatalog.GetRecipesForOutput(itemType);
+                if (!HasAvailableRecipe(recipes))
+                    continue;
+
+                IngredientPlan materials = EvaluateItem(
+                    character, itemType, 1, 0, new HashSet<int>());
+                if (materials == null)
+                    continue;
+
+                if (sample.pick > bestPower ||
+                    (sample.pick == bestPower && materials.Score >= bestMaterialScore))
+                    continue;
+
+                bestPower = sample.pick;
+                bestMaterialScore = materials.Score;
+                bestItemType = itemType;
             }
-            return fallbackPickaxe;
+
+            return bestItemType;
         }
 
-        private static int PickaxePower(int itemType)
+        private static bool IsVanillaPickaxeAvailableInProgression(int itemType)
         {
-            return TerrariaKnowledgeCatalog.TryGetItem(itemType, out ItemKnowledge item)
-                ? item.PickaxePower
-                : 0;
+            if (!Main.hardMode &&
+                (itemType == ItemID.CobaltPickaxe ||
+                 itemType == ItemID.PalladiumPickaxe ||
+                 itemType == ItemID.MythrilPickaxe ||
+                 itemType == ItemID.OrichalcumPickaxe ||
+                 itemType == ItemID.AdamantitePickaxe ||
+                 itemType == ItemID.TitaniumPickaxe ||
+                 itemType == ItemID.ChlorophytePickaxe))
+                return false;
+
+            if (!NPC.downedBoss2 &&
+                (itemType == ItemID.NightmarePickaxe ||
+                 itemType == ItemID.DeathbringerPickaxe))
+                return false;
+
+            if (!NPC.downedBoss3 && itemType == ItemID.MoltenPickaxe)
+                return false;
+
+            if (!NPC.downedPlantBoss && itemType == ItemID.ChlorophytePickaxe)
+                return false;
+
+            return true;
         }
 
         private static void UpdateProgressionStage(AgentCharacter character)
