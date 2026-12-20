@@ -103,6 +103,7 @@ namespace OriaAI.Content.Agents
                 TestPlatformDetection();
                 TestRopeDetection();
                 TestHazardRiskAssessment();
+                TestMovingProjectileRiskAssessment();
                 TestSafeRespawnSelection();
                 TestNavigationRetryThrottle();
                 TestDoorInteraction();
@@ -451,6 +452,72 @@ namespace OriaAI.Content.Agents
                 _avatar.lavaImmune = originalLavaImmune;
                 foreach (TileSnapshot snapshot in snapshots)
                     RestoreTile(snapshot);
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
+        private static void TestMovingProjectileRiskAssessment()
+        {
+            if (Main.projectile == null || Main.projectile.Length == 0)
+            {
+                Require(false, "hostile projectile array is available");
+                return;
+            }
+
+            int projectileIndex = Array.FindIndex(
+                Main.projectile, candidate => candidate != null && !candidate.active);
+            if (projectileIndex < 0)
+            {
+                Require(false, "an inactive projectile slot is available for the hazard test");
+                return;
+            }
+
+            Projectile projectile = Main.projectile[projectileIndex];
+            bool originalActive = projectile.active;
+            bool originalHostile = projectile.hostile;
+            bool originalFriendly = projectile.friendly;
+            int originalDamage = projectile.damage;
+            int originalWidth = projectile.width;
+            int originalHeight = projectile.height;
+            Vector2 originalPosition = projectile.position;
+            Vector2 originalVelocity = projectile.velocity;
+
+            try
+            {
+                int centerX = Math.Max(8, Math.Min(Main.maxTilesX - 10,
+                    (int)(_avatar.Center.X / 16f) + 10));
+                int feetY = Math.Max(5, Math.Min(Main.maxTilesY - 6,
+                    (int)((_avatar.position.Y + _avatar.height) / 16f)));
+
+                // Start outside the sampled body area and cross it within the
+                // prediction horizon. A current-position-only check must not pass.
+                projectile.active = true;
+                projectile.hostile = true;
+                projectile.friendly = false;
+                projectile.damage = 15;
+                projectile.width = 8;
+                projectile.height = 8;
+                projectile.position = new Vector2(
+                    centerX * 16f + 8f - 4f - 72f,
+                    feetY * 16f - 34f);
+                projectile.velocity = new Vector2(8f, 0f);
+
+                WorldNavigationSystem.ClearHazardMemory();
+                int risk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar);
+                Require(risk >= WorldNavigationSystem.DynamicHazardPenalty,
+                    "short-horizon hostile projectile path is treated as a navigation hazard");
+            }
+            finally
+            {
+                projectile.active = originalActive;
+                projectile.hostile = originalHostile;
+                projectile.friendly = originalFriendly;
+                projectile.damage = originalDamage;
+                projectile.width = originalWidth;
+                projectile.height = originalHeight;
+                projectile.position = originalPosition;
+                projectile.velocity = originalVelocity;
                 WorldNavigationSystem.ClearHazardMemory();
             }
         }
