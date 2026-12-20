@@ -173,7 +173,9 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
             if (!inventoryBlocked)
                 character.RecordSearchedChest(chest.x, chest.y);
 
-            context.Avatar.CaptureCharacterState(character);
+            // The transfer mutated AgentCharacter directly; refresh the synthetic
+            // Player inventory from that durable model instead of capturing stale Player slots.
+            context.Avatar.SynchronizeCharacter(character);
             return AgentTileActionResult.Success(
                 transferred,
                 transferred > 0
