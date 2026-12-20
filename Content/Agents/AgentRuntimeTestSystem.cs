@@ -7,6 +7,7 @@ using OriaAI.Content.Systems;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
+using Terraria.ModLoader.Default;
 using Terraria.ModLoader.IO;
 
 namespace OriaAI.Content.Agents
@@ -105,6 +106,7 @@ namespace OriaAI.Content.Agents
                 TestBuffLifecycle();
                 TestBuffPotionConsumption();
                 TestInventoryStateCapture();
+                TestExtendedPlayerStateRoundTrip();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
                 TestWorldSaveCollection();
@@ -393,6 +395,115 @@ namespace OriaAI.Content.Agents
             {
                 _avatar.inventory[0] = original;
                 _avatar.CaptureCharacterState(_avatar.Brain.Character);
+            }
+        }
+
+
+        private static void TestExtendedPlayerStateRoundTrip()
+        {
+            Item originalVanityHead = _avatar.armor[10] == null ? new Item() : _avatar.armor[10].Clone();
+            Item originalVanityAccessory = _avatar.armor[13] == null ? new Item() : _avatar.armor[13].Clone();
+            Item originalDye = _avatar.dye[0] == null ? new Item() : _avatar.dye[0].Clone();
+            Item originalMiscEquip = _avatar.miscEquips[0] == null ? new Item() : _avatar.miscEquips[0].Clone();
+            Item originalMiscDye = _avatar.miscDyes[0] == null ? new Item() : _avatar.miscDyes[0].Clone();
+            bool originalHidden = _avatar.hideVisibleAccessory.Length > 0 && _avatar.hideVisibleAccessory[0];
+            bool originalBuffImmunity = BuffID.Poisoned < _avatar.buffImmune.Length &&
+                _avatar.buffImmune[BuffID.Poisoned];
+            bool originalImmune = _avatar.immune;
+            int originalImmuneTime = _avatar.immuneTime;
+            int originalPotionDelay = _avatar.potionDelay;
+            float originalManaRegenDelay = _avatar.manaRegenDelay;
+            int[] originalHurtCooldowns = (int[])_avatar.hurtCooldowns.Clone();
+
+            try
+            {
+                _avatar.armor[10] = new Item(ItemID.Goggles, 1);
+                _avatar.armor[13] = new Item(ItemID.LuckyHorseshoe, 1);
+                _avatar.dye[0] = new Item(ItemID.RedDye, 1);
+                _avatar.miscEquips[0] = new Item(ItemID.CompanionCube, 1);
+                _avatar.miscDyes[0] = new Item(ItemID.RedDye, 1);
+                if (_avatar.hideVisibleAccessory.Length > 0)
+                    _avatar.hideVisibleAccessory[0] = true;
+                if (BuffID.Poisoned < _avatar.buffImmune.Length)
+                    _avatar.buffImmune[BuffID.Poisoned] = true;
+                _avatar.immune = true;
+                _avatar.immuneTime = 42;
+                _avatar.potionDelay = 321;
+                _avatar.manaRegenDelay = 3.5f;
+                if (_avatar.hurtCooldowns.Length > 0)
+                    _avatar.hurtCooldowns[0] = 27;
+
+                TagCompound saved = _avatar.SaveAgentData();
+                AgentPlayerAvatar restored = new AgentPlayerAvatar();
+                restored.LoadAgentData(saved);
+
+                Require(restored.armor[10].type == ItemID.Goggles,
+                    "Player vanity armor save/load");
+                Require(restored.armor[13].type == ItemID.LuckyHorseshoe,
+                    "Player vanity accessory save/load");
+                Require(restored.dye[0].type == ItemID.RedDye,
+                    "Player dye save/load");
+                Require(restored.miscEquips[0].type == ItemID.CompanionCube &&
+                    restored.miscDyes[0].type == ItemID.RedDye,
+                    "Player misc equipment and dye save/load");
+                Require(restored.hideVisibleAccessory.Length > 0 && restored.hideVisibleAccessory[0],
+                    "Player accessory visibility save/load");
+                Require(BuffID.Poisoned < restored.buffImmune.Length &&
+                    restored.buffImmune[BuffID.Poisoned],
+                    "Player buff immunity save/load");
+                Require(restored.immune && restored.immuneTime == 42,
+                    "Player temporary immunity save/load");
+                Require(restored.hurtCooldowns.Length > 0 && restored.hurtCooldowns[0] == 27 &&
+                    restored.potionDelay == 321 &&
+                    Math.Abs(restored.manaRegenDelay - 3.5f) < 0.01f,
+                    "Player hurt and potion cooldown save/load");
+
+                TagCompound extended = saved.GetCompound("playerExtendedState");
+                int savedModdedSlots = extended.GetList<TagCompound>("moddedAccessorySlots").Count;
+                int actualModdedSlots = _avatar.GetModPlayer<ModAccessorySlotPlayer>().SlotCount;
+                Require(savedModdedSlots == actualModdedSlots,
+                    "modded accessory slots are included in Player save data");
+
+                using (var stream = new MemoryStream())
+                {
+                    using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
+                        _avatar.WriteAgentNetState(writer);
+
+                    stream.Position = 0;
+                    var networkRestored = new AgentPlayerAvatar();
+                    using (var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, true))
+                    {
+                        string rosterId = reader.ReadString();
+                        networkRestored.ReadAgentNetState(reader);
+                        Require(rosterId == networkRestored.Brain.Character.Id,
+                            "extended Player network snapshot keeps agent identity");
+                    }
+
+                    Require(networkRestored.armor[10].type == ItemID.Goggles &&
+                        networkRestored.dye[0].type == ItemID.RedDye,
+                        "Player vanity and dyes synchronize over network");
+                    Require(networkRestored.immune && networkRestored.immuneTime == 42 &&
+                        networkRestored.hurtCooldowns.Length > 0 &&
+                        networkRestored.hurtCooldowns[0] == 27,
+                        "Player immunity and cooldowns synchronize over network");
+                }
+            }
+            finally
+            {
+                _avatar.armor[10] = originalVanityHead;
+                _avatar.armor[13] = originalVanityAccessory;
+                _avatar.dye[0] = originalDye;
+                _avatar.miscEquips[0] = originalMiscEquip;
+                _avatar.miscDyes[0] = originalMiscDye;
+                if (_avatar.hideVisibleAccessory.Length > 0)
+                    _avatar.hideVisibleAccessory[0] = originalHidden;
+                if (BuffID.Poisoned < _avatar.buffImmune.Length)
+                    _avatar.buffImmune[BuffID.Poisoned] = originalBuffImmunity;
+                _avatar.immune = originalImmune;
+                _avatar.immuneTime = originalImmuneTime;
+                _avatar.potionDelay = originalPotionDelay;
+                _avatar.manaRegenDelay = originalManaRegenDelay;
+                Array.Copy(originalHurtCooldowns, _avatar.hurtCooldowns, originalHurtCooldowns.Length);
             }
         }
 
