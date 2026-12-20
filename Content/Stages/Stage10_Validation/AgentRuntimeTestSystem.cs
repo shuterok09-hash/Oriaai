@@ -128,6 +128,7 @@ namespace OriaAI.Content.Agents
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
                 TestWorldSaveCollection();
+                TestShallowLedgeMovementSimulation();
 
                 _startCenter = _avatar.Center;
                 _running = true;
@@ -174,6 +175,183 @@ namespace OriaAI.Content.Agents
                 _avatar.active;
             Require(slotStillOwned, "Player slot remains registered during simulation");
         }
+
+        private static void TestShallowLedgeMovementSimulation()
+        {
+            Type brainType = typeof(AgentBrain);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            MethodInfo runExploration = brainType.GetMethod("RunExplorationBrain", flags);
+            FieldInfo aiField = brainType.GetField("_ai", flags);
+            FieldInfo routeField = brainType.GetField("_navigationRoute", flags);
+            string[] stateFieldNames =
+            {
+                "_stuckTimer", "_navigationBlockedAttempts",
+                "_resourceSearchTimer", "_resourceSearchDirection", "_resourceTargetItemType",
+                "_caveSearchTimer", "_caveTargetDirection",
+                "_oreSearchTimer", "_oreTargetDirection", "_oreTargetItemType",
+                "_plannedGoalType", "_plannedGoalItemType", "_plannedTargetX", "_plannedTargetY",
+                "_navigationIndex", "_navigationRefreshTimer", "_navigationTargetX", "_navigationTargetY",
+                "_playerIntentVelocity", "_playerJumpRequested", "_playerDownRequested",
+                "_playerUpRequested", "_playerUseItemRequested", "_collideX", "_collideY",
+                "_playerPhysicalVelocity", "_hasNetworkPosition", "_lastNetworkPosition"
+            };
+            var stateFields = new Dictionary<string, FieldInfo>();
+            var oldState = new Dictionary<string, object>();
+            foreach (string fieldName in stateFieldNames)
+            {
+                FieldInfo field = brainType.GetField(fieldName, flags);
+                if (field == null)
+                    throw new MissingFieldException("AgentBrain", fieldName);
+                stateFields[fieldName] = field;
+            }
+
+            if (runExploration == null || aiField == null || routeField == null)
+                throw new MissingMemberException("AgentBrain shallow-ledge movement test members");
+
+            object brain = _avatar.Brain;
+            float[] ai = (float[])aiField.GetValue(brain);
+            float[] oldAi = (float[])ai.Clone();
+            var route = (List<Point>)routeField.GetValue(brain);
+            var oldRoute = new List<Point>(route);
+            foreach (KeyValuePair<string, FieldInfo> pair in stateFields)
+                oldState[pair.Key] = pair.Value.GetValue(brain);
+
+            int originX = Math.Max(20, Math.Min(Main.maxTilesX - 45, Main.spawnTileX + 70));
+            int feetY = Math.Max(15, Math.Min(Main.maxTilesY - 20, Main.spawnTileY - 8));
+            int leftEdge = originX - 12;
+            int rightEdge = originX + 36;
+            var snapshots = new List<TileSnapshot>();
+            for (int x = leftEdge - 2; x <= rightEdge + 2; x++)
+                for (int y = feetY - 5; y <= feetY + 7; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            Vector2 originalPosition = _avatar.position;
+            Vector2 originalVelocity = _avatar.velocity;
+            int originalDirection = _avatar.direction;
+            bool originalActive = _avatar.active;
+            bool originalDead = _avatar.dead;
+
+            Action<int, int> setSolidTile = (x, y) =>
+            {
+                Tile tile = Framing.GetTileSafely(x, y);
+                tile.HasTile = true;
+                tile.TileType = TileID.Dirt;
+                tile.TileFrameX = 0;
+                tile.TileFrameY = 0;
+                tile.Slope = SlopeType.Solid;
+                tile.IsHalfBlock = false;
+                tile.HasActuator = false;
+                tile.IsActuated = false;
+                tile.LiquidAmount = 0;
+            };
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                {
+                    Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+                    tile.HasTile = false;
+                    tile.LiquidAmount = 0;
+                    tile.RedWire = false;
+                    tile.BlueWire = false;
+                    tile.GreenWire = false;
+                    tile.YellowWire = false;
+                    tile.HasActuator = false;
+                    tile.IsActuated = false;
+                    tile.Slope = SlopeType.Solid;
+                    tile.IsHalfBlock = false;
+                }
+
+                // Build a corridor with a three-tile descent. The lower floor
+                // continues far enough that success requires walking past the ledge.
+                for (int x = leftEdge; x <= originX; x++)
+                    setSolidTile(x, feetY);
+                for (int x = originX + 1; x <= rightEdge; x++)
+                    setSolidTile(x, feetY + 3);
+
+                _avatar.position = new Vector2(
+                    (originX - 8) * 16f + 8f - _avatar.width * 0.5f,
+                    feetY * 16f - _avatar.height);
+                _avatar.velocity = Vector2.Zero;
+                _avatar.direction = 1;
+                _avatar.active = true;
+                _avatar.dead = false;
+
+                Array.Clear(ai, 0, ai.Length);
+                ai[1] = 1f;
+                ai[3] = 100000f;
+                stateFields["_stuckTimer"].SetValue(brain, 0);
+                stateFields["_navigationBlockedAttempts"].SetValue(brain, 0);
+                stateFields["_resourceSearchTimer"].SetValue(brain, 100000);
+                stateFields["_resourceSearchDirection"].SetValue(brain, 0);
+                stateFields["_resourceTargetItemType"].SetValue(brain, ItemID.None);
+                stateFields["_caveSearchTimer"].SetValue(brain, 100000);
+                stateFields["_caveTargetDirection"].SetValue(brain, 0);
+                stateFields["_oreSearchTimer"].SetValue(brain, 100000);
+                stateFields["_oreTargetDirection"].SetValue(brain, 0);
+                stateFields["_oreTargetItemType"].SetValue(brain, ItemID.None);
+                stateFields["_plannedGoalType"].SetValue(brain, AgentGoalType.ExploreWorld);
+                stateFields["_plannedGoalItemType"].SetValue(brain, ItemID.None);
+                stateFields["_plannedTargetX"].SetValue(brain, -1);
+                stateFields["_plannedTargetY"].SetValue(brain, -1);
+                stateFields["_navigationIndex"].SetValue(brain, 0);
+                stateFields["_navigationRefreshTimer"].SetValue(brain, 0);
+                stateFields["_navigationTargetX"].SetValue(brain, -1);
+                stateFields["_navigationTargetY"].SetValue(brain, -1);
+                stateFields["_playerJumpRequested"].SetValue(brain, false);
+                route.Clear();
+                WorldNavigationSystem.ClearHazardMemory();
+
+                float startCenterX = _avatar.Center.X;
+                int previousDirection = _avatar.direction;
+                int directionChanges = 0;
+                const int simulationTicks = 360;
+                for (int tick = 0; tick < simulationTicks; tick++)
+                {
+                    stateFields["_playerJumpRequested"].SetValue(brain, false);
+                    runExploration.Invoke(brain, null);
+                    _avatar.SetAgentControls(
+                        _avatar.Brain.PlayerIntentVelocity,
+                        _avatar.Brain.PlayerJumpRequested);
+                    _avatar.Update(_avatar.whoAmI);
+                    _avatar.Brain.PostPlayerUpdate();
+
+                    if (_avatar.direction != previousDirection)
+                    {
+                        directionChanges++;
+                        previousDirection = _avatar.direction;
+                    }
+                }
+
+                float finalTileX = _avatar.Center.X / 16f;
+                int finalFeetY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                Require(finalTileX > originX + 4 && directionChanges <= 1,
+                    "native Player movement crosses a three-tile ledge without left/right oscillation");
+                Require(finalFeetY >= feetY + 2 && finalFeetY <= feetY + 4 &&
+                    _avatar.Center.X > startCenterX,
+                    "native Player lands on the lower platform and keeps making forward progress");
+            }
+            finally
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+
+                _avatar.position = originalPosition;
+                _avatar.velocity = originalVelocity;
+                _avatar.direction = originalDirection;
+                _avatar.active = originalActive;
+                _avatar.dead = originalDead;
+                _avatar.SetAgentControls(Vector2.Zero, false);
+
+                Array.Copy(oldAi, ai, oldAi.Length);
+                foreach (KeyValuePair<string, FieldInfo> pair in stateFields)
+                    pair.Value.SetValue(brain, oldState[pair.Key]);
+                route.Clear();
+                route.AddRange(oldRoute);
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
 
         private static void TestPlayerControlMapping()
         {
