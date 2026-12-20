@@ -217,6 +217,8 @@ namespace OriaAI.Content.Agents
 
             if (_player.CaptureCharacterState(_character))
                 MarkStateDirty();
+            if (_player.CaptureExtendedPlayerState())
+                MarkStateDirty();
 
             int maximumLife = Math.Max(1, _player.statLifeMax2);
             int maximumMana = Math.Max(0, _player.statManaMax2);
@@ -1766,6 +1768,7 @@ namespace OriaAI.Content.Agents
                 ["playerMana"] = _player.statMana
             };
             SavePlayerBuffs(tag);
+            _player.SaveExtendedPlayerState(tag);
             return tag;
         }
 
@@ -1842,6 +1845,7 @@ namespace OriaAI.Content.Agents
             _player.dead = false;
             ApplyCharacterVitalsToPlayer();
             _player.SynchronizeCharacter(_character);
+            _player.LoadExtendedPlayerState(tag);
             MarkStateDirty();
         }
 
@@ -1871,6 +1875,7 @@ namespace OriaAI.Content.Agents
             writer.Write(_ai[3]);
             writer.Write(_grappleCooldown);
             WritePlayerBuffs(writer);
+            _player.WriteExtendedPlayerNetState(writer);
         }
 
         public void ReadNetState(BinaryReader reader)
@@ -1899,6 +1904,7 @@ namespace OriaAI.Content.Agents
             _ai[3] = reader.ReadSingle();
             _grappleCooldown = Math.Max(0, reader.ReadInt32());
             ReadPlayerBuffs(reader);
+            _player.ReadExtendedPlayerNetState(reader);
             _player.name = _character.Name;
             _player.active = !_isKnockedOut;
             _player.dead = false;
