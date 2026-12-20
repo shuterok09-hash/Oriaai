@@ -1031,7 +1031,7 @@ namespace OriaAI.Content.Agents
             var utilityTags = new UtilityAccessoryTags[7];
             long totalBaseScore = 0L;
 
-            for (int index = 0; index < itemTypes.Length; index++)
+            for (int index = 0; index < baseScores.Length; index++)
             {
                 int slot = index + 3;
                 int itemType = slot == replacementSlot
@@ -1050,12 +1050,12 @@ namespace OriaAI.Content.Agents
             }
 
             long synergyScore = 0L;
-            for (int left = 0; left < itemTypes.Length; left++)
+            for (int left = 0; left < baseScores.Length; left++)
             {
                 if (utilityTags[left] == UtilityAccessoryTags.None)
                     continue;
 
-                for (int right = left + 1; right < itemTypes.Length; right++)
+                for (int right = left + 1; right < baseScores.Length; right++)
                 {
                     if (utilityTags[right] == UtilityAccessoryTags.None)
                         continue;
