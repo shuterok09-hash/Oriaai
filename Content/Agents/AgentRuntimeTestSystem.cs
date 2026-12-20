@@ -104,6 +104,7 @@ namespace OriaAI.Content.Agents
                 TestDoorInteraction();
                 TestBuffLifecycle();
                 TestBuffPotionConsumption();
+                TestInventoryStateCapture();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
                 TestWorldSaveCollection();
@@ -199,19 +200,41 @@ namespace OriaAI.Content.Agents
             Tile tile = Framing.GetTileSafely(x, y);
             bool originalHasTile = tile.HasTile;
             ushort originalType = tile.TileType;
+            FieldInfo targetField = typeof(AgentBrain).GetField(
+                "_plannedTargetY", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo groundedField = typeof(AgentBrain).GetField(
+                "_collideY", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (targetField == null || groundedField == null)
+                throw new MissingFieldException("AgentBrain rope traversal test fields");
 
+            int originalTarget = (int)targetField.GetValue(_avatar.Brain);
+            bool originalGrounded = (bool)groundedField.GetValue(_avatar.Brain);
             try
             {
                 tile.HasTile = true;
                 tile.TileType = TileID.Rope;
-                bool detected = InvokeBrain<bool>("IsNearRope");
-                Require(detected, "rope detection");
+                Require(InvokeBrain<bool>("IsNearRope"), "rope detection");
+
+                // Attached climbers are not grounded; vertical intent must
+                // still follow the planned target height.
+                int currentY = (int)((_avatar.position.Y + _avatar.height) / 16f);
+                groundedField.SetValue(_avatar.Brain, false);
+                targetField.SetValue(_avatar.Brain, currentY - 5);
+                Require(InvokeBrain<int>("GetRopeTraversalDirection", currentY) == -1,
+                    "rope traversal chooses upward direction while airborne");
+                targetField.SetValue(_avatar.Brain, currentY + 5);
+                Require(InvokeBrain<int>("GetRopeTraversalDirection", currentY) == 1,
+                    "rope traversal chooses downward direction while airborne");
+                targetField.SetValue(_avatar.Brain, currentY);
+                Require(InvokeBrain<int>("GetRopeTraversalDirection", currentY) == 0,
+                    "rope traversal stops at target height");
             }
             finally
             {
                 tile.HasTile = originalHasTile;
-                if (originalHasTile)
-                    tile.TileType = originalType;
+                tile.TileType = originalType;
+                targetField.SetValue(_avatar.Brain, originalTarget);
+                groundedField.SetValue(_avatar.Brain, originalGrounded);
             }
         }
 
@@ -263,7 +286,9 @@ namespace OriaAI.Content.Agents
 
             try
             {
-                for (int y = doorY; y <= doorY + 3; y++)
+                // Vanilla PlaceDoor expects solid anchor tiles above and below
+                // the 3-tile door: j-2 and j+2. Here the door spans doorY..doorY+2.
+                for (int y = doorY - 1; y <= doorY + 2; y++)
                     snapshots.Add(CaptureTile(doorX, y));
 
                 for (int x = doorX - 1; x <= doorX + 1; x++)
@@ -276,6 +301,11 @@ namespace OriaAI.Content.Agents
                     tile.LiquidAmount = 0;
                 }
 
+                Tile ceiling = Framing.GetTileSafely(doorX, doorY - 1);
+                ceiling.HasTile = true;
+                ceiling.TileType = TileID.WoodBlock;
+                ceiling.LiquidAmount = 0;
+
                 for (int x = doorX - 1; x <= doorX + 1; x++)
                 {
                     Tile floor = Framing.GetTileSafely(x, doorY + 3);
@@ -284,7 +314,7 @@ namespace OriaAI.Content.Agents
                     floor.LiquidAmount = 0;
                 }
 
-                bool placed = WorldGen.PlaceDoor(doorX, doorY, TileID.ClosedDoor);
+                bool placed = WorldGen.PlaceDoor(doorX, doorY + 1, TileID.ClosedDoor);
                 Tile placedDoor = Framing.GetTileSafely(doorX, doorY);
                 if (!placed || !placedDoor.HasTile || !TileLoader.IsClosedDoor(placedDoor))
                 {
@@ -342,6 +372,28 @@ namespace OriaAI.Content.Agents
                 "personal buff potion is consumed");
             Require(Array.IndexOf(_avatar.buffType, BuffID.Swiftness) >= 0,
                 "personal buff potion applies its effect");
+        }
+
+        private static void TestInventoryStateCapture()
+        {
+            Item original = _avatar.inventory[0] == null
+                ? new Item()
+                : _avatar.inventory[0].Clone();
+
+            try
+            {
+                _avatar.inventory[0] = new Item(ItemID.Wood, 7);
+                bool changed = _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                AgentItemStack captured = _avatar.Brain.Character.GetInventorySlot(0);
+                Require(
+                    changed && captured.ItemType == ItemID.Wood && captured.Stack == 7,
+                    "runtime Player inventory changes are captured by the agent");
+            }
+            finally
+            {
+                _avatar.inventory[0] = original;
+                _avatar.CaptureCharacterState(_avatar.Brain.Character);
+            }
         }
 
         private static void TestMountActivation()
