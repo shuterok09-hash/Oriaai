@@ -558,6 +558,13 @@ namespace OriaAI.Content.Agents
             return GetEquipmentScore(itemType, equipmentSlot);
         }
 
+        public static long GetEquipmentScoreForSlot(int itemType, int equipmentSlot)
+        {
+            if (equipmentSlot < 0 || equipmentSlot >= EquipmentSlotCount)
+                return 0;
+            return GetEquipmentScore(itemType, equipmentSlot);
+        }
+
         private static long GetEquipmentScore(int itemType, int equipmentSlot)
         {
             if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount)
