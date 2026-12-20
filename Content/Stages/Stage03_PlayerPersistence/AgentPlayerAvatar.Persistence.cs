@@ -13,13 +13,20 @@ namespace OriaAI.Content.Agents
     /// <summary>Stage 3 extended Player-state save, load and network serialization.</summary>
     public sealed partial class AgentPlayerAvatar
     {
-        public bool CaptureExtendedPlayerState()
+        private Dictionary<Item, ulong> _extendedItemDataFingerprintCache =
+            new Dictionary<Item, ulong>();
+
+        public bool CaptureExtendedPlayerState(bool refreshItemDataFingerprints = false)
         {
+            bool refreshFingerprints = refreshItemDataFingerprints ||
+                Main.GameUpdateCount % 10UL == 0UL;
+            var currentFingerprints = new Dictionary<Item, ulong>();
+
             int hash = 17;
-            hash = AddItemArrayHash(hash, armor, 10);
-            hash = AddItemArrayHash(hash, dye, 0);
-            hash = AddItemArrayHash(hash, miscEquips, 0);
-            hash = AddItemArrayHash(hash, miscDyes, 0);
+            hash = AddItemArrayHash(hash, armor, 10, refreshFingerprints, currentFingerprints);
+            hash = AddItemArrayHash(hash, dye, 0, refreshFingerprints, currentFingerprints);
+            hash = AddItemArrayHash(hash, miscEquips, 0, refreshFingerprints, currentFingerprints);
+            hash = AddItemArrayHash(hash, miscDyes, 0, refreshFingerprints, currentFingerprints);
             hash = AddBoolArrayHash(hash, hideVisibleAccessory);
             hash = AddBoolArrayHash(hash, buffImmune);
             hash = unchecked(hash * 31 + (immune ? 1 : 0));
@@ -39,11 +46,13 @@ namespace OriaAI.Content.Agents
                     continue;
 
                 hash = unchecked(hash * 31 + (slot.FullName ?? string.Empty).GetHashCode());
-                hash = AddItemHash(hash, slot.FunctionalItem);
-                hash = AddItemHash(hash, slot.VanityItem);
-                hash = AddItemHash(hash, slot.DyeItem);
+                hash = AddItemHash(hash, slot.FunctionalItem, refreshFingerprints, currentFingerprints);
+                hash = AddItemHash(hash, slot.VanityItem, refreshFingerprints, currentFingerprints);
+                hash = AddItemHash(hash, slot.DyeItem, refreshFingerprints, currentFingerprints);
                 hash = unchecked(hash * 31 + (slot.HideVisuals ? 1 : 0));
             }
+
+            _extendedItemDataFingerprintCache = currentFingerprints;
 
             bool changed = !_hasExtendedStateHash || hash != _lastExtendedStateHash;
             _hasExtendedStateHash = true;
@@ -106,6 +115,7 @@ namespace OriaAI.Content.Agents
             }
 
             LoadModdedAccessorySlots(state);
+            _extendedItemDataFingerprintCache.Clear();
             _hasExtendedStateHash = false;
         }
 
@@ -195,6 +205,7 @@ namespace OriaAI.Content.Agents
                 }
             }
 
+            _extendedItemDataFingerprintCache.Clear();
             _hasExtendedStateHash = false;
         }
 
@@ -324,22 +335,47 @@ namespace OriaAI.Content.Agents
         }
 
 
-        private static int AddItemArrayHash(int hash, Item[] items, int startIndex)
+        private int AddItemArrayHash(
+            int hash, Item[] items, int startIndex, bool refreshItemDataFingerprints,
+            Dictionary<Item, ulong> currentFingerprints)
         {
             for (int i = Math.Max(0, startIndex); i < items.Length; i++)
-                hash = AddItemHash(hash, items[i]);
+                hash = AddItemHash(hash, items[i], refreshItemDataFingerprints, currentFingerprints);
             return hash;
         }
 
 
-        private static int AddItemHash(int hash, Item item)
+        private int AddItemHash(
+            int hash, Item item, bool refreshItemDataFingerprints,
+            Dictionary<Item, ulong> currentFingerprints)
         {
             if (item == null || item.IsAir)
                 return unchecked(hash * 31);
 
             hash = unchecked(hash * 31 + item.type);
             hash = unchecked(hash * 31 + item.stack);
-            return unchecked(hash * 31 + item.prefix);
+            hash = unchecked(hash * 31 + item.prefix);
+
+            // ItemIO fingerprints are restricted by AgentItemStack to supported
+            // non-combat, non-accessory items with per-entity mod state.
+            if (!AgentItemStack.CanPreserveItemData(item))
+                return hash;
+
+            ulong fingerprint;
+            if (!refreshItemDataFingerprints &&
+                _extendedItemDataFingerprintCache.TryGetValue(item, out fingerprint))
+            {
+                // Reuse the last serialized fingerprint between periodic refreshes.
+            }
+            else
+            {
+                fingerprint = AgentItemStack.CalculateItemDataFingerprint(item);
+            }
+
+            currentFingerprints[item] = fingerprint;
+            hash = unchecked(hash * 31 + (int)fingerprint);
+            hash = unchecked(hash * 31 + (int)(fingerprint >> 32));
+            return hash;
         }
 
 

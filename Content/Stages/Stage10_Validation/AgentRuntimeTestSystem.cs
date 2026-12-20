@@ -2174,10 +2174,23 @@ namespace OriaAI.Content.Agents
             try
             {
                 _avatar.armor[10] = new Item(ItemID.Goggles, 1);
+                _avatar.armor[10].GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 101;
                 _avatar.armor[13] = new Item(ItemID.LuckyHorseshoe, 1);
                 _avatar.dye[0] = new Item(ItemID.RedDye, 1);
+                _avatar.dye[0].GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 202;
                 _avatar.miscEquips[0] = new Item(ItemID.CompanionCube, 1);
+                _avatar.miscEquips[0].GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 303;
                 _avatar.miscDyes[0] = new Item(ItemID.RedDye, 1);
+                _avatar.miscDyes[0].GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 404;
+
+                // The serialized custom field changes without changing any scalar
+                // item identity. It must still dirty the extended Player snapshot.
+                _avatar.CaptureExtendedPlayerState(refreshItemDataFingerprints: true);
+                _avatar.armor[10].GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 111;
+                Require(_avatar.CaptureExtendedPlayerState(refreshItemDataFingerprints: true),
+                    "Player extended-state fingerprint detects per-item GlobalItem changes in vanity slots");
+                Require(!_avatar.CaptureExtendedPlayerState(refreshItemDataFingerprints: true),
+                    "Player extended-state fingerprint stays clean when cosmetic item data is unchanged");
                 if (_avatar.hideVisibleAccessory.Length > 0)
                     _avatar.hideVisibleAccessory[0] = true;
                 if (BuffID.Poisoned < _avatar.buffImmune.Length)
@@ -2202,6 +2215,22 @@ namespace OriaAI.Content.Agents
                 Require(restored.miscEquips[0].type == ItemID.CompanionCube &&
                     restored.miscDyes[0].type == ItemID.RedDye,
                     "Player misc equipment and dye save/load");
+
+                AgentRuntimeTestGlobalItem restoredVanityGlobal;
+                AgentRuntimeTestGlobalItem restoredDyeGlobal;
+                AgentRuntimeTestGlobalItem restoredMiscGlobal;
+                AgentRuntimeTestGlobalItem restoredMiscDyeGlobal;
+                bool cosmeticSaveDataPreserved =
+                    restored.armor[10].TryGetGlobalItem(out restoredVanityGlobal) &&
+                    restoredVanityGlobal.PersistenceMarker == 111 &&
+                    restored.dye[0].TryGetGlobalItem(out restoredDyeGlobal) &&
+                    restoredDyeGlobal.PersistenceMarker == 202 &&
+                    restored.miscEquips[0].TryGetGlobalItem(out restoredMiscGlobal) &&
+                    restoredMiscGlobal.PersistenceMarker == 303 &&
+                    restored.miscDyes[0].TryGetGlobalItem(out restoredMiscDyeGlobal) &&
+                    restoredMiscDyeGlobal.PersistenceMarker == 404;
+                Require(cosmeticSaveDataPreserved,
+                    "Player cosmetic ModItem/GlobalItem data survives world save/load");
                 Require(restored.hideVisibleAccessory.Length > 0 && restored.hideVisibleAccessory[0],
                     "Player accessory visibility save/load");
                 Require(BuffID.Poisoned < restored.buffImmune.Length &&
@@ -2238,6 +2267,23 @@ namespace OriaAI.Content.Agents
                     Require(networkRestored.armor[10].type == ItemID.Goggles &&
                         networkRestored.dye[0].type == ItemID.RedDye,
                         "Player vanity and dyes synchronize over network");
+
+                    AgentRuntimeTestGlobalItem networkVanityGlobal;
+                    AgentRuntimeTestGlobalItem networkDyeGlobal;
+                    AgentRuntimeTestGlobalItem networkMiscGlobal;
+                    AgentRuntimeTestGlobalItem networkMiscDyeGlobal;
+                    bool cosmeticNetworkDataPreserved =
+                        networkRestored.armor[10].TryGetGlobalItem(out networkVanityGlobal) &&
+                        networkVanityGlobal.PersistenceMarker == 111 &&
+                        networkRestored.dye[0].TryGetGlobalItem(out networkDyeGlobal) &&
+                        networkDyeGlobal.PersistenceMarker == 202 &&
+                        networkRestored.miscEquips[0].TryGetGlobalItem(out networkMiscGlobal) &&
+                        networkMiscGlobal.PersistenceMarker == 303 &&
+                        networkRestored.miscDyes[0].TryGetGlobalItem(out networkMiscDyeGlobal) &&
+                        networkMiscDyeGlobal.PersistenceMarker == 404;
+                    Require(cosmeticNetworkDataPreserved,
+                        "Player cosmetic ModItem/GlobalItem data synchronizes over network");
+
                     Require(networkRestored.immune && networkRestored.immuneTime == 42 &&
                         networkRestored.hurtCooldowns.Length > 0 &&
                         networkRestored.hurtCooldowns[0] == 27,
