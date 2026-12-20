@@ -533,7 +533,7 @@ namespace OriaAI.Content.Agents
                 !Collision.SolidCollision(respawn, _avatar.width, _avatar.height);
             bool safeRisk = insideWorld &&
                 WorldNavigationSystem.IsSafeLandingAt(tileX, feetY, _avatar);
-            Tile support = insideWorld ? Framing.GetTileSafely(tileX, feetY + 1) : Framing.GetTileSafely(0, 0);
+            Tile support = insideWorld ? Framing.GetTileSafely(tileX, feetY) : Framing.GetTileSafely(0, 0);
             bool stableSupport = support.HasUnactuatedTile &&
                 (Main.tileSolid[support.TileType] || Main.tileSolidTop[support.TileType]);
 
