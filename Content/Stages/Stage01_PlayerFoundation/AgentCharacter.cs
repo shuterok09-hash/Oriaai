@@ -872,49 +872,6 @@ namespace OriaAI.Content.Agents
         public long GetAccessoryLoadoutScore(int itemType) =>
             GetAccessoryLoadoutScoreForItem(itemType, PreferredCombatClass);
 
-        // Compare a candidate against the complete functional accessory loadout,
-        // not just the item currently occupying one slot. Matching-class pairs
-        // receive a modest synergy bonus without overwhelming item quality.
-        public long GetAccessoryReplacementUpgradeScore(int equipmentSlot, int candidateItemType)
-        {
-            if (equipmentSlot < 3 || equipmentSlot > 9 ||
-                candidateItemType <= ItemID.None || candidateItemType >= ItemLoader.ItemCount)
-                return 0;
-
-            long before = GetAccessoryLoadoutBuildScore(-1, ItemID.None);
-            long after = GetAccessoryLoadoutBuildScore(equipmentSlot, candidateItemType);
-            return after - before;
-        }
-
-        private long GetAccessoryLoadoutBuildScore(int overriddenSlot, int replacementItemType)
-        {
-            AgentCombatClass preferred = PreferredCombatClass;
-            var classes = new List<AgentCombatClass>();
-            long score = 0;
-            for (int slot = 3; slot <= 9; slot++)
-            {
-                int type = slot == overriddenSlot
-                    ? replacementItemType
-                    : _equipment[slot].ItemType;
-                if (type <= ItemID.None || type >= ItemLoader.ItemCount)
-                    continue;
-
-                score += GetAccessoryLoadoutScoreForItem(type, preferred);
-                AgentCombatClass itemClass = GetCombatClassForAccessory(ContentSamples.ItemsByType[type]);
-                if (itemClass != AgentCombatClass.Adaptive)
-                    classes.Add(itemClass);
-            }
-
-            // Reward useful same-archetype combinations (e.g. summon damage +
-            // minion capacity, or ranged scopes + quiver effects) conservatively.
-            for (int i = 0; i < classes.Count; i++)
-                for (int j = i + 1; j < classes.Count; j++)
-                    if (classes[i] == classes[j] && classes[i] == preferred)
-                        score += 25000L;
-
-            return score;
-        }
-
         public static long GetAccessoryLoadoutScoreForItem(
             int itemType, AgentCombatClass preferredCombatClass)
         {
@@ -955,42 +912,21 @@ namespace OriaAI.Content.Agents
                 case ItemID.WarriorEmblem:
                 case ItemID.MechanicalGlove:
                 case ItemID.FireGauntlet:
-                case ItemID.FeralClaws:
-                case ItemID.PowerGlove:
-                case ItemID.TitanGlove:
-                case ItemID.BerserkerGlove:
-                case ItemID.YoyoBag:
                     return AgentCombatClass.Melee;
 
                 case ItemID.RangerEmblem:
                 case ItemID.SniperScope:
-                case ItemID.RifleScope:
-                case ItemID.ReconScope:
                 case ItemID.MagicQuiver:
-                case ItemID.MoltenQuiver:
-                case ItemID.StalkersQuiver:
                     return AgentCombatClass.Ranged;
 
                 case ItemID.SorcererEmblem:
                 case ItemID.CelestialEmblem:
-                case ItemID.ManaFlower:
-                case ItemID.ManaCloak:
-                case ItemID.CelestialCuffs:
-                case ItemID.MagicCuffs:
-                case ItemID.ManaRegenerationBand:
-                case ItemID.ArcaneFlower:
-                case ItemID.MagnetFlower:
                     return AgentCombatClass.Magic;
 
                 case ItemID.SummonerEmblem:
                 case ItemID.PygmyNecklace:
                 case ItemID.NecromanticScroll:
                 case ItemID.PapyrusScarab:
-                case ItemID.HerculesBeetle:
-                case ItemID.ApprenticeScarf:
-                case ItemID.HuntressBuckler:
-                case ItemID.MonkBelt:
-                case ItemID.SquireShield:
                     return AgentCombatClass.Summon;
 
                 default:
@@ -1070,49 +1006,66 @@ namespace OriaAI.Content.Agents
             return GetEquipmentScore(itemType, equipmentSlot);
         }
 
-        private static readonly (int Head, int Body, int Legs)[] VanillaArmorSetBonuses =
+        private static readonly (int Head, int Body, int Legs, long BonusScore)[] VanillaArmorSetBonuses =
         {
-            (ItemID.ShadowHelmet, ItemID.ShadowScalemail, ItemID.ShadowGreaves),
-            (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves),
-            (ItemID.NecroHelmet, ItemID.NecroBreastplate, ItemID.NecroGreaves),
-            (ItemID.JungleHat, ItemID.JungleShirt, ItemID.JunglePants),
-            (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings),
-            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves),
-            (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings),
-            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants),
-            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants),
-            (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
-            (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
-            (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings),
-            (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings),
-            (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings),
-            (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings),
-            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings),
+            // Pre-Hardmode defensive and utility sets.
+            (ItemID.ShadowHelmet, ItemID.ShadowScalemail, ItemID.ShadowGreaves, 500000L),
+            (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves, 500000L),
+            (ItemID.NecroHelmet, ItemID.NecroBreastplate, ItemID.NecroGreaves, 500000L),
+            (ItemID.JungleHat, ItemID.JungleShirt, ItemID.JunglePants, 500000L),
+            (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings, 500000L),
+            (ItemID.CrimsonHelmet, ItemID.CrimsonScalemail, ItemID.CrimsonGreaves, 650000L),
+            (ItemID.BeeHeadgear, ItemID.BeeBreastplate, ItemID.BeeGreaves, 500000L),
+            (ItemID.ObsidianOutlawHat, ItemID.ObsidianLongcoat, ItemID.ObsidianPants, 500000L),
 
-            // Pre-hardmode and early hardmode class variants.
-            (ItemID.CrimsonHelmet, ItemID.CrimsonScalemail, ItemID.CrimsonGreaves),
-            (ItemID.BeeHeadgear, ItemID.BeeBreastplate, ItemID.BeeGreaves),
-            (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings),
-            (ItemID.SpiderMask, ItemID.SpiderBreastplate, ItemID.SpiderGreaves),
+            // Hardmode sets with multiple interchangeable headpieces.
+            (ItemID.CobaltHelmet, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 500000L),
+            (ItemID.CobaltMask, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 500000L),
+            (ItemID.CobaltHat, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 500000L),
+            (ItemID.PalladiumMask, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 800000L),
+            (ItemID.PalladiumHelmet, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 800000L),
+            (ItemID.PalladiumHeadgear, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 800000L),
+            (ItemID.MythrilHelmet, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 500000L),
+            (ItemID.MythrilHat, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 500000L),
+            (ItemID.MythrilHood, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 500000L),
+            (ItemID.OrichalcumMask, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 500000L),
+            (ItemID.OrichalcumHelmet, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 500000L),
+            (ItemID.OrichalcumHeadgear, ItemID.OrichalcumBreastplate, ItemID.OrichalcumLeggings, 500000L),
+            (ItemID.AdamantiteHelmet, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
+            (ItemID.AdamantiteMask, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
+            (ItemID.AdamantiteHeadgear, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
+            (ItemID.TitaniumHelmet, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 600000L),
+            (ItemID.TitaniumMask, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 600000L),
+            (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 600000L),
+            (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings, 600000L),
+            (ItemID.SpiderMask, ItemID.SpiderBreastplate, ItemID.SpiderGreaves, 500000L),
+            (ItemID.ForbiddenMask, ItemID.ForbiddenRobes, ItemID.ForbiddenTreads, 500000L),
 
-            // Cobalt, Mythril, Adamantite and Titanium have three class helmets.
-            (ItemID.CobaltHelmet, ItemID.CobaltBreastplate, ItemID.CobaltLeggings),
-            (ItemID.CobaltMask, ItemID.CobaltBreastplate, ItemID.CobaltLeggings),
-            (ItemID.CobaltHat, ItemID.CobaltBreastplate, ItemID.CobaltLeggings),
-            (ItemID.MythrilHelmet, ItemID.MythrilChainmail, ItemID.MythrilGreaves),
-            (ItemID.MythrilMask, ItemID.MythrilChainmail, ItemID.MythrilGreaves),
-            (ItemID.MythrilHood, ItemID.MythrilChainmail, ItemID.MythrilGreaves),
-            (ItemID.AdamantiteHelmet, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings),
-            (ItemID.AdamantiteMask, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings),
-            (ItemID.AdamantiteHeadgear, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings),
-            (ItemID.TitaniumHelmet, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings),
-            (ItemID.TitaniumMask, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings),
-            (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings),
+            // Chlorophyte offers four headpiece variants.
+            (ItemID.ChlorophyteMask, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 600000L),
+            (ItemID.ChlorophyteHelmet, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 600000L),
+            (ItemID.ChlorophyteHeadgear, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 600000L),
+            (ItemID.ChlorophyteVisor, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 600000L),
 
-            // Chlorophyte class variants.
-            (ItemID.ChlorophyteMask, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves),
-            (ItemID.ChlorophyteHelmet, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves),
-            (ItemID.ChlorophyteHeadgear, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves)
+            // Later progression sets.
+            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
+            (ItemID.HallowedHelmet, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
+            (ItemID.HallowedHeadgear, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
+            (ItemID.HallowedHood, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
+            (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings, 900000L),
+            (ItemID.BeetleHelmet, ItemID.BeetleScaleMail, ItemID.BeetleLeggings, 700000L),
+            (ItemID.BeetleHelmet, ItemID.BeetleShell, ItemID.BeetleLeggings, 1000000L),
+            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants, 650000L),
+            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants, 650000L),
+            (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
+            (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
+            (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
+            (ItemID.TikiMask, ItemID.TikiShirt, ItemID.TikiPants, 500000L),
+            (ItemID.SpookyHelmet, ItemID.SpookyBreastplate, ItemID.SpookyLeggings, 500000L),
+            (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings, 950000L),
+            (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings, 500000L),
+            (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings, 500000L),
+            (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings, 500000L)
         };
 
         public long GetArmorBuildUpgradeScore(int equipmentSlot, int candidateItemType)
@@ -1133,11 +1086,18 @@ namespace OriaAI.Content.Agents
                 legType >= ItemLoader.ItemCount)
                 return false;
 
-            foreach ((int head, int body, int legs) in VanillaArmorSetBonuses)
+            foreach ((int head, int body, int legs, long bonusScore) in VanillaArmorSetBonuses)
             {
                 if (headType == head && bodyType == body && legType == legs)
                     return true;
             }
+
+            // Ancient Shadow armor pieces are interchangeable with their modern
+            // counterparts and still complete the same vanilla set.
+            if ((headType == ItemID.ShadowHelmet || headType == ItemID.AncientShadowHelmet) &&
+                (bodyType == ItemID.ShadowScalemail || bodyType == ItemID.AncientShadowScalemail) &&
+                (legType == ItemID.ShadowGreaves || legType == ItemID.AncientShadowGreaves))
+                return true;
 
             Item headItem = ContentSamples.ItemsByType[headType];
             Item bodyItem = ContentSamples.ItemsByType[bodyType];
@@ -1159,6 +1119,23 @@ namespace OriaAI.Content.Agents
             return false;
         }
 
+        private static long GetVanillaArmorSetBonusScore(
+            int headType, int bodyType, int legType)
+        {
+            foreach ((int head, int body, int legs, long bonusScore) in VanillaArmorSetBonuses)
+            {
+                if (headType == head && bodyType == body && legType == legs)
+                    return bonusScore;
+            }
+
+            if ((headType == ItemID.ShadowHelmet || headType == ItemID.AncientShadowHelmet) &&
+                (bodyType == ItemID.ShadowScalemail || bodyType == ItemID.AncientShadowScalemail) &&
+                (legType == ItemID.ShadowGreaves || legType == ItemID.AncientShadowGreaves))
+                return 500000L;
+
+            return 0L;
+        }
+
         private long GetArmorBuildScore(int overriddenSlot, int replacementItemType)
         {
             int headType = overriddenSlot == 0 ? replacementItemType : _equipment[0].ItemType;
@@ -1169,7 +1146,11 @@ namespace OriaAI.Content.Agents
                 GetEquipmentScore(bodyType, 1) +
                 GetEquipmentScore(legType, 2);
 
-            if (HasCompleteArmorSetBonus(headType, bodyType, legType))
+            long vanillaSetBonusScore =
+                GetVanillaArmorSetBonusScore(headType, bodyType, legType);
+            if (vanillaSetBonusScore > 0)
+                score += vanillaSetBonusScore;
+            else if (HasCompleteArmorSetBonus(headType, bodyType, legType))
                 score += 500000L;
 
             return score;
