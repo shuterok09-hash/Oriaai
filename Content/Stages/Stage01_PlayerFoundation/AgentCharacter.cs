@@ -1006,7 +1006,7 @@ namespace OriaAI.Content.Agents
             return GetEquipmentScore(itemType, equipmentSlot);
         }
 
-        private static readonly (int Head, int Body, int Legs, long BonusScore)[] VanillaArmorSetBonuses =
+        private static readonly (int Head, int Body, int Legs, long BonusScore)[] BaseVanillaArmorSetBonuses =
         {
             // Early-game wood sets all gain their small full-set defense bonus.
             (ItemID.WoodHelmet, ItemID.WoodBreastplate, ItemID.WoodGreaves, 500000L),
@@ -1073,6 +1073,167 @@ namespace OriaAI.Content.Agents
             (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings, 500000L),
             (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings, 500000L)
         };
+
+        // Additional vanilla-only combinations are resolved by ItemID field name.
+        // This keeps this catalog tolerant of a content ID absent from an older
+        // Terraria/tModLoader branch while avoiding magic numeric item IDs.
+        private static readonly (int Head, int Body, int Legs, long BonusScore)[] VanillaArmorSetBonuses =
+            CreateVanillaArmorSetBonuses();
+
+        private static (int Head, int Body, int Legs, long BonusScore)[] CreateVanillaArmorSetBonuses()
+        {
+            var sets = new List<(int Head, int Body, int Legs, long BonusScore)>(
+                BaseVanillaArmorSetBonuses);
+
+            // Early wood tiers and their matching defensive pieces.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "RichMahoganyHelmet" },
+                new[] { "RichMahoganyBreastplate" },
+                new[] { "RichMahoganyGreaves" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "PalmWoodHelmet" },
+                new[] { "PalmWoodBreastplate" },
+                new[] { "PalmWoodGreaves" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "PearlwoodHelmet" },
+                new[] { "PearlwoodBreastplate" },
+                new[] { "PearlwoodGreaves" }, 400000L);
+
+            // Early ore armor. Ancient Iron/Gold helmets belong to their
+            // corresponding normal armor family.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "CopperHelmet" }, new[] { "CopperChainmail" },
+                new[] { "CopperGreaves" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "TinHelmet" }, new[] { "TinChainmail" },
+                new[] { "TinGreaves" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "IronHelmet", "AncientIronHelmet" }, new[] { "IronChainmail" },
+                new[] { "IronGreaves" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "LeadHelmet" }, new[] { "LeadChainmail" },
+                new[] { "LeadGreaves" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "SilverHelmet" }, new[] { "SilverChainmail" },
+                new[] { "SilverGreaves" }, 400000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "TungstenHelmet" }, new[] { "TungstenChainmail" },
+                new[] { "TungstenGreaves" }, 400000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "GoldHelmet", "AncientGoldHelmet" }, new[] { "GoldChainmail" },
+                new[] { "GoldGreaves" }, 450000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "PlatinumHelmet" }, new[] { "PlatinumChainmail" },
+                new[] { "PlatinumGreaves" }, 450000L);
+
+            // Other pre-Hardmode defensive sets.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "CactusHelmet" }, new[] { "CactusBreastplate" },
+                new[] { "CactusLeggings" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "PumpkinHelmet" }, new[] { "PumpkinBreastplate" },
+                new[] { "PumpkinLeggings" }, 350000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "FossilHelm" }, new[] { "FossilShirt" },
+                new[] { "FossilPants" }, 500000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "NinjaHood" }, new[] { "NinjaShirt" },
+                new[] { "NinjaPants" }, 500000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "GladiatorHelmet" }, new[] { "GladiatorBreastplate" },
+                new[] { "GladiatorLeggings" }, 700000L);
+
+            // Ancient Cobalt is a complete alternate armor family. Ancient
+            // Necro headgear is interchangeable with the standard Necro set.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "AncientCobaltHelmet" },
+                new[] { "AncientCobaltBreastplate" },
+                new[] { "AncientCobaltLeggings" }, 550000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "NecroHelmet", "AncientNecroHelmet" },
+                new[] { "NecroBreastplate" },
+                new[] { "NecroGreaves" }, 500000L);
+
+            // Hallowed armor has normal and Ancient variants of each piece.
+            AddVanillaArmorSetFamily(sets,
+                new[]
+                {
+                    "HallowedMask", "HallowedHelmet", "HallowedHeadgear", "HallowedHood",
+                    "AncientHallowedMask", "AncientHallowedHelmet",
+                    "AncientHallowedHeadgear", "AncientHallowedHood"
+                },
+                new[] { "HallowedPlateMail", "AncientHallowedPlateMail" },
+                new[] { "HallowedGreaves", "AncientHallowedGreaves" }, 750000L);
+
+            // Old One's Army armor can use either visual tier for each slot.
+            AddVanillaArmorSetFamily(sets,
+                new[] { "ApprenticeHat", "ApprenticeAltHead" },
+                new[] { "ApprenticeRobe", "ApprenticeAltShirt" },
+                new[] { "ApprenticeTrousers", "ApprenticeAltPants" }, 600000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "HuntressWig", "HuntressAltHead" },
+                new[] { "HuntressJerkin", "HuntressAltShirt" },
+                new[] { "HuntressPants", "HuntressAltPants" }, 600000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "MonkBrows", "MonkAltHead" },
+                new[] { "MonkShirt", "MonkAltShirt" },
+                new[] { "MonkPants", "MonkAltPants" }, 600000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "SquireGreatHelm", "SquireAltHead" },
+                new[] { "SquirePlating", "SquireAltShirt" },
+                new[] { "SquireGreaves", "SquireAltPants" }, 600000L);
+
+            return sets.ToArray();
+        }
+
+        private static void AddVanillaArmorSetFamily(
+            List<(int Head, int Body, int Legs, long BonusScore)> sets,
+            string[] headNames, string[] bodyNames, string[] legNames, long bonusScore)
+        {
+            foreach (string headName in headNames)
+            {
+                int headType = GetVanillaItemType(headName);
+                if (headType <= ItemID.None)
+                    continue;
+
+                foreach (string bodyName in bodyNames)
+                {
+                    int bodyType = GetVanillaItemType(bodyName);
+                    if (bodyType <= ItemID.None)
+                        continue;
+
+                    foreach (string legName in legNames)
+                    {
+                        int legType = GetVanillaItemType(legName);
+                        if (legType <= ItemID.None)
+                            continue;
+
+                        sets.Add((headType, bodyType, legType, bonusScore));
+                    }
+                }
+            }
+        }
+
+        private static int GetVanillaItemType(string itemIdFieldName)
+        {
+            if (string.IsNullOrEmpty(itemIdFieldName))
+                return ItemID.None;
+
+            var field = typeof(ItemID).GetField(
+                itemIdFieldName,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            if (field == null || !field.IsLiteral)
+                return ItemID.None;
+
+            try
+            {
+                return Convert.ToInt32(field.GetRawConstantValue());
+            }
+            catch
+            {
+                return ItemID.None;
+            }
+        }
 
         public long GetArmorBuildUpgradeScore(int equipmentSlot, int candidateItemType)
         {

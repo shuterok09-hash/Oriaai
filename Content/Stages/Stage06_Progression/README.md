@@ -11,7 +11,7 @@
 - Exact inventory adds are all-or-nothing and restore inventory/counters on an unexpected partial add.
 - Batch crafting scales every ingredient reservation before mutation, reports the complete material deficit, and propagates inventory/hook failures instead of hiding them as an unavailable recipe.
 - Existing upgrade planning selects the next pickaxe tier and expands recipe dependencies toward gatherable materials.
-- The goal planner compares head/body/leg armor as one defensive build, recognizes documented vanilla set combinations (including alternate helmet and chest pieces, interchangeable Ancient Shadow pieces, mixed Snow/Pink Snow pieces and early wood sets), and assigns a conservative per-set preservation value; defensive effects such as healing, damage avoidance and damage reduction receive a higher heuristic weight. This is a prioritization model, not a live simulation of every armor tooltip effect. Modded set hooks remain supported but are not required for vanilla play.
+- The goal planner compares head/body/leg armor as one defensive build. The vanilla set registry covers early wood/ore tiers, Ancient Iron/Gold/Cobalt/Necro/Shadow variants, pre-Hardmode utility/defense sets, Hardmode ore tiers, alternate Hallowed pieces, Old One's Army armor variants, lunar sets, mixed Snow/Pink Snow pieces and the two Beetle chest configurations. It assigns per-set preservation weights; this is a prioritization heuristic, not a live simulation of every armor tooltip effect. Modded set hooks remain optional and are not required for vanilla play.
 - All progression recipe plans—mining tools, armor, accessories and weapons—evaluate live recipes in execution order and share recipe availability/conditions, inventory-aware ingredient-group alternatives and ConsumeIngredient hooks with the crafting executor.
 - Accessory planning and auto-equipment score class-aligned items against the agent's current combat specialization and honor vanilla accessory slot/pair compatibility.
 - Accessory equipment checks the current tModLoader CanEquipAccessory and bidirectional CanAccessoryBeEquippedWith hooks, so slot restrictions and incompatible accessory pairs are respected.
@@ -31,7 +31,7 @@ The dedicated-server suite covers native per-item stack caps (including non-stac
 
 ## Remaining Stage 6 work
 
-- Continue expanding vanilla armor-set coverage where class variants or alternate pieces are not represented.
+- Review the vanilla armor-set registry against any additional version-specific armor pieces and refine preservation weights from in-game feedback.
 - Continue expanding accessory-affinity metadata and refine pair-synergy weights from gameplay feedback.
 - Extend the non-combat recipe planner to more condition-specific defensive armor and mining-tool progression paths.
 - Extend full item-instance persistence to additional item categories with dedicated runtime validation; the current ItemIO slice intentionally covers non-combat items with per-item ModItem/GlobalItem data.
