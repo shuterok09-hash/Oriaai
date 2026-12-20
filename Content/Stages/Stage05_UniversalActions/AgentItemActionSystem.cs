@@ -90,7 +90,15 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
 
         internal static void RegisterBuiltInHandlers()
         {
-            ClearHandlers();
+            // Another mod may register its adapter before this ModSystem is loaded.
+            // Replace only our own built-ins so third-party handlers survive regardless
+            // of mod load order. Each external mod unregisters its own stable IDs.
+            UnregisterHandler("oriaai.vanilla.place-crafting-station");
+            UnregisterHandler("oriaai.vanilla.place-torch");
+            UnregisterHandler("oriaai.vanilla.place-furniture");
+            UnregisterHandler("oriaai.vanilla.place-platform");
+            UnregisterHandler("oriaai.vanilla.place-solid-block");
+            UnregisterHandler("oriaai.vanilla.place-wall");
             RegisterHandler(new AgentVanillaCraftingStationPlacementHandler());
             RegisterHandler(new AgentVanillaTorchPlacementHandler());
             RegisterHandler(new AgentVanillaFurniturePlacementHandler());

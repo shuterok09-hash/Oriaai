@@ -213,6 +213,8 @@ $checks = @(
     @{ Name = 'runtime test checks extended state network sync'; Text = $runtimeTestSystem; Pattern = 'Player vanity and dyes synchronize over network|Player immunity and cooldowns synchronize over network' },
     @{ Name = 'runtime test checks agent world persistence'; Text = $runtimeTestSystem; Pattern = 'world roster contains registered agent' },
     @{ Name = 'runtime test checks Stage 5 action handler registration and priority dispatch'; Text = $runtimeTestSystem; Pattern = 'Stage 5 item action handler registration|Stage 5 action dispatch chooses highest priority handler' },
+    @{ Name = 'Stage 5 built-in registration preserves third-party handlers'; Text = $actionSystem; Pattern = 'UnregisterHandler\("oriaai\.vanilla\.place-crafting-station"\)|UnregisterHandler\("oriaai\.vanilla\.place-wall"\)' },
+    @{ Name = 'runtime test checks third-party adapter registration survives built-in setup'; Text = $runtimeTestSystem; Pattern = 'accepts an adapter registered by another mod|preserves an earlier third-party adapter|dispatches an external adapter|lets an external mod unregister its own adapter' },
     @{ Name = 'runtime test checks vanilla block, wall and multi-tile safety'; Text = $runtimeTestSystem; Pattern = 'Stage 5 places a vanilla solid block|Stage 5 places a vanilla wall|does not route multi-tile furniture' },
     @{ Name = 'runtime test removes its temporary agent'; Text = $playerWorld; Pattern = 'public static bool RemoveAgent' },
     @{ Name = 'runtime test restores world tiles after door test'; Text = $runtimeTestSystem; Pattern = 'RestoreTile|TileSnapshot' },

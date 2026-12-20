@@ -13,3 +13,62 @@ Implemented vanilla adapters:
 Arbitrary containers, doors, mechanisms, traps, modded tiles and unreviewed multi-tile objects remain unsupported and need dedicated adapters and regression fixtures.
 
 Fishing is deliberately not simulated by the dedicated server. tModLoader marks important fishing hooks such as ModifyFishingAttempt and CanConsumeBait as local-client-only, and player-owned projectile creation must run on the client that owns the source. A synthetic agent Player is not Main.myPlayer; fabricating that identity or rolling fish drops on the server would bypass vanilla/modded hooks and create incorrect multiplayer behavior. Fishing needs a separate owner-client protocol or supported tModLoader adapter before it can be enabled safely.
+
+## Third-party adapter integration
+
+Register an adapter from the dependent mod's `ModSystem`, and unregister the same stable ID from `Unload`. The built-in registry only replaces OriaAI-owned IDs; it does not clear external registrations during initialization.
+
+Example shape for a consumable mod item that grants a modded buff:
+
+```csharp
+public sealed class ExampleActionSystem : ModSystem
+{
+    private const string HandlerId = "examplemod.items.grant-agent-buff";
+
+    public override void PostSetupContent()
+    {
+        AgentItemActionSystem.RegisterHandler(new ExampleBuffHandler());
+    }
+
+    public override void Unload()
+    {
+        AgentItemActionSystem.UnregisterHandler(HandlerId);
+    }
+
+    private sealed class ExampleBuffHandler : IAgentItemActionHandler
+    {
+        public string Id => HandlerId;
+        public int Priority => 200;
+
+        public bool CanExecute(AgentActionContext context) =>
+            context != null &&
+            context.Item != null &&
+            !context.Item.IsAir &&
+            context.Item.consumable &&
+            context.Item.type == ModContent.ItemType<ExampleBuffItem>();
+
+        public AgentActionResult Execute(AgentActionContext context)
+        {
+            if (Main.netMode == NetmodeID.MultiplayerClient)
+                return AgentActionResult.Rejected("Agent actions are server-authoritative.");
+
+            context.Player.AddBuff(
+                ModContent.BuffType<ExampleBuff>(), 60 * 60, quiet: true);
+
+            Item item = context.Item;
+            if (ItemLoader.ConsumeItem(item, context.Player))
+            {
+                ItemLoader.OnConsumeItem(item, context.Player);
+                item.stack--;
+                if (item.stack <= 0)
+                    item.TurnToAir();
+            }
+
+            context.Avatar.CaptureCharacterState(context.Character);
+            return AgentActionResult.Success("Applied the example mod buff.");
+        }
+    }
+}
+```
+
+The example is intentionally limited to an item action that changes the agent's own Player state. World-changing adapters must additionally validate target bounds, interaction range, collision/anchors and tile/entity state, verify the world mutation before consuming the item, and synchronize the affected world area on the server. Use `Unsupported` when an item is not yours; use `Rejected` for a supported item with an invalid target. Do not call local-client-only hooks or mutate `Main.myPlayer`.

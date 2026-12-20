@@ -989,11 +989,30 @@ namespace OriaAI.Content.Agents
                 Require(AgentItemActionSystem.UnregisterHandler(highId) &&
                     AgentItemActionSystem.UnregisterHandler(lowId),
                     "Stage 5 action handlers can be unregistered");
+
+                const string externalId = "samplemod.runtime-test.wood";
+                var external = new RuntimeWoodActionHandler(externalId, 500);
+                Require(AgentItemActionSystem.RegisterHandler(external),
+                    "Stage 5 accepts an adapter registered by another mod");
+                AgentItemActionSystem.RegisterBuiltInHandlers();
+                Require(AgentItemActionSystem.HandlerCount == 7,
+                    "Stage 5 built-in registration preserves an earlier third-party adapter without duplicates");
+
+                RuntimeWoodActionHandler.LastExecutedId = null;
+                AgentActionResult externalResult = AgentItemActionSystem.TryExecute(
+                    _avatar, 0, 789, 321);
+                Require(externalResult.Succeeded &&
+                    externalResult.HandlerId == externalId &&
+                    RuntimeWoodActionHandler.LastExecutedId == externalId,
+                    "Stage 5 dispatches an external adapter after built-in initialization");
+                Require(AgentItemActionSystem.UnregisterHandler(externalId),
+                    "Stage 5 lets an external mod unregister its own adapter");
             }
             finally
             {
                 AgentItemActionSystem.UnregisterHandler(highId);
                 AgentItemActionSystem.UnregisterHandler(lowId);
+                AgentItemActionSystem.UnregisterHandler("samplemod.runtime-test.wood");
                 _avatar.inventory[0] = original;
                 _avatar.CaptureCharacterState(_avatar.Brain.Character);
                 RuntimeWoodActionHandler.LastExecutedId = null;
