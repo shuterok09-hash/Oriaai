@@ -111,6 +111,7 @@ namespace OriaAI.Content.Agents
                 TestMovingProjectileRiskAssessment();
                 TestDamageInvalidatesRoute();
                 TestSafeRespawnSelection();
+                TestShallowDropTraversal();
                 TestNavigationRetryThrottle();
                 TestDoorInteraction();
                 TestBuffLifecycle();
@@ -739,6 +740,106 @@ namespace OriaAI.Content.Agents
             Require(stableSupport,
                 "respawn search chooses an active solid landing support");
         }
+
+        private static void TestShallowDropTraversal()
+        {
+            MethodInfo safeDropMethod = typeof(AgentBrain).GetMethod(
+                "HasSafeDropAhead", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (safeDropMethod == null)
+                throw new MissingMethodException(typeof(AgentBrain).FullName, "HasSafeDropAhead");
+
+            int originX = Math.Max(10, Math.Min(Main.maxTilesX - 10, Main.spawnTileX + 40));
+            int feetY = Math.Max(10, Math.Min(Main.maxTilesY - 25, Main.spawnTileY));
+            int targetX = originX + 1;
+            var snapshots = new List<TileSnapshot>();
+            for (int x = originX - 3; x <= originX + 3; x++)
+                for (int y = feetY - 4; y <= feetY + 21; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            Vector2 originalPosition = _avatar.position;
+            Vector2 originalVelocity = _avatar.velocity;
+            int originalDirection = _avatar.direction;
+
+            Action<int, int> setSolidTile = (x, y) =>
+            {
+                Tile tile = Framing.GetTileSafely(x, y);
+                tile.HasTile = true;
+                tile.TileType = TileID.Dirt;
+                tile.TileFrameX = 0;
+                tile.TileFrameY = 0;
+                tile.Slope = SlopeType.Solid;
+                tile.IsHalfBlock = false;
+                tile.HasActuator = false;
+                tile.IsActuated = false;
+                tile.LiquidAmount = 0;
+            };
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                {
+                    Tile tile = Framing.GetTileSafely(snapshot.X, snapshot.Y);
+                    tile.HasTile = false;
+                    tile.LiquidAmount = 0;
+                    tile.RedWire = false;
+                    tile.BlueWire = false;
+                    tile.GreenWire = false;
+                    tile.YellowWire = false;
+                    tile.HasActuator = false;
+                    tile.IsActuated = false;
+                    tile.Slope = SlopeType.Solid;
+                    tile.IsHalfBlock = false;
+                }
+
+                // Keep one supporting block directly behind the edge. The
+                // descent check must not mistake that trailing support for a wall.
+                for (int x = originX - 2; x <= originX; x++)
+                    setSolidTile(x, feetY);
+
+                _avatar.position = new Vector2(
+                    originX * 16f + 8f - _avatar.width * 0.5f,
+                    feetY * 16f - _avatar.height);
+                _avatar.velocity = Vector2.Zero;
+                _avatar.direction = 1;
+                WorldNavigationSystem.ClearHazardMemory();
+
+                for (int drop = 1; drop <= 3; drop++)
+                {
+                    setSolidTile(targetX, feetY + drop);
+                    bool accepted = (bool)safeDropMethod.Invoke(_avatar.Brain, new object[] { 1 });
+                    Require(accepted,
+                        "local navigation accepts a safe " + drop +
+                        "-tile descent instead of reversing at a shallow ledge");
+                    Framing.GetTileSafely(targetX, feetY + drop).HasTile = false;
+                }
+
+                // An obstruction in the landing corridor must still reject the drop.
+                setSolidTile(targetX + 1, feetY + 1);
+                setSolidTile(targetX, feetY + 3);
+                bool blockedAccepted = (bool)safeDropMethod.Invoke(_avatar.Brain, new object[] { 1 });
+                Require(!blockedAccepted,
+                    "local navigation rejects a shallow descent with a blocked landing corridor");
+
+                Framing.GetTileSafely(targetX + 1, feetY + 1).HasTile = false;
+                Framing.GetTileSafely(targetX, feetY + 3).HasTile = false;
+
+                // A landing beyond the configured maximum depth remains disallowed.
+                setSolidTile(targetX, feetY + 19);
+                bool deepDropAccepted = (bool)safeDropMethod.Invoke(_avatar.Brain, new object[] { 1 });
+                Require(!deepDropAccepted,
+                    "local navigation keeps the maximum safe-drop depth limit");
+            }
+            finally
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+                _avatar.position = originalPosition;
+                _avatar.velocity = originalVelocity;
+                _avatar.direction = originalDirection;
+                WorldNavigationSystem.ClearHazardMemory();
+            }
+        }
+
 
         private static void TestNavigationRetryThrottle()
         {
