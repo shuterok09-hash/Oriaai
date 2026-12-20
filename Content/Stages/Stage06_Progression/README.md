@@ -17,10 +17,14 @@
 - Weapon selection compares approximate damage per attack interval, requires compatible ammunition for ammo-dependent weapons, and excludes mana weapons the agent cannot currently use. Auto-equipment leaves unavailable ammo/mana weapons in inventory until their resource requirement is met.
 - A lightweight combat specialization is derived from the currently usable equipped weapon (or the strongest usable weapon before one is equipped). Matching-class weapons receive a modest affinity in weapon selection and auto-equipment; the preference is derived at runtime and adds no save/network fields.
 - The progression planner now evaluates live craftable weapon recipes against the current usable weapon, using the same class-aware score and filtering out weapons whose ammo or mana requirements cannot currently be met. It gathers missing materials or crafts the upgrade through the agent's own inventory.
+- The agent character model now retains full `ItemIO` data for non-combat inventory/equipment items that have per-item `ModItem` or `GlobalItem` state. The compact type/stack/prefix record remains as a compatibility fallback, while additional item tags preserve custom instance data across world saves.
+- Non-combat item data is included in agent network snapshots. A serialized-data fingerprint detects changes to custom per-entity item state even when type, stack and prefix remain unchanged, so the roster snapshot is marked dirty only when the item data actually changes.
+- Recipe results are added using the final post-hook `Item` instance, preserving supported non-combat `ModItem`/`GlobalItem` data rather than reducing the output immediately to type, stack and prefix.
+- Legacy world saves using schema v4 continue to load their compact inventory/equipment records; unavailable content or failed item-data deserialization falls back to the stored scalar identity without discarding the slot.
 
 ## Runtime validation
 
-The dedicated-server suite covers native per-item stack caps (including non-stackable armor), combined matching-stack/empty-slot capacity, exact-add rollback, output-full rejection without ingredient loss, successful single- and multi-batch Work Bench crafting, accurate multi-batch material deficits, stronger-armor selection, resource-aware weapon choice, vanilla melee/ranged/magic class inference, class-affinity scoring, armor-upgrade gathering and live-recipe accessory-upgrade goals.
+The dedicated-server suite covers native per-item stack caps (including non-stackable armor), combined matching-stack/empty-slot capacity, exact-add rollback, output-full rejection without ingredient loss, successful single- and multi-batch Work Bench crafting, accurate multi-batch material deficits, stronger-armor selection, resource-aware weapon choice, vanilla melee/ranged/magic class inference, class-affinity scoring, armor-upgrade gathering and live-recipe accessory-upgrade goals. It also verifies non-combat per-entity `GlobalItem` data through world save/load and network snapshots, change detection when custom data changes in place, item-aware exact-add, and compatibility with v4 scalar saves.
 
 ## Remaining Stage 6 work
 
