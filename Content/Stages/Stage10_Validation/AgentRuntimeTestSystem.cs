@@ -1808,33 +1808,20 @@ namespace OriaAI.Content.Agents
             int clonedMarker = clonedCraftedItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker;
             Require(clonedMarker == 2468,
                 "Stage 6 Item.Clone retains per-entity GlobalItem data");
-            var craftedInventory = new AgentCharacter("Stage 6 crafted mod item fixture");
+            var craftedInventory = new AgentCharacter();
             Require(craftedInventory.TryAddItemExact(craftedItem),
                 "Stage 6 exact-add accepts a complete modded Item instance");
-            AgentItemStack storedCraftStack = craftedInventory.GetInventorySlot(0);
+            int craftedItemSlot = craftedInventory.FindInventorySlot(ItemID.Mushroom);
+            Require(craftedItemSlot >= 0,
+                "Stage 6 exact-add places the modded item in the agent inventory");
+            AgentItemStack storedCraftStack = craftedInventory.GetInventorySlot(craftedItemSlot);
             Item storedCraftOutput = storedCraftStack.CreateItem();
-            int storedMarker = 0;
-            bool storedGlobalPresent = false;
+            AgentRuntimeTestGlobalItem storedGlobal = null;
             if (storedCraftOutput != null && !storedCraftOutput.IsAir)
-            {
-                foreach (GlobalItem global in storedCraftOutput.Globals)
-                {
-                    if (global is AgentRuntimeTestGlobalItem testGlobal)
-                    {
-                        storedGlobalPresent = true;
-                        storedMarker = testGlobal.PersistenceMarker;
-                        break;
-                    }
-                }
-            }
-            Console.WriteLine("ORIAAI_GAMETEST_INFO: exact-add itemData=" +
-                (storedCraftStack.ItemData != null) +
-                " type=" + storedCraftOutput?.type +
-                " globals=" + storedGlobalPresent +
-                " marker=" + storedMarker +
-                " preserve=" + AgentItemStack.CanPreserveItemData(storedCraftOutput));
+                storedCraftOutput.TryGetGlobalItem(out storedGlobal);
+
             Require(storedCraftOutput != null && storedCraftOutput.stack == 2 &&
-                storedGlobalPresent && storedMarker == 2468,
+                storedGlobal != null && storedGlobal.PersistenceMarker == 2468,
                 "Stage 6 exact-add retains post-hook GlobalItem data");
 
             var legacy = new TagCompound
