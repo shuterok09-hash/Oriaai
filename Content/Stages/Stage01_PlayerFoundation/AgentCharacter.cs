@@ -50,14 +50,110 @@ namespace OriaAI.Content.Agents
         public int Stack;
         public byte Prefix;
 
+        // Only non-combat items with per-item mod data are retained as full
+        // Item instances. Combat items keep the legacy scalar representation.
+        public Item ItemData;
+        public ulong ItemDataFingerprint;
+
         public AgentItemStack(int itemType, int stack, byte prefix = 0)
         {
             ItemType = itemType;
             Stack = stack;
             Prefix = prefix;
+            ItemData = null;
+            ItemDataFingerprint = 0;
+        }
+
+        public AgentItemStack(Item item, bool calculateFingerprint = true)
+        {
+            ItemType = item == null || item.IsAir ? ItemID.None : item.type;
+            Stack = item == null || item.IsAir ? 0 : item.stack;
+            Prefix = item == null || item.IsAir ? (byte)0 : (byte)item.prefix;
+            ItemData = CanPreserveItemData(item) ? item : null;
+            ItemDataFingerprint = calculateFingerprint
+                ? CalculateItemDataFingerprint(ItemData)
+                : 0;
         }
 
         public bool IsEmpty => ItemType <= ItemID.None || Stack <= 0;
+
+        public static bool CanPreserveItemData(Item item)
+        {
+            return item != null && !item.IsAir &&
+                item.damage <= 0 &&
+                item.shoot <= ProjectileID.None &&
+                item.ammo <= 0 &&
+                item.useAmmo <= 0 &&
+                !item.accessory &&
+                (item.ModItem != null || HasGlobalItemInstance(item));
+        }
+
+        private static bool HasGlobalItemInstance(Item item)
+        {
+            foreach (GlobalItem global in item.Globals)
+                if (global != null)
+                    return true;
+            return false;
+        }
+
+        public static ulong CalculateItemDataFingerprint(Item item)
+        {
+            if (!CanPreserveItemData(item))
+                return 0;
+
+            try
+            {
+                TagCompound saved = ItemIO.Save(item);
+                using (var stream = new MemoryStream())
+                {
+                    TagIO.ToStream(saved, stream, false);
+                    ulong hash = 14695981039346656037UL;
+                    byte[] data = stream.ToArray();
+                    for (int i = 0; i < data.Length; i++)
+                    {
+                        hash ^= data[i];
+                        hash *= 1099511628211UL;
+                    }
+                    return hash;
+                }
+            }
+            catch
+            {
+                // ItemIO remains authoritative for persistence. A failed
+                // fingerprint must not break the live Player update loop.
+                return 0;
+            }
+        }
+
+        public Item CreateItem()
+        {
+            if (IsEmpty)
+                return new Item();
+
+            if (ItemData != null && !ItemData.IsAir &&
+                ItemData.type == ItemType && ItemData.prefix == Prefix &&
+                CanPreserveItemData(ItemData))
+            {
+                if (ItemData.stack != Stack)
+                    ItemData.stack = Stack;
+                return ItemData;
+            }
+
+            return ItemType > ItemID.None && ItemType < ItemLoader.ItemCount
+                ? new Item(ItemType, Stack, Prefix)
+                : new Item();
+        }
+
+        public AgentItemStack Clone()
+        {
+            var clone = new AgentItemStack(ItemType, Stack, Prefix);
+            if (ItemData != null && CanPreserveItemData(ItemData))
+            {
+                clone.ItemData = ItemData.Clone();
+                clone.ItemDataFingerprint = CalculateItemDataFingerprint(clone.ItemData);
+            }
+            return clone;
+        }
     }
 
     /// <summary>
@@ -69,7 +165,7 @@ namespace OriaAI.Content.Agents
         public const int InventorySlotCount = 50;
         public const int EquipmentSlotCount = 12;
         public const int MaximumStack = 9999;
-        private const int SaveSchemaVersion = 4;
+        private const int SaveSchemaVersion = 5;
 
         private readonly AgentItemStack[] _inventory = new AgentItemStack[InventorySlotCount];
         private readonly AgentItemStack[] _equipment = new AgentItemStack[EquipmentSlotCount];
@@ -171,13 +267,59 @@ namespace OriaAI.Content.Agents
             AgentItemStack next = itemType > ItemID.None && stack > 0 && itemMaxStack > 0
                 ? new AgentItemStack(itemType, Math.Min(itemMaxStack, stack), prefix)
                 : default;
-            if (_inventory[slot].ItemType == next.ItemType &&
-                _inventory[slot].Stack == next.Stack &&
-                _inventory[slot].Prefix == next.Prefix)
-                return false;
+
+            AgentItemStack current = _inventory[slot];
+            if (current.ItemType == next.ItemType && current.Prefix == next.Prefix)
+            {
+                if (current.Stack == next.Stack)
+                    return false;
+                current.Stack = next.Stack;
+                if (current.ItemData != null)
+                {
+                    current.ItemData.stack = next.Stack;
+                    current.ItemDataFingerprint =
+                        AgentItemStack.CalculateItemDataFingerprint(current.ItemData);
+                }
+                _inventory[slot] = current;
+                return true;
+            }
 
             _inventory[slot] = next;
             return true;
+        }
+
+        public bool SetInventorySlot(
+            int slot, Item item, bool refreshItemDataFingerprint = true)
+        {
+            if (slot < 0 || slot >= _inventory.Length)
+                return false;
+
+            AgentItemStack current = _inventory[slot];
+            bool sameItemDataInstance = AgentItemStack.CanPreserveItemData(item) &&
+                ReferenceEquals(current.ItemData, item);
+            AgentItemStack next = new AgentItemStack(
+                item, !sameItemDataInstance || refreshItemDataFingerprint);
+            if (sameItemDataInstance && !refreshItemDataFingerprint)
+                next.ItemDataFingerprint = current.ItemDataFingerprint;
+            if (!next.IsEmpty)
+            {
+                int itemMaxStack = GetMaximumStackForItem(next.ItemType);
+                if (itemMaxStack <= 0)
+                    next = default;
+                else if (next.Stack > itemMaxStack)
+                {
+                    next.Stack = itemMaxStack;
+                    if (next.ItemData != null)
+                        next.ItemData.stack = itemMaxStack;
+                }
+            }
+
+            bool changed = current.ItemType != next.ItemType ||
+                current.Stack != next.Stack ||
+                current.Prefix != next.Prefix ||
+                current.ItemDataFingerprint != next.ItemDataFingerprint;
+            _inventory[slot] = next;
+            return changed;
         }
 
         public bool SetEquipmentSlot(int slot, int itemType, int stack, byte prefix = 0)
@@ -189,13 +331,59 @@ namespace OriaAI.Content.Agents
             AgentItemStack next = itemType > ItemID.None && stack > 0 && itemMaxStack > 0
                 ? new AgentItemStack(itemType, Math.Min(itemMaxStack, stack), prefix)
                 : default;
-            if (_equipment[slot].ItemType == next.ItemType &&
-                _equipment[slot].Stack == next.Stack &&
-                _equipment[slot].Prefix == next.Prefix)
-                return false;
+
+            AgentItemStack current = _equipment[slot];
+            if (current.ItemType == next.ItemType && current.Prefix == next.Prefix)
+            {
+                if (current.Stack == next.Stack)
+                    return false;
+                current.Stack = next.Stack;
+                if (current.ItemData != null)
+                {
+                    current.ItemData.stack = next.Stack;
+                    current.ItemDataFingerprint =
+                        AgentItemStack.CalculateItemDataFingerprint(current.ItemData);
+                }
+                _equipment[slot] = current;
+                return true;
+            }
 
             _equipment[slot] = next;
             return true;
+        }
+
+        public bool SetEquipmentSlot(
+            int slot, Item item, bool refreshItemDataFingerprint = true)
+        {
+            if (slot < 0 || slot >= _equipment.Length)
+                return false;
+
+            AgentItemStack current = _equipment[slot];
+            bool sameItemDataInstance = AgentItemStack.CanPreserveItemData(item) &&
+                ReferenceEquals(current.ItemData, item);
+            AgentItemStack next = new AgentItemStack(
+                item, !sameItemDataInstance || refreshItemDataFingerprint);
+            if (sameItemDataInstance && !refreshItemDataFingerprint)
+                next.ItemDataFingerprint = current.ItemDataFingerprint;
+            if (!next.IsEmpty)
+            {
+                int itemMaxStack = GetMaximumStackForItem(next.ItemType);
+                if (itemMaxStack <= 0)
+                    next = default;
+                else if (next.Stack > itemMaxStack)
+                {
+                    next.Stack = itemMaxStack;
+                    if (next.ItemData != null)
+                        next.ItemData.stack = itemMaxStack;
+                }
+            }
+
+            bool changed = current.ItemType != next.ItemType ||
+                current.Stack != next.Stack ||
+                current.Prefix != next.Prefix ||
+                current.ItemDataFingerprint != next.ItemDataFingerprint;
+            _equipment[slot] = next;
+            return changed;
         }
 
         public int FindInventorySlot(int itemType)
@@ -354,7 +542,8 @@ namespace OriaAI.Content.Agents
                 AgentItemStack slot = _inventory[i];
                 if (slot.IsEmpty)
                     availableCapacity += itemMaxStack;
-                else if (slot.ItemType == itemType && slot.Prefix == prefix &&
+                else if (slot.ItemData == null &&
+                    slot.ItemType == itemType && slot.Prefix == prefix &&
                     slot.Stack < itemMaxStack)
                     availableCapacity += itemMaxStack - slot.Stack;
 
@@ -380,7 +569,8 @@ namespace OriaAI.Content.Agents
             for (int i = 0; i < _inventory.Length && remaining > 0; i++)
             {
                 AgentItemStack slot = _inventory[i];
-                if (slot.IsEmpty || slot.ItemType != itemType || slot.Prefix != prefix ||
+                if (slot.IsEmpty || slot.ItemData != null ||
+                    slot.ItemType != itemType || slot.Prefix != prefix ||
                     slot.Stack >= itemMaxStack)
                     continue;
 
@@ -407,6 +597,62 @@ namespace OriaAI.Content.Agents
             return added;
         }
 
+        public bool CanAcceptItem(Item item)
+        {
+            if (item == null || item.IsAir || item.stack <= 0)
+                return false;
+
+            if (!AgentItemStack.CanPreserveItemData(item))
+                return CanAcceptItem(item.type, item.stack, (byte)item.prefix);
+
+            int itemMaxStack = GetMaximumStackForItem(item.type);
+            if (itemMaxStack <= 0)
+                return false;
+
+            int emptySlots = 0;
+            foreach (AgentItemStack slot in _inventory)
+                if (slot.IsEmpty)
+                    emptySlots++;
+            return (long)emptySlots * itemMaxStack >= item.stack;
+        }
+
+        public int TryAddItem(Item item)
+        {
+            if (item == null || item.IsAir || item.stack <= 0)
+                return 0;
+
+            if (!AgentItemStack.CanPreserveItemData(item))
+                return TryAddItem(item.type, item.stack, (byte)item.prefix);
+
+            int itemMaxStack = GetMaximumStackForItem(item.type);
+            if (itemMaxStack <= 0)
+                return 0;
+
+            int remaining = Math.Min(item.stack, InventorySlotCount * itemMaxStack);
+            int original = remaining;
+
+            // This overload takes ownership of the supplied post-hook Item.
+            // Keep the original instance in the final slot so its exact ModItem/
+            // GlobalItem state survives; only clone when a stack must be split.
+            // Each per-entity data-bearing stack remains isolated (never merged).
+            for (int i = 0; i < _inventory.Length && remaining > 0; i++)
+            {
+                if (!_inventory[i].IsEmpty)
+                    continue;
+
+                int accepted = Math.Min(remaining, itemMaxStack);
+                Item stored = remaining > accepted ? item.Clone() : item;
+                stored.stack = accepted;
+                _inventory[i] = new AgentItemStack(stored);
+                remaining -= accepted;
+            }
+
+            int added = original - remaining;
+            if (added > 0)
+                ResourcesCollected += added;
+            return added;
+        }
+
         /// <summary>
         /// Adds a complete stack or leaves the inventory unchanged. Crafting uses this
         /// after recipe hooks have produced the final output item.
@@ -427,8 +673,30 @@ namespace OriaAI.Content.Agents
             return false;
         }
 
-        internal AgentItemStack[] CaptureInventorySnapshot() =>
-            (AgentItemStack[])_inventory.Clone();
+        public bool TryAddItemExact(Item item)
+        {
+            if (!CanAcceptItem(item))
+                return false;
+
+            AgentItemStack[] inventoryBefore = CaptureInventorySnapshot();
+            int resourcesBefore = ResourcesCollected;
+            int amount = item.stack;
+            int added = TryAddItem(item);
+            if (added == amount)
+                return true;
+
+            RestoreInventorySnapshot(inventoryBefore);
+            ResourcesCollected = resourcesBefore;
+            return false;
+        }
+
+        internal AgentItemStack[] CaptureInventorySnapshot()
+        {
+            var snapshot = new AgentItemStack[_inventory.Length];
+            for (int i = 0; i < _inventory.Length; i++)
+                snapshot[i] = _inventory[i].Clone();
+            return snapshot;
+        }
 
         internal void RestoreInventorySnapshot(AgentItemStack[] snapshot)
         {
@@ -466,6 +734,12 @@ namespace OriaAI.Content.Agents
                 remaining -= removed;
                 if (slot.Stack <= 0)
                     slot = default;
+                else if (slot.ItemData != null)
+                {
+                    slot.ItemData.stack = slot.Stack;
+                    slot.ItemDataFingerprint =
+                        AgentItemStack.CalculateItemDataFingerprint(slot.ItemData);
+                }
                 _inventory[i] = slot;
             }
 
@@ -1075,6 +1349,8 @@ namespace OriaAI.Content.Agents
                 ["searchedChests"] = new List<int>(_searchedChestKeys),
                 ["inventory"] = inventory,
                 ["equipment"] = equipment,
+                ["inventoryItemData"] = SaveItemDataSlots(_inventory),
+                ["equipmentItemData"] = SaveItemDataSlots(_equipment),
                 ["knownTiles"] = new List<int>(_knownTileTypes),
                 ["visitedRegions"] = new List<int>(_visitedRegions),
                 ["defeatedBosses"] = new List<int>(_defeatedBossTypes)
@@ -1115,6 +1391,8 @@ namespace OriaAI.Content.Agents
             Array.Clear(_equipment, 0, _equipment.Length);
             LoadSlots(tag, "inventory", _inventory);
             LoadSlots(tag, "equipment", _equipment);
+            LoadItemDataSlots(tag, "inventoryItemData", _inventory);
+            LoadItemDataSlots(tag, "equipmentItemData", _equipment);
 
             // Save versions before v4 used equipment slots 8/9 for weapon/tool.
             // Version 4 reserves all seven vanilla accessory slots (3-9), so move
@@ -1176,6 +1454,64 @@ namespace OriaAI.Content.Agents
             {
                 if (value >= 0)
                     target.Add(value);
+            }
+        }
+
+        private static List<TagCompound> SaveItemDataSlots(AgentItemStack[] slots)
+        {
+            var values = new List<TagCompound>();
+            for (int i = 0; i < slots.Length; i++)
+            {
+                AgentItemStack stack = slots[i];
+                if (stack.IsEmpty || stack.ItemData == null ||
+                    !AgentItemStack.CanPreserveItemData(stack.ItemData))
+                    continue;
+
+                Item item = stack.CreateItem();
+                values.Add(new TagCompound
+                {
+                    ["slot"] = i,
+                    ["item"] = ItemIO.Save(item)
+                });
+            }
+            return values;
+        }
+
+        private static void LoadItemDataSlots(
+            TagCompound root, string key, AgentItemStack[] slots)
+        {
+            if (root == null || !root.ContainsKey(key))
+                return;
+
+            IList<TagCompound> values = root.GetList<TagCompound>(key);
+            foreach (TagCompound saved in values)
+            {
+                if (saved == null || !saved.ContainsKey("slot") ||
+                    !saved.ContainsKey("item"))
+                    continue;
+
+                int index = saved.GetInt("slot");
+                if (index < 0 || index >= slots.Length || slots[index].IsEmpty)
+                    continue;
+
+                try
+                {
+                    Item item = ItemIO.Load(saved.GetCompound("item"));
+                    if (item == null || item.IsAir ||
+                        item.type != slots[index].ItemType ||
+                        item.prefix != slots[index].Prefix ||
+                        !AgentItemStack.CanPreserveItemData(item))
+                        continue;
+
+                    item.stack = Math.Min(slots[index].Stack,
+                        GetMaximumStackForItem(item.type));
+                    slots[index] = new AgentItemStack(item);
+                }
+                catch
+                {
+                    // Keep the compact type/stack/prefix record loaded above.
+                    // A temporarily missing dependency mod must not discard the slot.
+                }
             }
         }
 
@@ -1265,6 +1601,12 @@ namespace OriaAI.Content.Agents
                 writer.Write(item.ItemType);
                 writer.Write(item.Stack);
                 writer.Write(item.Prefix);
+
+                bool hasItemData = !item.IsEmpty && item.ItemData != null &&
+                    AgentItemStack.CanPreserveItemData(item.ItemData);
+                writer.Write(hasItemData);
+                if (hasItemData)
+                    ItemIO.Send(item.CreateItem(), writer, writeStack: true, writeFavorite: true);
             }
         }
 
@@ -1277,12 +1619,29 @@ namespace OriaAI.Content.Agents
                 int itemType = reader.ReadInt32();
                 int stack = reader.ReadInt32();
                 byte prefix = reader.ReadByte();
+                bool hasItemData = reader.ReadBoolean();
+                Item itemData = hasItemData
+                    ? ItemIO.Receive(reader, readStack: true, readFavorite: true)
+                    : null;
 
                 if (itemType > ItemID.None && stack > 0)
                 {
                     int itemMaxStack = GetMaximumStackForItem(itemType);
                     if (itemMaxStack > 0)
-                        slots[i] = new AgentItemStack(itemType, Math.Min(itemMaxStack, stack), prefix);
+                    {
+                        AgentItemStack restored = new AgentItemStack(
+                            itemType, Math.Min(itemMaxStack, stack), prefix);
+                        if (itemData != null && !itemData.IsAir &&
+                            itemData.type == itemType && itemData.prefix == prefix &&
+                            AgentItemStack.CanPreserveItemData(itemData))
+                        {
+                            itemData.stack = restored.Stack;
+                            restored.ItemData = itemData;
+                            restored.ItemDataFingerprint =
+                                AgentItemStack.CalculateItemDataFingerprint(itemData);
+                        }
+                        slots[i] = restored;
+                    }
                 }
             }
         }

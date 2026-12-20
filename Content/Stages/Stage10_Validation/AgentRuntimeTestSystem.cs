@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Text;
 using Microsoft.Xna.Framework;
 using OriaAI.Content.Systems;
 using OriaAI.Content.Knowledge;
@@ -1759,8 +1760,87 @@ namespace OriaAI.Content.Agents
             }
         }
 
+        private static void TestStage6NonCombatItemDataPersistence()
+        {
+            var sourceItem = new Item(ItemID.Mushroom, 5);
+            sourceItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 7342;
+
+            var source = new AgentCharacter("Stage 6 mod item data fixture");
+            Require(source.SetInventorySlot(0, sourceItem),
+                "Stage 6 stores a non-combat item with per-entity GlobalItem data");
+
+            // Mutate an existing per-entity GlobalItem without changing the
+            // vanilla item type, stack or prefix. The data fingerprint must
+            // make the agent state dirty so a later network snapshot carries it.
+            sourceItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 9876;
+            Require(source.SetInventorySlot(0, sourceItem),
+                "Stage 6 detects changes to per-item GlobalItem data");
+
+            TagCompound saved = source.Save();
+            var loaded = new AgentCharacter();
+            loaded.Load(saved);
+            Item loadedItem = loaded.GetInventorySlot(0).CreateItem();
+            int loadedMarker = loadedItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker;
+            Require(loadedItem.type == ItemID.Mushroom && loadedItem.stack == 5 &&
+                loadedMarker == 9876,
+                "Stage 6 preserves non-combat GlobalItem data through world save/load");
+
+            using (var stream = new MemoryStream())
+            {
+                using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
+                    source.WriteNetState(writer);
+
+                stream.Position = 0;
+                var networkClone = new AgentCharacter();
+                using (var reader = new BinaryReader(stream, Encoding.UTF8, true))
+                    networkClone.ReadNetState(reader);
+
+                Item networkItem = networkClone.GetInventorySlot(0).CreateItem();
+                int networkMarker = networkItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker;
+                Require(networkItem.type == ItemID.Mushroom && networkItem.stack == 5 &&
+                    networkMarker == 9876,
+                    "Stage 6 preserves non-combat GlobalItem data through network snapshots");
+            }
+
+            var craftedItem = new Item(ItemID.Mushroom, 2);
+            craftedItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 2468;
+            Item clonedCraftedItem = craftedItem.Clone();
+            int clonedMarker = clonedCraftedItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker;
+            Require(clonedMarker == 2468,
+                "Stage 6 Item.Clone retains per-entity GlobalItem data");
+            var craftedInventory = new AgentCharacter();
+            Require(craftedInventory.TryAddItemExact(craftedItem),
+                "Stage 6 exact-add accepts a complete modded Item instance");
+            int craftedItemSlot = craftedInventory.FindInventorySlot(ItemID.Mushroom);
+            Require(craftedItemSlot >= 0,
+                "Stage 6 exact-add places the modded item in the agent inventory");
+            AgentItemStack storedCraftStack = craftedInventory.GetInventorySlot(craftedItemSlot);
+            Item storedCraftOutput = storedCraftStack.CreateItem();
+            AgentRuntimeTestGlobalItem storedGlobal = null;
+            if (storedCraftOutput != null && !storedCraftOutput.IsAir)
+                storedCraftOutput.TryGetGlobalItem(out storedGlobal);
+
+            Require(storedCraftOutput != null && storedCraftOutput.stack == 2 &&
+                storedGlobal != null && storedGlobal.PersistenceMarker == 2468,
+                "Stage 6 exact-add retains post-hook GlobalItem data");
+
+            var legacy = new TagCompound
+            {
+                ["schemaVersion"] = 4,
+                ["inventory"] = new List<int> { 0, ItemID.Mushroom, 5, 0 }
+            };
+            var legacyCharacter = new AgentCharacter();
+            legacyCharacter.Load(legacy);
+            Require(legacyCharacter.CountItem(ItemID.Mushroom) == 5 &&
+                legacyCharacter.GetInventorySlot(0).ItemData == null,
+                "Stage 6 keeps schema v4 scalar inventory saves compatible");
+        }
+
+
         private static void TestStage6CraftingAndEquipment()
         {
+            TestStage6NonCombatItemDataPersistence();
+
             if (!TerrariaKnowledgeCatalog.IsBuilt)
                 TerrariaKnowledgeCatalog.Build();
 
