@@ -252,6 +252,12 @@ namespace OriaAI.Content.Agents
             public ushort WallType;
             public byte LiquidAmount;
             public int LiquidType;
+            public bool RedWire;
+            public bool BlueWire;
+            public bool GreenWire;
+            public bool YellowWire;
+            public bool HasActuator;
+            public bool IsActuated;
         }
 
         private static TileSnapshot CaptureTile(int x, int y)
@@ -267,7 +273,13 @@ namespace OriaAI.Content.Agents
                 FrameY = tile.TileFrameY,
                 WallType = tile.WallType,
                 LiquidAmount = tile.LiquidAmount,
-                LiquidType = tile.LiquidType
+                LiquidType = tile.LiquidType,
+                RedWire = tile.RedWire,
+                BlueWire = tile.BlueWire,
+                GreenWire = tile.GreenWire,
+                YellowWire = tile.YellowWire,
+                HasActuator = tile.HasActuator,
+                IsActuated = tile.IsActuated
             };
         }
 
@@ -281,6 +293,12 @@ namespace OriaAI.Content.Agents
             tile.WallType = snapshot.WallType;
             tile.LiquidAmount = snapshot.LiquidAmount;
             tile.LiquidType = snapshot.LiquidType;
+            tile.RedWire = snapshot.RedWire;
+            tile.BlueWire = snapshot.BlueWire;
+            tile.GreenWire = snapshot.GreenWire;
+            tile.YellowWire = snapshot.YellowWire;
+            tile.HasActuator = snapshot.HasActuator;
+            tile.IsActuated = snapshot.IsActuated;
         }
 
 
@@ -304,6 +322,12 @@ namespace OriaAI.Content.Agents
                     tile.HasTile = false;
                     tile.LiquidAmount = 0;
                     tile.LiquidType = LiquidID.Water;
+                    tile.RedWire = false;
+                    tile.BlueWire = false;
+                    tile.GreenWire = false;
+                    tile.YellowWire = false;
+                    tile.HasActuator = false;
+                    tile.IsActuated = false;
                 }
 
                 _avatar.lavaImmune = false;
@@ -333,6 +357,12 @@ namespace OriaAI.Content.Agents
                     !WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
                     "floor spikes are rejected as a landing");
 
+                spikes.IsActuated = true;
+                int actuatedSpikeRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(actuatedSpikeRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "actuated spikes are treated as disabled hazards");
+                spikes.IsActuated = false;
+
                 spikes.HasTile = false;
                 Tile trap = Framing.GetTileSafely(centerX + 1, feetY - 1);
                 trap.HasTile = true;
@@ -341,13 +371,61 @@ namespace OriaAI.Content.Agents
                 Require(trapRisk >= WorldNavigationSystem.CriticalHazardPenalty,
                     "vanilla trap tiles increase navigation risk");
 
+                trap.RedWire = true;
+                int wiredTrapRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(wiredTrapRisk >= WorldNavigationSystem.DynamicHazardPenalty,
+                    "wired trap tiles receive an additional route penalty");
+
                 trap.HasTile = false;
+                trap.RedWire = false;
+                long testTick = (long)Main.GameUpdateCount + 10000L;
+                WorldNavigationSystem.RecordWireHazardActivation(
+                    centerX + 1, feetY - 1, TileID.Traps, testTick);
+                int activeWireRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + 1L);
+                int expiredWireRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + WorldNavigationSystem.RecentWireHazardDuration + 1L);
+                Require(activeWireRisk >= WorldNavigationSystem.DynamicHazardPenalty &&
+                    expiredWireRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "recent wire activation creates a temporary dynamic hazard");
+
+                WorldNavigationSystem.RecordDamageHazard(centerX, feetY, testTick);
+                int damageMemoryRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + 1L);
+                int expiredDamageRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + WorldNavigationSystem.RecentDamageDuration + 1L);
+                Require(damageMemoryRisk >= WorldNavigationSystem.RecentDamagePenalty &&
+                    expiredDamageRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "damage location is remembered temporarily and then expires");
+
+                WorldNavigationSystem.RecordNavigationFailure(centerX, feetY, testTick);
+                int blockedRouteRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + 1L);
+                int expiredBlockedRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                    centerX, feetY, _avatar, testTick + WorldNavigationSystem.RecentNavigationFailureDuration + 1L);
+                Require(blockedRouteRisk >= WorldNavigationSystem.NavigationFailurePenalty &&
+                    expiredBlockedRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "stuck location is temporarily discouraged by route planning");
+
                 Tile honey = Framing.GetTileSafely(centerX, feetY - 1);
                 honey.LiquidAmount = byte.MaxValue;
                 honey.LiquidType = LiquidID.Honey;
                 int honeyRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
                 Require(honeyRisk > clearRisk && honeyRisk < WorldNavigationSystem.CriticalHazardPenalty,
                     "deep honey adds a soft movement cost");
+
+                honey.LiquidAmount = 0;
+                honey.LiquidType = LiquidID.Water;
+                honey.LiquidAmount = byte.MaxValue;
+                int deepWaterRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(deepWaterRisk > clearRisk && deepWaterRisk < WorldNavigationSystem.CriticalHazardPenalty,
+                    "deep water remains traversable with a soft cost");
+
+                honey.LiquidType = LiquidID.Shimmer;
+                int shimmerRisk = WorldNavigationSystem.GetTraversalRiskPenalty(centerX, feetY, _avatar);
+                Require(shimmerRisk >= WorldNavigationSystem.CriticalHazardPenalty &&
+                    !WorldNavigationSystem.IsSafeLandingAt(centerX, feetY, _avatar),
+                    "shimmer is rejected as a safe landing liquid");
             }
             finally
             {
