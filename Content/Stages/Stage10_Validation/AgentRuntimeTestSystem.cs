@@ -1804,12 +1804,21 @@ namespace OriaAI.Content.Agents
 
             var craftedItem = new Item(ItemID.Mushroom, 2);
             craftedItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 2468;
+            Item clonedCraftedItem = craftedItem.Clone();
+            int clonedMarker = clonedCraftedItem.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker;
+            Console.WriteLine("ORIAAI_GAMETEST_INFO: custom item clone marker=" + clonedMarker +
+                " canPreserve=" + AgentItemStack.CanPreserveItemData(clonedCraftedItem));
             var craftedInventory = new AgentCharacter("Stage 6 crafted mod item fixture");
             Require(craftedInventory.TryAddItemExact(craftedItem),
                 "Stage 6 exact-add accepts a complete modded Item instance");
-            Item storedCraftOutput = craftedInventory.GetInventorySlot(0).CreateItem();
-            Require(storedCraftOutput.stack == 2 &&
-                storedCraftOutput.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker == 2468,
+            AgentItemStack storedCraftStack = craftedInventory.GetInventorySlot(0);
+            Item storedCraftOutput = storedCraftStack.CreateItem();
+            int storedMarker = storedCraftOutput.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker;
+            Console.WriteLine("ORIAAI_GAMETEST_INFO: exact-add marker=" + storedMarker +
+                " hasItemData=" + (storedCraftStack.ItemData != null) +
+                " canPreserve=" + AgentItemStack.CanPreserveItemData(storedCraftOutput) +
+                " fingerprint=" + storedCraftStack.ItemDataFingerprint);
+            Require(storedCraftOutput.stack == 2 && storedMarker == 2468,
                 "Stage 6 exact-add retains post-hook GlobalItem data");
 
             var legacy = new TagCompound
