@@ -2297,6 +2297,13 @@ namespace OriaAI.Content.Agents
                                     ["oriaAiItemStack"] = "1",
                                     ["oriaAiItemPrefix"] = "0",
                                     ["oriaAiItemData"] = new TagCompound()
+                                },
+                                new TagCompound
+                                {
+                                    ["oriaAiItemType"] = ItemID.Goggles.ToString(),
+                                    ["oriaAiItemStack"] = "1",
+                                    ["oriaAiItemPrefix"] = "0",
+                                    ["oriaAiItemData"] = ItemIO.Save(new Item(ItemID.RedDye, 1))
                                 }
                             }
                         }
@@ -2306,6 +2313,8 @@ namespace OriaAI.Content.Agents
                     Require(damagedExtendedRestored.armor[10].type == ItemID.Goggles &&
                         damagedExtendedRestored.armor[10].stack == 1,
                         "Player extended-state load recovers a safe cosmetic slot from a damaged ItemIO payload");
+                    Require(damagedExtendedRestored.armor[11].type == ItemID.Goggles,
+                        "Player extended-state load rejects a valid ItemIO payload with mismatched compact identity");
 
                     TagCompound legacyExtendedState = new TagCompound
                     {
