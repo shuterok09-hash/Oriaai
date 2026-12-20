@@ -54,7 +54,7 @@ namespace OriaAI.Content.Agents
             character.TryAutoEquipBest();
 
             AgentGoalPlan armorPlan = CreateArmorUpgradePlan(
-                character, fromTileX, fromTileY);
+                character, fromTileX, fromTileY, agentPlayer);
             if (armorPlan != null)
                 return armorPlan;
 
@@ -198,7 +198,7 @@ namespace OriaAI.Content.Agents
         }
 
         private static AgentGoalPlan CreateArmorUpgradePlan(
-            AgentCharacter character, int fromTileX, int fromTileY)
+            AgentCharacter character, int fromTileX, int fromTileY, Player agentPlayer)
         {
             ArmorUpgradeCandidate best = null;
 
@@ -258,8 +258,10 @@ namespace OriaAI.Content.Agents
                     best.Materials.MissingAmount, fromTileX, fromTileY);
             }
 
-            AgentCraftResult craft = AgentCraftingSystem.TryCraftDependencyStep(
-                character, best.ItemType, fromTileX, fromTileY);
+            AgentPlayerAvatar avatar = agentPlayer as AgentPlayerAvatar;
+            AgentCraftResult craft = avatar != null
+                ? AgentCraftingSystem.TryCraftDependencyStep(avatar, best.ItemType, fromTileX, fromTileY)
+                : AgentCraftingSystem.TryCraftDependencyStep(character, best.ItemType, fromTileX, fromTileY);
             if (craft.Kind == AgentCraftResultKind.Crafted)
             {
                 character.TryAutoEquipBest();
