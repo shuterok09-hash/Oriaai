@@ -18,6 +18,7 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
     {
         public AgentDefensiveState State { get; private set; }
         public int Direction { get; private set; }
+        public int VerticalDirection { get; private set; }
         public bool IsDefending { get; private set; }
         public bool EnteredDefensiveState { get; private set; }
         public bool HoldPosition { get; private set; }
@@ -27,11 +28,13 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
         internal AgentDefensiveDecision(
             AgentDefensiveState state,
             int direction,
+            int verticalDirection,
             bool enteredDefensiveState,
             bool holdPosition)
         {
             State = state;
             Direction = direction;
+            VerticalDirection = verticalDirection;
             IsDefending = state != AgentDefensiveState.Exploring;
             EnteredDefensiveState = enteredDefensiveState;
             HoldPosition = holdPosition;
@@ -41,9 +44,9 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
     }
 
     /// <summary>
-    /// Small deterministic state machine that decides when to evade, retreat,
-    /// hold, and resume ordinary exploration. Lane safety is measured by the
-    /// navigation layer and supplied as input.
+    /// Deterministic state machine for threat response. The navigation layer
+    /// supplies safe horizontal lanes and a verified vertical route (rope climb
+    /// or a checked one-way-platform drop); this class only selects a response.
     /// </summary>
     public sealed class AgentDefensiveStateMachine
     {
@@ -55,6 +58,7 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
         private int _retreatTicksRemaining;
         private int _evadeTicksRemaining;
         private int _lockedDirection = 1;
+        private int _lockedVerticalDirection;
 
         public AgentDefensiveState State { get; private set; } =
             AgentDefensiveState.Exploring;
@@ -84,11 +88,13 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
             bool hasNearbyThreat,
             int preferredDirection,
             bool leftLaneSafe,
-            bool rightLaneSafe)
+            bool rightLaneSafe,
+            int safeVerticalDirection = 0)
         {
             int current = NormalizeDirection(currentDirection);
             int preferred = NormalizeDirection(
                 preferredDirection == 0 ? current : preferredDirection);
+            int vertical = NormalizeVerticalDirection(safeVerticalDirection);
             AgentDefensiveState previousState = State;
 
             bool criticalHealth = life > 0 && maxLife > 0 &&
@@ -103,14 +109,18 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
                 {
                     int retreatDirection = SelectSafeDirection(
                         preferred, leftLaneSafe, rightLaneSafe);
-                    if (retreatDirection == 0)
+                    if (retreatDirection == 0 && vertical == 0)
                     {
                         SetState(AgentDefensiveState.Holding);
                         _evadeTicksRemaining = HoldCommitTicks;
+                        _lockedVerticalDirection = 0;
                     }
                     else
                     {
-                        _lockedDirection = retreatDirection;
+                        _lockedDirection = retreatDirection == 0
+                            ? current
+                            : retreatDirection;
+                        _lockedVerticalDirection = retreatDirection == 0 ? vertical : 0;
                         SetState(AgentDefensiveState.Retreating);
                     }
                 }
@@ -126,19 +136,21 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
             {
                 int evadeDirection = SelectSafeDirection(
                     preferred, leftLaneSafe, rightLaneSafe);
-                if (evadeDirection == 0)
+                if (evadeDirection == 0 && vertical == 0)
                 {
                     SetState(AgentDefensiveState.Holding);
                     _evadeTicksRemaining = HoldCommitTicks;
+                    _lockedVerticalDirection = 0;
                 }
                 else
                 {
-                    _lockedDirection = evadeDirection;
+                    _lockedDirection = evadeDirection == 0 ? current : evadeDirection;
+                    _lockedVerticalDirection = evadeDirection == 0 ? vertical : 0;
                     if (State == AgentDefensiveState.Exploring ||
                         State == AgentDefensiveState.Recovering)
                     {
                         SetState(AgentDefensiveState.ThreatDetected);
-                        _evadeTicksRemaining = 1;
+                        _evadeTicksRemaining = EvadeCommitTicks;
                     }
                     else
                     {
@@ -162,27 +174,60 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
             bool defending = State != AgentDefensiveState.Exploring;
             bool holdPosition = false;
             int outputDirection = current;
+            int outputVerticalDirection = 0;
 
             if (defending)
             {
-                int desired = hasNearbyThreat
-                    ? preferred
-                    : (_lockedDirection == 0 ? current : _lockedDirection);
-                outputDirection = SelectSafeDirection(
-                    desired, leftLaneSafe, rightLaneSafe);
-
-                if (outputDirection == 0)
+                if (hasNearbyThreat)
                 {
-                    holdPosition = true;
-                    if (State != AgentDefensiveState.Holding)
-                        SetState(AgentDefensiveState.Holding);
-                    _evadeTicksRemaining = State == AgentDefensiveState.Retreating
-                        ? _evadeTicksRemaining
-                        : HoldCommitTicks;
+                    int desiredDirection = SelectSafeDirection(
+                        preferred, leftLaneSafe, rightLaneSafe);
+                    if (desiredDirection != 0)
+                    {
+                        outputDirection = desiredDirection;
+                        _lockedDirection = desiredDirection;
+                        _lockedVerticalDirection = 0;
+                    }
+                    else if (vertical != 0)
+                    {
+                        outputVerticalDirection = vertical;
+                        _lockedDirection = current;
+                        _lockedVerticalDirection = vertical;
+                    }
+                    else
+                    {
+                        holdPosition = true;
+                        if (State != AgentDefensiveState.Holding)
+                            SetState(AgentDefensiveState.Holding);
+                        _lockedVerticalDirection = 0;
+                    }
                 }
                 else
                 {
-                    _lockedDirection = outputDirection;
+                    int lockedDirection = SelectSafeDirection(
+                        _lockedDirection, leftLaneSafe, rightLaneSafe);
+                    if (lockedDirection != 0)
+                    {
+                        outputDirection = lockedDirection;
+                        _lockedDirection = lockedDirection;
+                        _lockedVerticalDirection = 0;
+                    }
+                    else if (_lockedVerticalDirection != 0 &&
+                        vertical == _lockedVerticalDirection)
+                    {
+                        outputVerticalDirection = _lockedVerticalDirection;
+                    }
+                    else if (vertical != 0)
+                    {
+                        outputVerticalDirection = vertical;
+                        _lockedVerticalDirection = vertical;
+                    }
+                    else
+                    {
+                        holdPosition = true;
+                        if (State != AgentDefensiveState.Holding)
+                            SetState(AgentDefensiveState.Holding);
+                    }
                 }
             }
 
@@ -193,13 +238,18 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
                 State != AgentDefensiveState.Recovering;
 
             return new AgentDefensiveDecision(
-                State, outputDirection, enteredDefensiveState, holdPosition);
+                State,
+                outputDirection,
+                outputVerticalDirection,
+                enteredDefensiveState,
+                holdPosition);
         }
 
         public void ForceHolding()
         {
             SetState(AgentDefensiveState.Holding);
             _evadeTicksRemaining = HoldCommitTicks;
+            _lockedVerticalDirection = 0;
         }
 
         private static int SelectSafeDirection(
@@ -222,6 +272,11 @@ namespace OriaAI.Content.Stages.Stage07_Campaign
         private static int NormalizeDirection(int direction)
         {
             return direction < 0 ? -1 : 1;
+        }
+
+        private static int NormalizeVerticalDirection(int direction)
+        {
+            return direction < 0 ? -1 : (direction > 0 ? 1 : 0);
         }
 
         private void SetState(AgentDefensiveState state)
