@@ -18,11 +18,11 @@
 
 ## Runtime validation
 
-The dedicated-server suite covers native per-item stack caps (including non-stackable armor), combined matching-stack/empty-slot capacity, exact-add rollback, output-full rejection without ingredient loss, successful single- and multi-batch Work Bench crafting, accurate multi-batch material deficits, stronger-armor selection, resource-aware weapon choice the armor-upgrade gather planner and live-recipe accessory-upgrade goals.
+The dedicated-server suite covers native per-item stack caps (including non-stackable armor), combined matching-stack/empty-slot capacity, exact-add rollback, output-full rejection without ingredient loss, successful single- and multi-batch Work Bench crafting, accurate multi-batch material deficits, stronger-armor selection, resource-aware weapon choice, armor-upgrade gathering and live-recipe accessory-upgrade goals.
 
 ## Remaining Stage 6 work
 
-- Extend progression targets beyond pickaxes to useful weapons, armor sets, accessories and class-aware loadouts.
+- Extend progression targets to class-aware weapon/armor sets, accessory synergies and useful equipment combinations.
 - Evaluate alternate recipes and recipe conditions consistently between planning and execution.
 - Improve modded-item inventory serialization/identity where the character model still stores only type, stack and prefix.
 - Validate long progression runs across world difficulty, evil biome and hardmode transitions.
