@@ -87,12 +87,21 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
         }
 
         internal static void ClearHandlers() => Handlers.Clear();
+
+        internal static void RegisterBuiltInHandlers()
+        {
+            ClearHandlers();
+            RegisterHandler(new AgentVanillaCraftingStationPlacementHandler());
+            RegisterHandler(new AgentVanillaFurniturePlacementHandler());
+            RegisterHandler(new AgentSolidBlockPlacementHandler());
+            RegisterHandler(new AgentWallPlacementHandler());
+        }
     }
 
-    /// <summary>Resets static mod adapters when the mod collection is loaded or unloaded.</summary>
+    /// <summary>Resets static adapters and registers built-in handlers for each mod load.</summary>
     public sealed class AgentItemActionRegistrySystem : ModSystem
     {
-        public override void OnModLoad() => AgentItemActionSystem.ClearHandlers();
+        public override void OnModLoad() => AgentItemActionSystem.RegisterBuiltInHandlers();
         public override void Unload() => AgentItemActionSystem.ClearHandlers();
     }
 }

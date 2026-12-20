@@ -964,7 +964,7 @@ namespace OriaAI.Content.Agents
             int tileX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(_player.Center.X / 16f)));
             int tileY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((_player.position.Y + _player.height) / 16f)));
             AgentCraftResult result = AgentCraftingSystem.TryCraftDependencyStep(
-                _character, _plannedGoalItemType, tileX, tileY);
+                _player, _plannedGoalItemType, tileX, tileY);
 
             if (result.Kind == AgentCraftResultKind.Crafted || result.Kind == AgentCraftResultKind.StationPlaced)
             {

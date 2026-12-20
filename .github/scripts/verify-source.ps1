@@ -23,6 +23,7 @@ $requiredFiles = @(
     'Content/Stages/Stage04_Navigation/AgentBrain.Navigation.cs',
     'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs',
     'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs',
     'Content/Stages/Stage10_Validation/AgentRuntimeTestSystem.cs',
     'Content/Stages/Stage10_Validation/AgentRuntimeTestCommand.cs',
     'Common/Players/OriaAIPlayer.cs',
@@ -79,6 +80,7 @@ $runtimeTestSystem = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntime
 $runtimeTestCommand = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntimeTestCommand.cs' -Raw
 $stageCatalog = Get-Content 'Content/Stages/StageCatalog.cs' -Raw
 $actionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs' -Raw
+$placementHandlers = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs' -Raw
 $actionContracts = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs' -Raw
 
 $checks = @(
@@ -96,6 +98,17 @@ $checks = @(
     @{ Name = 'stage catalog defines ten modules and validates dependencies'; Text = $stageCatalog; Pattern = 'StageArray|ValidateArchitecture|AgentStageId|Dependencies' },
     @{ Name = 'Stage 5 exposes a modular item-action handler registry'; Text = $actionSystem; Pattern = 'RegisterHandler|UnregisterHandler|TryExecute|Priority|MultiplayerClient' },
     @{ Name = 'Stage 5 exposes stable handler contracts'; Text = $actionContracts; Pattern = 'IAgentItemActionHandler|AgentActionContext|AgentActionResult' },
+    @{ Name = 'Stage 5 registers dedicated vanilla building and furniture handlers'; Text = $actionSystem; Pattern = 'RegisterBuiltInHandlers|AgentVanillaFurniturePlacementHandler|AgentSolidBlockPlacementHandler|AgentWallPlacementHandler' },
+    @{ Name = 'Stage 5 limits generic tile placement to simple terrain'; Text = $placementHandlers; Pattern = 'TileObjectData\.GetTileData|Main\.tileFrameImportant|Main\.tileSolid|AgentSolidBlockPlacementHandler' },
+    @{ Name = 'Stage 5 validates wall placement and server synchronization'; Text = $placementHandlers; Pattern = 'WallLoader\.CanPlace|WorldGen\.PlaceWall|SendTileSquare|CanUseAt' },
+    @{ Name = 'Stage 5 consumes items only after successful placement'; Text = $placementHandlers; Pattern = 'ConsumeSuccessfulPlacement|ItemLoader\.ConsumeItem|ItemLoader\.OnConsumeItem|CaptureCharacterState' },
+    @{ Name = 'Stage 5 limits multi-tile placement to vanilla workbenches tables and chairs'; Text = $placementHandlers; Pattern = '(?s)(?=.*TileID\.WorkBenches)(?=.*TileID\.Tables)(?=.*TileID\.Chairs)(?=.*WorldGen\.PlaceObject)' },
+    @{ Name = 'Stage 5 validates and synchronizes complete furniture footprints'; Text = $placementHandlers; Pattern = 'CanUseObjectAt|footprint|SynchronizePlacement\(left, top, width, height\)' },
+    @{ Name = 'Stage 5 tests furniture footprint consumption and unsupported objects'; Text = $runtimeTestSystem; Pattern = 'complete footprint|consumes one furniture item|rejects containers|occupied furniture footprint' },
+    @{ Name = 'Stage 5 provides a whitelisted vanilla crafting station handler'; Text = $placementHandlers; Pattern = 'AgentVanillaCraftingStationPlacementHandler|place-crafting-station|TileID\.Furnaces|TileID\.Anvils|WorldGen\.PlaceObject' },
+    @{ Name = 'Stage 5 routes crafting station placement through the item action registry'; Text = $crafting; Pattern = 'AgentItemActionSystem\.TryExecute|TryPlaceRequiredStation' },
+    @{ Name = 'Stage 5 passes the native agent avatar into crafting'; Text = $brain; Pattern = 'TryCraftDependencyStep\(\s*_player' },
+    @{ Name = 'Stage 5 tests full crafting station footprint and consumption'; Text = $runtimeTestSystem; Pattern = 'vanilla furnace|crafting station and captures|occupied crafting-station footprint' },
 
     @{ Name = 'agent world save'; Text = $playerWorld; Pattern = 'SaveWorldData' },
     @{ Name = 'agent world load'; Text = $playerWorld; Pattern = 'LoadWorldData' },
@@ -192,6 +205,7 @@ $checks = @(
     @{ Name = 'runtime test checks extended state network sync'; Text = $runtimeTestSystem; Pattern = 'Player vanity and dyes synchronize over network|Player immunity and cooldowns synchronize over network' },
     @{ Name = 'runtime test checks agent world persistence'; Text = $runtimeTestSystem; Pattern = 'world roster contains registered agent' },
     @{ Name = 'runtime test checks Stage 5 action handler registration and priority dispatch'; Text = $runtimeTestSystem; Pattern = 'Stage 5 item action handler registration|Stage 5 action dispatch chooses highest priority handler' },
+    @{ Name = 'runtime test checks vanilla block, wall and multi-tile safety'; Text = $runtimeTestSystem; Pattern = 'Stage 5 places a vanilla solid block|Stage 5 places a vanilla wall|does not route multi-tile furniture' },
     @{ Name = 'runtime test removes its temporary agent'; Text = $playerWorld; Pattern = 'public static bool RemoveAgent' },
     @{ Name = 'runtime test restores world tiles after door test'; Text = $runtimeTestSystem; Pattern = 'RestoreTile|TileSnapshot' },
     @{ Name = 'runtime test checks buff serialization'; Text = $runtimeTestSystem; Pattern = 'Player buff state save/load' },

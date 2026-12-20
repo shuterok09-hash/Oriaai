@@ -4,6 +4,7 @@ using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
 using OriaAI.Content.Knowledge;
+using OriaAI.Content.Stages.Stage05_UniversalActions;
 using OriaAI.Content.Systems;
 
 namespace OriaAI.Content.Agents
@@ -40,17 +41,27 @@ namespace OriaAI.Content.Agents
             public int Amount;
         }
 
-        public static AgentCraftResult TryCraftDependencyStep(AgentCharacter character, int targetType, int tileX, int tileY)
+        public static AgentCraftResult TryCraftDependencyStep(
+            AgentCharacter character, int targetType, int tileX, int tileY)
         {
             if (character == null || targetType <= ItemID.None || !TerrariaKnowledgeCatalog.IsBuilt)
                 return new AgentCraftResult { Kind = AgentCraftResultKind.NothingAvailable };
+            return TryCraft(null, character, targetType, 1, tileX, tileY, 0, new HashSet<int>());
+        }
 
-            return TryCraft(character, targetType, 1, tileX, tileY, 0, new HashSet<int>());
+        public static AgentCraftResult TryCraftDependencyStep(
+            AgentPlayerAvatar avatar, int targetType, int tileX, int tileY)
+        {
+            AgentCharacter character = avatar?.Brain?.Character;
+            if (avatar == null || character == null ||
+                targetType <= ItemID.None || !TerrariaKnowledgeCatalog.IsBuilt)
+                return new AgentCraftResult { Kind = AgentCraftResultKind.NothingAvailable };
+            return TryCraft(avatar, character, targetType, 1, tileX, tileY, 0, new HashSet<int>());
         }
 
         private static AgentCraftResult TryCraft(
-            AgentCharacter character, int targetType, int amount, int tileX, int tileY,
-            int depth, HashSet<int> recursion)
+            AgentPlayerAvatar avatar, AgentCharacter character, int targetType, int amount,
+            int tileX, int tileY, int depth, HashSet<int> recursion)
         {
             if (depth >= MaximumDepth || recursion.Contains(targetType))
                 return new AgentCraftResult { Kind = AgentCraftResultKind.NothingAvailable };
@@ -118,7 +129,7 @@ namespace OriaAI.Content.Agents
                 if (missingType > ItemID.None)
                 {
                     AgentCraftResult nested = TryCraft(
-                        character, missingType, missingAmount, tileX, tileY, depth + 1, recursion);
+                        avatar, character, missingType, missingAmount, tileX, tileY, depth + 1, recursion);
                     if (nested.Kind == AgentCraftResultKind.Crafted ||
                         nested.Kind == AgentCraftResultKind.NeedsStation)
                     {
@@ -151,7 +162,7 @@ namespace OriaAI.Content.Agents
                 int missingStation = FindMissingStation(info, tileX, tileY);
                 if (missingStation >= 0)
                 {
-                    if (TryPlaceRequiredStation(character, missingStation, tileX, tileY))
+                    if (TryPlaceRequiredStation(avatar, character, missingStation, tileX, tileY))
                     {
                         recursion.Remove(targetType);
                         return new AgentCraftResult
@@ -166,10 +177,10 @@ namespace OriaAI.Content.Agents
                     if (stationItemType > ItemID.None && character.CountItem(stationItemType) <= 0)
                     {
                         AgentCraftResult stationCraft = TryCraft(
-                            character, stationItemType, 1, tileX, tileY, depth + 1, recursion);
+                            avatar, character, stationItemType, 1, tileX, tileY, depth + 1, recursion);
                         if (stationCraft.Kind == AgentCraftResultKind.Crafted)
                         {
-                            if (TryPlaceRequiredStation(character, missingStation, tileX, tileY))
+                            if (TryPlaceRequiredStation(avatar, character, missingStation, tileX, tileY))
                             {
                                 recursion.Remove(targetType);
                                 return new AgentCraftResult
@@ -320,20 +331,26 @@ namespace OriaAI.Content.Agents
         }
 
         private static bool TryPlaceRequiredStation(
-            AgentCharacter character, int stationTileType, int centerX, int centerY)
+            AgentPlayerAvatar avatar, AgentCharacter character,
+            int stationTileType, int centerX, int centerY)
         {
-            if (Main.netMode == NetmodeID.MultiplayerClient)
+            if (avatar == null || character == null ||
+                Main.netMode == NetmodeID.MultiplayerClient)
                 return false;
 
             int stationItemType = FindStationItemType(character, stationTileType);
             if (stationItemType <= ItemID.None || character.CountItem(stationItemType) <= 0)
                 return false;
 
-            Item sample = ContentSamples.ItemsByType[stationItemType];
-            if (sample == null || sample.createTile < 0)
+            // Stage 5 owns world mutation for agent inventory items.
+            avatar.SynchronizeCharacter(character);
+            int inventorySlot = Array.FindIndex(
+                avatar.inventory,
+                item => item != null && !item.IsAir &&
+                    item.type == stationItemType && item.stack > 0);
+            if (inventorySlot < 0)
                 return false;
 
-            int tileType = sample.createTile;
             for (int radius = 0; radius <= 6; radius++)
             {
                 for (int dx = -radius; dx <= radius; dx++)
@@ -344,41 +361,16 @@ namespace OriaAI.Content.Agents
                     {
                         int x = centerX + dx;
                         int y = centerY + dy;
-                        if (x < 2 || y < 3 || x >= Main.maxTilesX - 3 || y >= Main.maxTilesY - 3)
-                            continue;
-                        if (Framing.GetTileSafely(x, y).HasTile)
-                            continue;
-
-                        Tile support = Framing.GetTileSafely(x, y + 1);
-                        if (!support.HasTile ||
-                            (!Main.tileSolid[support.TileType] && !Main.tileSolidTop[support.TileType]))
-                            continue;
-                        if (!WorldGen.PlaceObject(x, y, tileType, mute: true, style: sample.placeStyle))
+                        if (x < 2 || y < 3 ||
+                            x >= Main.maxTilesX - 3 || y >= Main.maxTilesY - 3)
                             continue;
 
-                        bool foundPlacedStation = false;
-                        for (int checkX = x - 3; checkX <= x + 3 && !foundPlacedStation; checkX++)
-                        {
-                            for (int checkY = y - 3; checkY <= y + 3; checkY++)
-                            {
-                                if (checkX < 1 || checkY < 1 ||
-                                    checkX >= Main.maxTilesX - 1 || checkY >= Main.maxTilesY - 1)
-                                    continue;
-                                Tile placed = Framing.GetTileSafely(checkX, checkY);
-                                if (placed.HasTile && placed.TileType == tileType)
-                                {
-                                    foundPlacedStation = true;
-                                    break;
-                                }
-                            }
-                        }
-
-                        if (!foundPlacedStation || character.RemoveItem(stationItemType, 1) != 1)
+                        AgentActionResult result = AgentItemActionSystem.TryExecute(
+                            avatar, inventorySlot, x, y);
+                        if (!result.Succeeded)
                             continue;
 
                         WorldKnowledgeSystem.MarkTileDirty(x, y);
-                        if (Main.netMode == NetmodeID.Server)
-                            NetMessage.SendTileSquare(-1, Math.Max(0, x - 3), Math.Max(0, y - 3), 7, 7);
                         return true;
                     }
                 }
