@@ -15,6 +15,7 @@ namespace OriaAI.Content.Agents
         public int PersistenceMarker;
 
         public override bool InstancePerEntity => true;
+        public override bool CloneNewInstances => true;
 
         public override bool AppliesToEntity(Item entity, bool lateInstantiation)
         {
