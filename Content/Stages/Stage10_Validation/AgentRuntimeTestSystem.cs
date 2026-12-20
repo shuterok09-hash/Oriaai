@@ -125,10 +125,10 @@ namespace OriaAI.Content.Agents
                 TestVanillaCraftingStationAction();
                 TestStage6CraftingAndEquipment();
                 TestExtendedPlayerStateRoundTrip();
+                TestShallowLedgeMovementSimulation();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
                 TestWorldSaveCollection();
-                TestShallowLedgeMovementSimulation();
 
                 _startCenter = _avatar.Center;
                 _running = true;
