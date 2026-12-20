@@ -20,6 +20,7 @@ namespace OriaAI.Content.Systems
         private const int TrapHazardPenalty = 1100;
         private const int SpikeHazardPenalty = 1250;
         public const int DynamicHazardPenalty = 1500;
+        public const int HostileNpcThreatPenalty = 900;
         public const int RecentDamagePenalty = 950;
         public const int NavigationFailurePenalty = 720;
         public const int RecentWireHazardDuration = 180;
@@ -30,9 +31,12 @@ namespace OriaAI.Content.Systems
         private static readonly Dictionary<long, long> RecentDamageLocations = new Dictionary<long, long>();
         private static readonly Dictionary<long, long> RecentNavigationFailures = new Dictionary<long, long>();
         private static readonly HashSet<long> ProjectileThreatTiles = new HashSet<long>();
+        private static readonly HashSet<long> HostileNpcThreatTiles = new HashSet<long>();
         private static long ProjectileThreatSnapshotTick = -1;
         private const int ProjectilePredictionHorizonTicks = 24;
         private const int ProjectilePredictionStepTicks = 3;
+        private const int HostileNpcPredictionHorizonTicks = 24;
+        private const int HostileNpcPredictionStepTicks = 6;
 
         private struct OpenNode
         {
@@ -82,6 +86,8 @@ namespace OriaAI.Content.Systems
                     long tileKey = GetTileKey(x, y);
                     if (ProjectileThreatTiles.Contains(tileKey))
                         penalty = Math.Max(penalty, DynamicHazardPenalty);
+                    if (HostileNpcThreatTiles.Contains(tileKey))
+                        penalty = Math.Max(penalty, HostileNpcThreatPenalty);
                     if (HasRecentMemory(RecentWireActivations, tileKey, currentTick, RecentWireHazardDuration))
                         penalty = Math.Max(penalty, DynamicHazardPenalty);
                     if (HasRecentMemory(RecentDamageLocations, tileKey, currentTick, RecentDamageDuration))
@@ -211,12 +217,74 @@ namespace OriaAI.Content.Systems
             PruneHazardMemory(currentTick);
         }
 
+        public static bool IsHostileNpcThreat(NPC npc)
+        {
+            return npc != null && npc.active && !npc.friendly && !npc.townNPC &&
+                npc.life > 0 && npc.damage > 0 && npc.width > 0 && npc.height > 0;
+        }
+
+        public static int GetHostileNpcThreatPenalty(
+            int centerTileX, int feetTileY, Player traversalPlayer)
+        {
+            return GetHostileNpcThreatPenalty(
+                centerTileX, feetTileY, traversalPlayer, (long)Main.GameUpdateCount);
+        }
+
+        public static int GetHostileNpcThreatPenalty(
+            int centerTileX, int feetTileY, Player traversalPlayer, long currentTick)
+        {
+            if (centerTileX < 2 || centerTileX >= Main.maxTilesX - 2 ||
+                feetTileY < 3 || feetTileY >= Main.maxTilesY - 1)
+                return LavaHazardPenalty;
+
+            RefreshProjectileThreatSnapshot(currentTick);
+            for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
+            {
+                for (int y = feetTileY - 3; y <= feetTileY + 1; y++)
+                {
+                    if (HostileNpcThreatTiles.Contains(GetTileKey(x, y)))
+                        return HostileNpcThreatPenalty;
+                }
+            }
+
+            return 0;
+        }
+
+        public static int SelectHostileNpcEvadeDirection(
+            int currentDirection, int currentThreat, int forwardThreat,
+            int reverseThreat, int leftThreat, int rightThreat)
+        {
+            int direction = currentDirection == 0 ? 1 : Math.Sign(currentDirection);
+            if (forwardThreat >= HostileNpcThreatPenalty &&
+                reverseThreat + 150 < forwardThreat)
+                return -direction;
+
+            if (currentThreat >= HostileNpcThreatPenalty)
+            {
+                if (leftThreat + 150 < rightThreat && leftThreat < currentThreat)
+                    return -1;
+                if (rightThreat + 150 < leftThreat && rightThreat < currentThreat)
+                    return 1;
+            }
+
+            // Equal-risk lanes deliberately preserve the current heading.
+            return direction;
+        }
+
+        public static bool ShouldSuppressJumpTowardHostileNpc(
+            int currentThreat, int forwardThreat)
+        {
+            return currentThreat >= HostileNpcThreatPenalty ||
+                forwardThreat >= HostileNpcThreatPenalty;
+        }
+
         public static void ClearHazardMemory()
         {
             RecentWireActivations.Clear();
             RecentDamageLocations.Clear();
             RecentNavigationFailures.Clear();
             ProjectileThreatTiles.Clear();
+            HostileNpcThreatTiles.Clear();
             ProjectileThreatSnapshotTick = -1;
         }
 
@@ -232,38 +300,78 @@ namespace OriaAI.Content.Systems
                 return;
 
             ProjectileThreatTiles.Clear();
+            HostileNpcThreatTiles.Clear();
             ProjectileThreatSnapshotTick = currentTick;
-            if (Main.projectile == null || Main.maxTilesX <= 0 || Main.maxTilesY <= 0)
+            if (Main.maxTilesX <= 0 || Main.maxTilesY <= 0)
                 return;
 
-            for (int i = 0; i < Main.projectile.Length; i++)
+            if (Main.projectile != null)
             {
-                Projectile projectile = Main.projectile[i];
-                if (projectile == null || !projectile.active || !projectile.hostile ||
-                    projectile.friendly || projectile.damage <= 0 ||
-                    projectile.width <= 0 || projectile.height <= 0)
+                for (int i = 0; i < Main.projectile.Length; i++)
+                {
+                    Projectile projectile = Main.projectile[i];
+                    if (projectile == null || !projectile.active || !projectile.hostile ||
+                        projectile.friendly || projectile.damage <= 0 ||
+                        projectile.width <= 0 || projectile.height <= 0)
+                        continue;
+
+                    for (int tick = 0; tick <= ProjectilePredictionHorizonTicks;
+                        tick += ProjectilePredictionStepTicks)
+                    {
+                        float futureLeft = projectile.position.X + projectile.velocity.X * tick;
+                        float futureTop = projectile.position.Y + projectile.velocity.Y * tick;
+                        int minTileX = Math.Max(0, (int)Math.Floor(futureLeft / 16f));
+                        int minTileY = Math.Max(0, (int)Math.Floor(futureTop / 16f));
+                        int maxTileX = Math.Min(Main.maxTilesX - 1,
+                            (int)Math.Floor((futureLeft + projectile.width - 1f) / 16f));
+                        int maxTileY = Math.Min(Main.maxTilesY - 1,
+                            (int)Math.Floor((futureTop + projectile.height - 1f) / 16f));
+
+                        for (int tileX = minTileX; tileX <= maxTileX; tileX++)
+                            for (int tileY = minTileY; tileY <= maxTileY; tileY++)
+                                ProjectileThreatTiles.Add(GetTileKey(tileX, tileY));
+                    }
+                }
+            }
+
+            // Ordinary and flying hostiles also contribute to the dynamic
+            // navigation field. No-gravity NPCs receive a wider vertical envelope.
+            if (Main.npc == null)
+                return;
+
+            for (int i = 0; i < Main.npc.Length; i++)
+            {
+                NPC npc = Main.npc[i];
+                if (!IsHostileNpcThreat(npc))
                     continue;
 
-                for (int tick = 0; tick <= ProjectilePredictionHorizonTicks;
-                    tick += ProjectilePredictionStepTicks)
+                float horizontalMargin = 16f;
+                float verticalMargin = npc.noGravity ? 32f : 16f;
+                for (int tick = 0; tick <= HostileNpcPredictionHorizonTicks;
+                    tick += HostileNpcPredictionStepTicks)
                 {
-                    float futureLeft = projectile.position.X + projectile.velocity.X * tick;
-                    float futureTop = projectile.position.Y + projectile.velocity.Y * tick;
+                    float futureLeft = npc.position.X + npc.velocity.X * tick - horizontalMargin;
+                    float futureTop = npc.position.Y + npc.velocity.Y * tick - verticalMargin;
+                    float futureRight = npc.position.X + npc.width - 1f +
+                        npc.velocity.X * tick + horizontalMargin;
+                    float futureBottom = npc.position.Y + npc.height - 1f +
+                        npc.velocity.Y * tick + verticalMargin;
+
                     int minTileX = Math.Max(0, (int)Math.Floor(futureLeft / 16f));
                     int minTileY = Math.Max(0, (int)Math.Floor(futureTop / 16f));
                     int maxTileX = Math.Min(Main.maxTilesX - 1,
-                        (int)Math.Floor((futureLeft + projectile.width - 1f) / 16f));
+                        (int)Math.Floor(futureRight / 16f));
                     int maxTileY = Math.Min(Main.maxTilesY - 1,
-                        (int)Math.Floor((futureTop + projectile.height - 1f) / 16f));
+                        (int)Math.Floor(futureBottom / 16f));
 
                     for (int tileX = minTileX; tileX <= maxTileX; tileX++)
                         for (int tileY = minTileY; tileY <= maxTileY; tileY++)
-                            ProjectileThreatTiles.Add(GetTileKey(tileX, tileY));
+                            HostileNpcThreatTiles.Add(GetTileKey(tileX, tileY));
                 }
             }
         }
 
-        private static void PruneHazardMemory(long currentTick)
+                private static void PruneHazardMemory(long currentTick)
         {
             PruneMemory(RecentWireActivations, currentTick, RecentWireHazardDuration);
             PruneMemory(RecentDamageLocations, currentTick, RecentDamageDuration);
