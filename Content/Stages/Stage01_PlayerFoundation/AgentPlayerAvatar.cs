@@ -101,10 +101,7 @@ namespace OriaAI.Content.Agents
             {
                 Item item = inventory[slot];
                 changed |= character.SetInventorySlot(
-                    slot,
-                    item == null || item.IsAir ? ItemID.None : item.type,
-                    item == null || item.IsAir ? 0 : item.stack,
-                    item == null || item.IsAir ? (byte)0 : (byte)item.prefix);
+                    slot, item == null || item.IsAir ? null : item);
             }
 
             int equipmentSlots = Math.Min(10, Math.Min(AgentCharacter.EquipmentSlotCount, armor.Length));
@@ -112,10 +109,7 @@ namespace OriaAI.Content.Agents
             {
                 Item item = armor[slot];
                 changed |= character.SetEquipmentSlot(
-                    slot,
-                    item == null || item.IsAir ? ItemID.None : item.type,
-                    item == null || item.IsAir ? 0 : item.stack,
-                    item == null || item.IsAir ? (byte)0 : (byte)item.prefix);
+                    slot, item == null || item.IsAir ? null : item);
             }
 
             return changed;
@@ -193,6 +187,15 @@ namespace OriaAI.Content.Agents
                     continue;
                 }
 
+                if (stored.ItemData != null)
+                {
+                    if (!ReferenceEquals(current, stored.ItemData))
+                        inventory[slot] = stored.CreateItem();
+                    else if (current.stack != stored.Stack)
+                        current.stack = stored.Stack;
+                    continue;
+                }
+
                 bool matches = current != null &&
                     !current.IsAir &&
                     current.type == stored.ItemType &&
@@ -218,6 +221,15 @@ namespace OriaAI.Content.Agents
                         armor[slot] = new Item();
                     else if (!current.IsAir)
                         current.TurnToAir();
+                    continue;
+                }
+
+                if (stored.ItemData != null)
+                {
+                    if (!ReferenceEquals(current, stored.ItemData))
+                        armor[slot] = stored.CreateItem();
+                    else if (current.stack != stored.Stack)
+                        current.stack = stored.Stack;
                     continue;
                 }
 
