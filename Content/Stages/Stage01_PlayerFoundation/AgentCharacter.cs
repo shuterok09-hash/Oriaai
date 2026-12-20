@@ -1034,18 +1034,18 @@ namespace OriaAI.Content.Agents
             (ItemID.AdamantiteHelmet, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
             (ItemID.AdamantiteMask, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
             (ItemID.AdamantiteHeadgear, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
-            (ItemID.TitaniumHelmet, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 600000L),
-            (ItemID.TitaniumMask, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 600000L),
-            (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 600000L),
-            (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings, 600000L),
+            (ItemID.TitaniumHelmet, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 500000L),
+            (ItemID.TitaniumMask, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 500000L),
+            (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 500000L),
+            (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings, 500000L),
             (ItemID.SpiderMask, ItemID.SpiderBreastplate, ItemID.SpiderGreaves, 500000L),
             (ItemID.ForbiddenMask, ItemID.ForbiddenRobes, ItemID.ForbiddenTreads, 500000L),
 
             // Chlorophyte offers four headpiece variants.
-            (ItemID.ChlorophyteMask, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 600000L),
-            (ItemID.ChlorophyteHelmet, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 600000L),
-            (ItemID.ChlorophyteHeadgear, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 600000L),
-            (ItemID.ChlorophyteVisor, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 600000L),
+            (ItemID.ChlorophyteMask, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 500000L),
+            (ItemID.ChlorophyteHelmet, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 500000L),
+            (ItemID.ChlorophyteHeadgear, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 500000L),
+            (ItemID.ChlorophyteVisor, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 500000L),
 
             // Later progression sets.
             (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
@@ -1053,10 +1053,10 @@ namespace OriaAI.Content.Agents
             (ItemID.HallowedHeadgear, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
             (ItemID.HallowedHood, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
             (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings, 900000L),
-            (ItemID.BeetleHelmet, ItemID.BeetleScaleMail, ItemID.BeetleLeggings, 700000L),
+            (ItemID.BeetleHelmet, ItemID.BeetleScaleMail, ItemID.BeetleLeggings, 500000L),
             (ItemID.BeetleHelmet, ItemID.BeetleShell, ItemID.BeetleLeggings, 1000000L),
-            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants, 650000L),
-            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants, 650000L),
+            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants, 800000L),
+            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants, 500000L),
             (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
             (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
             (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
@@ -1086,9 +1086,9 @@ namespace OriaAI.Content.Agents
                 legType >= ItemLoader.ItemCount)
                 return false;
 
-            foreach ((int head, int body, int legs, long bonusScore) in VanillaArmorSetBonuses)
+            foreach (var set in VanillaArmorSetBonuses)
             {
-                if (headType == head && bodyType == body && legType == legs)
+                if (headType == set.Head && bodyType == set.Body && legType == set.Legs)
                     return true;
             }
 
@@ -1122,10 +1122,10 @@ namespace OriaAI.Content.Agents
         private static long GetVanillaArmorSetBonusScore(
             int headType, int bodyType, int legType)
         {
-            foreach ((int head, int body, int legs, long bonusScore) in VanillaArmorSetBonuses)
+            foreach (var set in VanillaArmorSetBonuses)
             {
-                if (headType == head && bodyType == body && legType == legs)
-                    return bonusScore;
+                if (headType == set.Head && bodyType == set.Body && legType == set.Legs)
+                    return set.BonusScore;
             }
 
             if ((headType == ItemID.ShadowHelmet || headType == ItemID.AncientShadowHelmet) &&
