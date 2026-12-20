@@ -4,6 +4,7 @@ using System.IO;
 using Microsoft.Xna.Framework;
 using OriaAI.Content.Agents;
 using OriaAI.Content.Systems;
+using OriaAI.Content.Stages.Stage05_UniversalActions;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -497,16 +498,15 @@ namespace OriaAI.Content.Agents
                 if (heldItem == null || heldItem.IsAir || heldItem.type != stored.ItemType)
                     continue;
 
-                if (ItemLoader.UseItem(heldItem, _player) == false)
+                int tileX = Math.Max(0, Math.Min(
+                    Main.maxTilesX - 1, (int)(_player.Center.X / 16f)));
+                int tileY = Math.Max(0, Math.Min(
+                    Main.maxTilesY - 1, (int)((_player.position.Y + _player.height) / 16f)));
+                AgentActionResult actionResult = AgentItemActionSystem.TryExecute(
+                    _player, 0, tileX, tileY);
+                if (!actionResult.Succeeded)
                     continue;
 
-                if (Array.IndexOf(_player.buffType, sample.buffType) < 0)
-                    _player.AddBuff(sample.buffType, sample.buffTime, quiet: true);
-
-                if (ItemLoader.ConsumeItem(heldItem, _player))
-                    _character.RemoveItem(stored.ItemType, 1);
-
-                _player.SynchronizeCharacter(_character);
                 MarkStateDirty();
                 break;
             }

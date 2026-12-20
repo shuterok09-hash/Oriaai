@@ -23,6 +23,7 @@ $requiredFiles = @(
     'Content/Stages/Stage04_Navigation/AgentBrain.Navigation.cs',
     'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs',
     'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs',
+    'Content/Stages/Stage05_UniversalActions/AgentBuffConsumableHandler.cs',
     'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs',
     'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs',
     'Content/Stages/Stage10_Validation/AgentRuntimeTestSystem.cs',
@@ -82,6 +83,7 @@ $runtimeTestCommand = Get-Content 'Content/Stages/Stage10_Validation/AgentRuntim
 $stageCatalog = Get-Content 'Content/Stages/StageCatalog.cs' -Raw
 $actionSystem = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentItemActionSystem.cs' -Raw
 $placementHandlers = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaPlacementHandlers.cs' -Raw
+$buffConsumables = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentBuffConsumableHandler.cs' -Raw
 $stationInteractions = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentVanillaCraftingStationInteractionHandler.cs' -Raw
 $actionContracts = Get-Content 'Content/Stages/Stage05_UniversalActions/AgentActionContracts.cs' -Raw
 
@@ -100,7 +102,10 @@ $checks = @(
     @{ Name = 'stage catalog defines ten modules and validates dependencies'; Text = $stageCatalog; Pattern = 'StageArray|ValidateArchitecture|AgentStageId|Dependencies' },
     @{ Name = 'Stage 5 exposes a modular item-action handler registry'; Text = $actionSystem; Pattern = 'RegisterHandler|UnregisterHandler|TryExecute|Priority|MultiplayerClient' },
     @{ Name = 'Stage 5 exposes stable handler contracts'; Text = $actionContracts; Pattern = 'IAgentItemActionHandler|AgentActionContext|AgentActionResult' },
-    @{ Name = 'Stage 5 registers dedicated vanilla building, fixture and platform handlers'; Text = $actionSystem; Pattern = 'RegisterBuiltInHandlers|AgentVanillaCraftingStationPlacementHandler|AgentVanillaTorchPlacementHandler|AgentVanillaPlatformPlacementHandler|AgentVanillaFurniturePlacementHandler|AgentSolidBlockPlacementHandler|AgentWallPlacementHandler' },
+    @{ Name = 'Stage 5 registers dedicated vanilla placement and buff-consumable handlers'; Text = $actionSystem; Pattern = 'RegisterBuiltInHandlers|AgentPositiveBuffConsumableHandler|AgentVanillaCraftingStationPlacementHandler|AgentVanillaTorchPlacementHandler|AgentVanillaPlatformPlacementHandler|AgentVanillaFurniturePlacementHandler|AgentSolidBlockPlacementHandler|AgentWallPlacementHandler' },
+    @{ Name = 'Stage 5 accepts only positive non-healing buff consumables'; Text = $buffConsumables; Pattern = 'buffTime >= 60|healLife <= 0|healMana <= 0|Main\.debuff|ItemLoader\.UseItem|ItemLoader\.ConsumeItem' },
+    @{ Name = 'Stage 2 delegates buff item use to Stage 5'; Text = $brain; Pattern = 'AgentItemActionSystem\.TryExecute\(\s*_player, 0' },
+    @{ Name = 'Stage 5 tests buff consumable success and healing item rejection'; Text = $runtimeTestSystem; Pattern = 'personal buff potion is consumed|personal buff potion applies its effect|leaves healing consumables to the survival system' },
     @{ Name = 'Stage 5 limits generic tile placement to simple terrain'; Text = $placementHandlers; Pattern = 'TileObjectData\.GetTileData|Main\.tileFrameImportant|Main\.tileSolid|AgentSolidBlockPlacementHandler' },
     @{ Name = 'Stage 5 validates wall placement and server synchronization'; Text = $placementHandlers; Pattern = 'WallLoader\.CanPlace|WorldGen\.PlaceWall|SendTileSquare|CanUseAt' },
     @{ Name = 'Stage 5 consumes items only after successful placement'; Text = $placementHandlers; Pattern = 'ConsumeSuccessfulPlacement|ItemLoader\.ConsumeItem|ItemLoader\.OnConsumeItem|CaptureCharacterState' },

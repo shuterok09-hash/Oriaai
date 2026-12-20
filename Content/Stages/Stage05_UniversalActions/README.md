@@ -9,6 +9,7 @@ Implemented vanilla adapters:
 - Multi-tile vanilla workbenches, tables and chairs with full-footprint checks.
 - A separate whitelist for common vanilla crafting stations. Automatic crafting routes station placement through this registry.
 - Crafting-station use through Terraria's Player.AdjTiles API. The recipe planner checks the active agent Player's real adjacency state, including vanilla adjacency and ModTile.AdjTiles aliases, rather than approximating range with a fixed tile scan.
+- Positive buff consumables through a dedicated handler; healing potions and debuffs remain with the survival system. AgentBrain delegates successful buff use to the Stage 5 registry, which runs item hooks, applies the buff, consumes according to mod hooks and captures the agent inventory.
 
 Arbitrary containers, doors, mechanisms, traps, modded tiles and unreviewed multi-tile objects remain unsupported and need dedicated adapters and regression fixtures.
 

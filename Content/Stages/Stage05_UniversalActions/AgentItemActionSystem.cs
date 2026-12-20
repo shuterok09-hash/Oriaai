@@ -99,12 +99,14 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
             UnregisterHandler("oriaai.vanilla.place-platform");
             UnregisterHandler("oriaai.vanilla.place-solid-block");
             UnregisterHandler("oriaai.vanilla.place-wall");
+            UnregisterHandler("oriaai.vanilla.use-positive-buff-consumable");
             RegisterHandler(new AgentVanillaCraftingStationPlacementHandler());
             RegisterHandler(new AgentVanillaTorchPlacementHandler());
             RegisterHandler(new AgentVanillaFurniturePlacementHandler());
             RegisterHandler(new AgentVanillaPlatformPlacementHandler());
             RegisterHandler(new AgentSolidBlockPlacementHandler());
             RegisterHandler(new AgentWallPlacementHandler());
+            RegisterHandler(new AgentPositiveBuffConsumableHandler());
         }
     }
 

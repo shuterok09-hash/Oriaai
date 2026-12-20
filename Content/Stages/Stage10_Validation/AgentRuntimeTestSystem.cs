@@ -899,6 +899,41 @@ namespace OriaAI.Content.Agents
                 "personal buff potion is consumed");
             Require(Array.IndexOf(_avatar.buffType, BuffID.Swiftness) >= 0,
                 "personal buff potion applies its effect");
+
+            int healingConsumableType = ItemID.None;
+            for (int itemType = 1; itemType < ItemLoader.ItemCount; itemType++)
+            {
+                Item sample = ContentSamples.ItemsByType[itemType];
+                if (sample != null && !sample.IsAir &&
+                    sample.consumable && sample.healLife > 0)
+                {
+                    healingConsumableType = itemType;
+                    break;
+                }
+            }
+
+            Require(healingConsumableType > ItemID.None,
+                "Stage 5 finds a vanilla healing consumable for the buff-handler boundary test");
+            if (healingConsumableType > ItemID.None)
+            {
+                Item originalSlot = _avatar.inventory[1] == null
+                    ? new Item()
+                    : _avatar.inventory[1].Clone();
+                try
+                {
+                    _avatar.inventory[1] = new Item(healingConsumableType, 1);
+                    AgentActionResult healingResult = AgentItemActionSystem.TryExecute(
+                        _avatar, 1, 0, 0);
+                    Require(healingResult.Status == AgentActionStatus.Unsupported &&
+                        _avatar.inventory[1].stack == 1,
+                        "Stage 5 leaves healing consumables to the survival system");
+                }
+                finally
+                {
+                    _avatar.inventory[1] = originalSlot;
+                    _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                }
+            }
         }
 
         private static void TestInventoryStateCapture()
