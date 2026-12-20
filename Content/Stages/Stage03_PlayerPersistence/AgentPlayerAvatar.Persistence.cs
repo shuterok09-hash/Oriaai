@@ -302,7 +302,11 @@ namespace OriaAI.Content.Agents
                     continue;
                 }
 
+                int savedType = saved.GetInt("oriaAiItemType");
+                int savedStack = saved.GetInt("oriaAiItemStack");
+                int savedPrefix = saved.GetInt("oriaAiItemPrefix");
                 Item loaded = null;
+
                 if (saved.ContainsKey("oriaAiItemData"))
                 {
                     try
@@ -311,14 +315,15 @@ namespace OriaAI.Content.Agents
                     }
                     catch
                     {
-                        // A safe compact fallback is handled below. Unsupported
-                        // item categories retain the previous ItemIO failure behavior.
+                        Item fallback = CreateSafeExtendedItemFallback(
+                            savedType, savedStack, savedPrefix);
+                        if (fallback == null)
+                            throw;
+
+                        loaded = fallback;
                     }
                 }
 
-                int savedType = saved.GetInt("oriaAiItemType");
-                int savedStack = saved.GetInt("oriaAiItemStack");
-                int savedPrefix = saved.GetInt("oriaAiItemPrefix");
                 bool identityMatches = loaded != null && !loaded.IsAir &&
                     loaded.type == savedType && loaded.stack == savedStack &&
                     loaded.prefix == savedPrefix;
