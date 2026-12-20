@@ -2163,7 +2163,7 @@ namespace OriaAI.Content.Agents
             AgentRuntimeTestGlobalItem.EnableArmorSetBonusTest = true;
             try
             {
-                var setCharacter = new AgentCharacter("Stage 6 registered armor-set fixture");
+                var setCharacter = new AgentCharacter();
                 setCharacter.SetEquipmentSlot(0, ItemID.WoodHelmet, 1);
                 setCharacter.SetEquipmentSlot(1, ItemID.WoodBreastplate, 1);
                 setCharacter.SetEquipmentSlot(2, ItemID.WoodGreaves, 1);
@@ -2285,7 +2285,7 @@ namespace OriaAI.Content.Agents
                 ", grouped=" + recipesWithGroups + ", acceptedPairs=" + acceptedPairs + ")");
             if (groupRecipe != null && alternativeIngredientType > ItemID.None)
             {
-                var alternativeCharacter = new AgentCharacter("Stage 6 recipe-group fixture");
+                var alternativeCharacter = new AgentCharacter();
                 int inventorySlot = 0;
                 foreach (Item ingredient in groupRecipe.requiredItem)
                 {
