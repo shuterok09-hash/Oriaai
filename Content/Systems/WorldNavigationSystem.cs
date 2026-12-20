@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.ID;
 
 namespace OriaAI.Content.Systems
 {
@@ -13,7 +14,11 @@ namespace OriaAI.Content.Systems
     public static class WorldNavigationSystem
     {
         public const int CellSize = 4;
+        public const int CriticalHazardPenalty = 600;
         private const int MaximumExpandedNodes = 18000;
+        private const int LavaHazardPenalty = 1800;
+        private const int TrapHazardPenalty = 1100;
+        private const int SpikeHazardPenalty = 1250;
 
         private struct OpenNode
         {
@@ -30,7 +35,60 @@ namespace OriaAI.Content.Systems
 
         public static int LastExpandedNodeCount { get; private set; }
 
-        public static bool TryFindRoute(int fromTileX, int fromFeetTileY, int targetTileX, int targetTileY, List<Point> route)
+        /// <summary>
+        /// Estimates traversal risk around a coarse navigation cell. High-risk
+        /// cells remain traversable when no alternative exists, but A* prefers
+        /// clear ground and the local controller can turn away from immediate hazards.
+        /// </summary>
+        public static int GetTraversalRiskPenalty(int centerTileX, int feetTileY, Player traversalPlayer)
+        {
+            if (centerTileX < 2 || centerTileX >= Main.maxTilesX - 2 ||
+                feetTileY < 3 || feetTileY >= Main.maxTilesY - 1)
+                return LavaHazardPenalty;
+
+            bool lavaImmune = traversalPlayer != null && traversalPlayer.lavaImmune;
+            int penalty = 0;
+            for (int x = centerTileX - 1; x <= centerTileX + 1; x++)
+            {
+                for (int y = feetTileY - 3; y <= feetTileY; y++)
+                {
+                    Tile tile = Framing.GetTileSafely(x, y);
+                    if (tile.LiquidAmount > 0)
+                    {
+                        if (tile.LiquidType == LiquidID.Lava && !lavaImmune)
+                            penalty = Math.Max(penalty, LavaHazardPenalty);
+                        else if (tile.LiquidType == LiquidID.Shimmer)
+                            penalty = Math.Max(penalty, 700);
+                        else if (tile.LiquidType == LiquidID.Honey && tile.LiquidAmount >= 160)
+                            penalty = Math.Max(penalty, 180);
+                        else if (tile.LiquidType == LiquidID.Water && tile.LiquidAmount >= 224)
+                            penalty = Math.Max(penalty, 45);
+                    }
+
+                    if (!tile.HasTile)
+                        continue;
+
+                    ushort type = tile.TileType;
+                    if (type == TileID.Spikes || type == TileID.WoodenSpikes)
+                        penalty = Math.Max(penalty, SpikeHazardPenalty);
+                    else if (type == TileID.Traps || type == TileID.GeyserTrap ||
+                        type == TileID.Explosives || type == TileID.Boulder ||
+                        type == TileID.BouncyBoulder)
+                        penalty = Math.Max(penalty, TrapHazardPenalty);
+                    else if (type == TileID.Cactus)
+                        penalty = Math.Max(penalty, 700);
+                }
+            }
+
+            return penalty;
+        }
+
+        public static bool IsSafeLandingAt(int centerTileX, int feetTileY, Player traversalPlayer)
+        {
+            return GetTraversalRiskPenalty(centerTileX, feetTileY, traversalPlayer) < CriticalHazardPenalty;
+        }
+
+        public static bool TryFindRoute(int fromTileX, int fromFeetTileY, int targetTileX, int targetTileY, List<Point> route, Player traversalPlayer = null)
         {
             if (route == null)
                 return false;
@@ -44,6 +102,7 @@ namespace OriaAI.Content.Systems
             int columns = (Main.maxTilesX + CellSize - 1) / CellSize;
             int rows = (Main.maxTilesY + CellSize - 1) / CellSize;
             var openCache = new Dictionary<int, bool>();
+            var riskCache = new Dictionary<int, int>();
             if (!TryFindNearestOpenCell(fromTileX, fromFeetTileY, 4, columns, rows, openCache, out int startId) ||
                 !TryFindNearestOpenCell(targetTileX, targetTileY, 9, columns, rows, openCache, out int goalId))
                 return false;
@@ -91,7 +150,16 @@ namespace OriaAI.Content.Systems
                     if (closed.Contains(nextId) || !IsOpenCell(nextX, nextY, columns, rows, openCache))
                         continue;
 
-                    int nextCost = current.Cost + 10;
+                    if (!riskCache.TryGetValue(nextId, out int riskPenalty))
+                    {
+                        riskPenalty = GetTraversalRiskPenalty(
+                            nextX * CellSize + CellSize / 2,
+                            nextY * CellSize + CellSize / 2,
+                            traversalPlayer);
+                        riskCache[nextId] = riskPenalty;
+                    }
+
+                    int nextCost = current.Cost + 10 + riskPenalty;
                     if (costs.TryGetValue(nextId, out int oldCost) && nextCost >= oldCost)
                         continue;
                     costs[nextId] = nextCost;
