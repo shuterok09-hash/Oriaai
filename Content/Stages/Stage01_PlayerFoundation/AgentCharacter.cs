@@ -1009,28 +1009,28 @@ namespace OriaAI.Content.Agents
         private static readonly (int Head, int Body, int Legs, long BonusScore)[] BaseVanillaArmorSetBonuses =
         {
             // Early-game wood sets all gain their small full-set defense bonus.
-            (ItemID.WoodHelmet, ItemID.WoodBreastplate, ItemID.WoodGreaves, 500000L),
-            (ItemID.BorealWoodHelmet, ItemID.BorealWoodBreastplate, ItemID.BorealWoodGreaves, 500000L),
-            (ItemID.EbonwoodHelmet, ItemID.EbonwoodBreastplate, ItemID.EbonwoodGreaves, 500000L),
-            (ItemID.ShadewoodHelmet, ItemID.ShadewoodBreastplate, ItemID.ShadewoodGreaves, 500000L),
+            (ItemID.WoodHelmet, ItemID.WoodBreastplate, ItemID.WoodGreaves, 100000L),
+            (ItemID.BorealWoodHelmet, ItemID.BorealWoodBreastplate, ItemID.BorealWoodGreaves, 100000L),
+            (ItemID.EbonwoodHelmet, ItemID.EbonwoodBreastplate, ItemID.EbonwoodGreaves, 100000L),
+            (ItemID.ShadewoodHelmet, ItemID.ShadewoodBreastplate, ItemID.ShadewoodGreaves, 100000L),
 
             // Pre-Hardmode defensive and utility sets.
-            (ItemID.ShadowHelmet, ItemID.ShadowScalemail, ItemID.ShadowGreaves, 500000L),
-            (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves, 500000L),
-            (ItemID.NecroHelmet, ItemID.NecroBreastplate, ItemID.NecroGreaves, 500000L),
-            (ItemID.JungleHat, ItemID.JungleShirt, ItemID.JunglePants, 500000L),
-            (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings, 500000L),
-            (ItemID.CrimsonHelmet, ItemID.CrimsonScalemail, ItemID.CrimsonGreaves, 650000L),
-            (ItemID.BeeHeadgear, ItemID.BeeBreastplate, ItemID.BeeGreaves, 500000L),
-            (ItemID.ObsidianOutlawHat, ItemID.ObsidianLongcoat, ItemID.ObsidianPants, 500000L),
+            (ItemID.ShadowHelmet, ItemID.ShadowScalemail, ItemID.ShadowGreaves, 200000L),
+            (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves, 200000L),
+            (ItemID.NecroHelmet, ItemID.NecroBreastplate, ItemID.NecroGreaves, 150000L),
+            (ItemID.JungleHat, ItemID.JungleShirt, ItemID.JunglePants, 150000L),
+            (ItemID.MeteorHelmet, ItemID.MeteorSuit, ItemID.MeteorLeggings, 150000L),
+            (ItemID.CrimsonHelmet, ItemID.CrimsonScalemail, ItemID.CrimsonGreaves, 450000L),
+            (ItemID.BeeHeadgear, ItemID.BeeBreastplate, ItemID.BeeGreaves, 150000L),
+            (ItemID.ObsidianOutlawHat, ItemID.ObsidianLongcoat, ItemID.ObsidianPants, 150000L),
 
             // Hardmode sets with multiple interchangeable headpieces.
             (ItemID.CobaltHelmet, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 500000L),
             (ItemID.CobaltMask, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 500000L),
             (ItemID.CobaltHat, ItemID.CobaltBreastplate, ItemID.CobaltLeggings, 500000L),
-            (ItemID.PalladiumMask, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 800000L),
-            (ItemID.PalladiumHelmet, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 800000L),
-            (ItemID.PalladiumHeadgear, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 800000L),
+            (ItemID.PalladiumMask, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 650000L),
+            (ItemID.PalladiumHelmet, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 650000L),
+            (ItemID.PalladiumHeadgear, ItemID.PalladiumBreastplate, ItemID.PalladiumLeggings, 650000L),
             (ItemID.MythrilHelmet, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 500000L),
             (ItemID.MythrilHat, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 500000L),
             (ItemID.MythrilHood, ItemID.MythrilChainmail, ItemID.MythrilGreaves, 500000L),
@@ -1040,9 +1040,9 @@ namespace OriaAI.Content.Agents
             (ItemID.AdamantiteHelmet, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
             (ItemID.AdamantiteMask, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
             (ItemID.AdamantiteHeadgear, ItemID.AdamantiteBreastplate, ItemID.AdamantiteLeggings, 500000L),
-            (ItemID.TitaniumHelmet, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 500000L),
-            (ItemID.TitaniumMask, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 500000L),
-            (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 500000L),
+            (ItemID.TitaniumHelmet, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
+            (ItemID.TitaniumMask, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
+            (ItemID.TitaniumHeadgear, ItemID.TitaniumBreastplate, ItemID.TitaniumLeggings, 650000L),
             (ItemID.FrostHelmet, ItemID.FrostBreastplate, ItemID.FrostLeggings, 500000L),
             (ItemID.SpiderMask, ItemID.SpiderBreastplate, ItemID.SpiderGreaves, 500000L),
             (ItemID.ForbiddenMask, ItemID.ForbiddenRobes, ItemID.ForbiddenTreads, 500000L),
@@ -1054,21 +1054,21 @@ namespace OriaAI.Content.Agents
             (ItemID.ChlorophyteVisor, ItemID.ChlorophytePlateMail, ItemID.ChlorophyteGreaves, 500000L),
 
             // Later progression sets.
-            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
-            (ItemID.HallowedHelmet, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
-            (ItemID.HallowedHeadgear, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
-            (ItemID.HallowedHood, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 750000L),
-            (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings, 900000L),
-            (ItemID.BeetleHelmet, ItemID.BeetleScaleMail, ItemID.BeetleLeggings, 500000L),
-            (ItemID.BeetleHelmet, ItemID.BeetleShell, ItemID.BeetleLeggings, 1000000L),
-            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants, 800000L),
-            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants, 500000L),
+            (ItemID.HallowedMask, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 800000L),
+            (ItemID.HallowedHelmet, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 800000L),
+            (ItemID.HallowedHeadgear, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 800000L),
+            (ItemID.HallowedHood, ItemID.HallowedPlateMail, ItemID.HallowedGreaves, 800000L),
+            (ItemID.TurtleHelmet, ItemID.TurtleScaleMail, ItemID.TurtleLeggings, 950000L),
+            (ItemID.BeetleHelmet, ItemID.BeetleScaleMail, ItemID.BeetleLeggings, 250000L),
+            (ItemID.BeetleHelmet, ItemID.BeetleShell, ItemID.BeetleLeggings, 1400000L),
+            (ItemID.SpectreHood, ItemID.SpectreRobe, ItemID.SpectrePants, 700000L),
+            (ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants, 150000L),
             (ItemID.ShroomiteHelmet, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
             (ItemID.ShroomiteMask, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
             (ItemID.ShroomiteHeadgear, ItemID.ShroomiteBreastplate, ItemID.ShroomiteLeggings, 500000L),
             (ItemID.TikiMask, ItemID.TikiShirt, ItemID.TikiPants, 500000L),
             (ItemID.SpookyHelmet, ItemID.SpookyBreastplate, ItemID.SpookyLeggings, 500000L),
-            (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings, 950000L),
+            (ItemID.SolarFlareHelmet, ItemID.SolarFlareBreastplate, ItemID.SolarFlareLeggings, 1400000L),
             (ItemID.VortexHelmet, ItemID.VortexBreastplate, ItemID.VortexLeggings, 500000L),
             (ItemID.NebulaHelmet, ItemID.NebulaBreastplate, ItemID.NebulaLeggings, 500000L),
             (ItemID.StardustHelmet, ItemID.StardustBreastplate, ItemID.StardustLeggings, 500000L)
@@ -1165,23 +1165,33 @@ namespace OriaAI.Content.Agents
                 new[] { "HallowedPlateMail", "AncientHallowedPlateMail" },
                 new[] { "HallowedGreaves", "AncientHallowedGreaves" }, 750000L);
 
-            // Old One's Army armor can use either visual tier for each slot.
+            // Old One's Army base and upgraded armor tiers are distinct sets.
+            // Keep each tier exact; mixing an Alt piece into a base set would
+            // incorrectly award a set bonus that Terraria does not grant.
             AddVanillaArmorSetFamily(sets,
-                new[] { "ApprenticeHat", "ApprenticeAltHead" },
-                new[] { "ApprenticeRobe", "ApprenticeAltShirt" },
-                new[] { "ApprenticeTrousers", "ApprenticeAltPants" }, 600000L);
+                new[] { "ApprenticeHat" }, new[] { "ApprenticeRobe" },
+                new[] { "ApprenticeTrousers" }, 300000L);
             AddVanillaArmorSetFamily(sets,
-                new[] { "HuntressWig", "HuntressAltHead" },
-                new[] { "HuntressJerkin", "HuntressAltShirt" },
-                new[] { "HuntressPants", "HuntressAltPants" }, 600000L);
+                new[] { "ApprenticeAltHead" }, new[] { "ApprenticeAltShirt" },
+                new[] { "ApprenticeAltPants" }, 300000L);
             AddVanillaArmorSetFamily(sets,
-                new[] { "MonkBrows", "MonkAltHead" },
-                new[] { "MonkShirt", "MonkAltShirt" },
-                new[] { "MonkPants", "MonkAltPants" }, 600000L);
+                new[] { "HuntressWig" }, new[] { "HuntressJerkin" },
+                new[] { "HuntressPants" }, 250000L);
             AddVanillaArmorSetFamily(sets,
-                new[] { "SquireGreatHelm", "SquireAltHead" },
-                new[] { "SquirePlating", "SquireAltShirt" },
-                new[] { "SquireGreaves", "SquireAltPants" }, 600000L);
+                new[] { "HuntressAltHead" }, new[] { "HuntressAltShirt" },
+                new[] { "HuntressAltPants" }, 250000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "MonkBrows" }, new[] { "MonkShirt" },
+                new[] { "MonkPants" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "MonkAltHead" }, new[] { "MonkAltShirt" },
+                new[] { "MonkAltPants" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "SquireGreatHelm" }, new[] { "SquirePlating" },
+                new[] { "SquireGreaves" }, 300000L);
+            AddVanillaArmorSetFamily(sets,
+                new[] { "SquireAltHead" }, new[] { "SquireAltShirt" },
+                new[] { "SquireAltPants" }, 900000L);
 
             return sets.ToArray();
         }
@@ -1303,13 +1313,13 @@ namespace OriaAI.Content.Agents
             if ((headType == ItemID.ShadowHelmet || headType == ItemID.AncientShadowHelmet) &&
                 (bodyType == ItemID.ShadowScalemail || bodyType == ItemID.AncientShadowScalemail) &&
                 (legType == ItemID.ShadowGreaves || legType == ItemID.AncientShadowGreaves))
-                return 500000L;
+                return 200000L;
 
             // This set grants immunity to Chilled and Frozen; mixing Snow and
             // Pink Snow pieces still completes the same set bonus.
             if (IsSnowArmorHead(headType) && IsSnowArmorBody(bodyType) &&
                 IsSnowArmorLegs(legType))
-                return 800000L;
+                return 300000L;
 
             return 0L;
         }
@@ -1354,7 +1364,7 @@ namespace OriaAI.Content.Agents
 
             long rarity = Math.Max(0, item.rare);
             if (equipmentSlot == 0 || equipmentSlot == 1 || equipmentSlot == 2)
-                return item.defense * 100000L + rarity * 1000L + item.value;
+                return item.defense * 100000L + rarity * 1000L;
             if (equipmentSlot >= 3 && equipmentSlot <= 9)
                 return rarity * 100000L + item.defense * 10000L + item.damage * 100L + item.value;
             if (equipmentSlot == 10)
