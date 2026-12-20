@@ -103,8 +103,8 @@ namespace OriaAI.Content.Systems
             int rows = (Main.maxTilesY + CellSize - 1) / CellSize;
             var openCache = new Dictionary<int, bool>();
             var riskCache = new Dictionary<int, int>();
-            if (!TryFindNearestOpenCell(fromTileX, fromFeetTileY, 4, columns, rows, openCache, traversalPlayer, allowCriticalRisk: true, out int startId) ||
-                !TryFindNearestOpenCell(targetTileX, targetTileY, 9, columns, rows, openCache, traversalPlayer, allowCriticalRisk: false, out int goalId))
+            if (!TryFindNearestOpenCell(fromTileX, fromFeetTileY, 4, columns, rows, openCache, traversalPlayer, true, out int startId) ||
+                !TryFindNearestOpenCell(targetTileX, targetTileY, 9, columns, rows, openCache, traversalPlayer, false, out int goalId))
                 return false;
 
             if (startId == goalId)
