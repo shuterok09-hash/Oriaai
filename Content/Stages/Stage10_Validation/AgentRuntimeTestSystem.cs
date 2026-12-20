@@ -1639,6 +1639,9 @@ namespace OriaAI.Content.Agents
             Item originalStation = _avatar.inventory[3] == null
                 ? new Item()
                 : _avatar.inventory[3].Clone();
+            Item originalMythrilAnvil = _avatar.inventory[5] == null
+                ? new Item()
+                : _avatar.inventory[5].Clone();
             Vector2 originalPosition = _avatar.position;
 
             int centerX = Math.Max(8, Math.Min(Main.maxTilesX - 16,
@@ -1729,6 +1732,16 @@ namespace OriaAI.Content.Agents
                 Require(occupiedResult.Status == AgentActionStatus.Rejected &&
                     _avatar.inventory[3].stack == 1,
                     "Stage 5 refuses to overwrite an occupied crafting-station footprint");
+
+                Item mythrilAnvilSample = new Item(ItemID.MythrilAnvil, 1);
+                _avatar.inventory[5] = mythrilAnvilSample;
+                AgentActionResult mythrilAnvilResult = AgentItemActionSystem.TryExecute(
+                    _avatar, 5, -1, -1);
+                Require(mythrilAnvilSample.createTile == TileID.MythrilAnvil &&
+                    mythrilAnvilResult.Status == AgentActionStatus.Rejected &&
+                    mythrilAnvilResult.HandlerId == "oriaai.vanilla.place-crafting-station" &&
+                    _avatar.inventory[5].stack == 1,
+                    "Stage 5 recognizes Mythril/Orichalcum Anvil as a supported station without consuming it for an invalid target");
             }
             finally
             {
@@ -1736,6 +1749,7 @@ namespace OriaAI.Content.Agents
                     RestoreTile(snapshot);
                 _avatar.position = originalPosition;
                 _avatar.inventory[3] = originalStation;
+                _avatar.inventory[5] = originalMythrilAnvil;
                 _avatar.CaptureCharacterState(_avatar.Brain.Character);
                 if (Main.netMode == NetmodeID.Server)
                     foreach (TileSnapshot snapshot in snapshots)
