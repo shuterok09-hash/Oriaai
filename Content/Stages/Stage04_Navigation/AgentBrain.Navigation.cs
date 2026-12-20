@@ -695,10 +695,13 @@ namespace OriaAI.Content.Agents
                 hasNearbyNpcThreat || _defensiveStateMachine.IsDefending;
             bool leftLaneSafe = true;
             bool rightLaneSafe = true;
+            int safeVerticalDirection = 0;
             if (needsLaneAssessment)
             {
                 leftLaneSafe = IsSafeDefensiveLane(-1, currentX, currentY, grounded);
                 rightLaneSafe = IsSafeDefensiveLane(1, currentX, currentY, grounded);
+                safeVerticalDirection = GetSafeDefensiveVerticalDirection(
+                    currentX, currentY, grounded);
             }
 
             AgentDefensiveDecision defensiveDecision = _defensiveStateMachine.Update(
@@ -708,7 +711,8 @@ namespace OriaAI.Content.Agents
                 hasNearbyNpcThreat,
                 preferredDefensiveDirection,
                 leftLaneSafe,
-                rightLaneSafe);
+                rightLaneSafe,
+                safeVerticalDirection);
 
             bool defensiveActive = defensiveDecision.IsDefending;
             bool defensiveHoldPosition = defensiveDecision.HoldPosition;
@@ -747,6 +751,23 @@ namespace OriaAI.Content.Agents
                 routeJump = false;
                 routeDrop = false;
                 _playerJumpRequested = false;
+                if (defensiveDecision.VerticalDirection < 0)
+                {
+                    _playerUpRequested = true;
+                }
+                else if (defensiveDecision.VerticalDirection > 0)
+                {
+                    if (IsNearRope())
+                        _playerDownRequested = true;
+                    else if (grounded && IsStandingOnPlatform() &&
+                        HasSafeDropAt(currentX, currentY))
+                    {
+                        // This is a validated one-way-platform descent, not a jump
+                        // toward a threat. Keep it separate from ordinary jumps.
+                        _playerDownRequested = true;
+                        _playerJumpRequested = true;
+                    }
+                }
                 _navigationRoute.Clear();
                 _navigationIndex = 0;
                 _navigationRefreshTimer = 0;
@@ -867,6 +888,61 @@ namespace OriaAI.Content.Agents
                     ? 0f
                     : direction * WalkSpeed,
                 0f);
+        }
+
+
+        private int GetSafeDefensiveVerticalDirection(
+            int currentX, int currentY, bool grounded)
+        {
+            bool nearRope = IsNearRope();
+            bool canClimbUp = nearRope &&
+                IsSafeDefensiveVerticalOffset(currentX, currentY, -2);
+            bool canClimbDown = nearRope &&
+                IsSafeDefensiveVerticalOffset(currentX, currentY, 2);
+            bool canDropThroughPlatform = grounded && IsStandingOnPlatform() &&
+                HasSafeDropAt(currentX, currentY);
+
+            if (canClimbUp && canClimbDown)
+            {
+                int upNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    currentX, currentY - 2, _player);
+                int downNpcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                    currentX, currentY + 2, _player);
+                if (upNpcRisk <= downNpcRisk)
+                    return -1;
+                return 1;
+            }
+
+            if (canClimbUp)
+                return -1;
+            if (canClimbDown || canDropThroughPlatform)
+                return 1;
+
+            return 0;
+        }
+
+
+        private bool IsSafeDefensiveVerticalOffset(
+            int currentX, int currentY, int verticalTileOffset)
+        {
+            int targetFeetY = currentY + verticalTileOffset;
+            if (targetFeetY < 3 || targetFeetY >= Main.maxTilesY - 1)
+                return false;
+
+            Vector2 targetPosition = _player.position +
+                new Vector2(0f, verticalTileOffset * 16f);
+            if (Collision.SolidCollision(
+                targetPosition, _player.width, _player.height))
+                return false;
+
+            int terrainRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
+                currentX, targetFeetY, _player);
+            if (terrainRisk >= WorldNavigationSystem.CriticalHazardPenalty)
+                return false;
+
+            int npcRisk = WorldNavigationSystem.GetHostileNpcThreatPenalty(
+                currentX, targetFeetY, _player);
+            return npcRisk < WorldNavigationSystem.HostileNpcThreatPenalty;
         }
 
 
