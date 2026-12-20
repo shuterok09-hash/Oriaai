@@ -47,7 +47,7 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
             int buffType = item.buffType;
             int buffTime = item.buffTime;
 
-            if (!ItemLoader.UseItem(item, player))
+            if (ItemLoader.UseItem(item, player) == false)
                 return AgentActionResult.Rejected(
                     "Terraria or a mod rejected the consumable use.");
 
