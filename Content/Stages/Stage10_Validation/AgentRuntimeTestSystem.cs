@@ -115,6 +115,7 @@ namespace OriaAI.Content.Agents
                 TestBuffPotionConsumption();
                 TestInventoryStateCapture();
                 TestItemActionRegistry();
+                TestSafeLootCategoryFilter();
                 TestTileActionRegistry();
                 TestVanillaChestTileAction();
                 TestVanillaPlacementActions();
@@ -1083,6 +1084,28 @@ namespace OriaAI.Content.Agents
             }
         }
 
+        private static void TestSafeLootCategoryFilter()
+        {
+            Item materialSample = new Item(ItemID.DirtBlock, 1);
+            Require(AgentLootSystem.IsSafePassiveLootItem(materialSample),
+                "Stage 5 accepts non-combat building materials for passive collection");
+
+            Item damageTagged = new Item(ItemID.DirtBlock, 1);
+            damageTagged.damage = 1;
+            Require(!AgentLootSystem.IsSafePassiveLootItem(damageTagged),
+                "Stage 5 excludes damage-tagged items from passive collection");
+
+            Item ammoTagged = new Item(ItemID.DirtBlock, 1);
+            ammoTagged.ammo = 1;
+            Require(!AgentLootSystem.IsSafePassiveLootItem(ammoTagged),
+                "Stage 5 excludes ammunition-tagged items from passive collection");
+
+            Item ammoUser = new Item(ItemID.DirtBlock, 1);
+            ammoUser.useAmmo = 1;
+            Require(!AgentLootSystem.IsSafePassiveLootItem(ammoUser),
+                "Stage 5 excludes ammo-using items from passive collection");
+        }
+
         private static void TestTileActionRegistry()
         {
             const string highId = "oriaai.runtime-test.tile.high";
@@ -1154,6 +1177,7 @@ namespace OriaAI.Content.Agents
 
             int chestIndex = -1;
             Chest originalChest = null;
+            int originalAvatarChest = _avatar.chest;
             AgentItemStack[] oldInventory = new AgentItemStack[AgentCharacter.InventorySlotCount];
             for (int slot = 0; slot < oldInventory.Length; slot++)
                 oldInventory[slot] = _avatar.Brain.Character.GetInventorySlot(slot);
@@ -1211,6 +1235,14 @@ namespace OriaAI.Content.Agents
                 _avatar.position = new Vector2(
                     (chestX - 4) * 16f,
                     (chestY - 2) * 16f);
+                _avatar.chest = chestIndex;
+                AgentTileActionResult openChest = AgentTileActionSystem.TryExecute(
+                    _avatar, chestX, chestY);
+                Require(openChest.Status == AgentTileActionStatus.Rejected &&
+                    chest.item[0].stack == 25,
+                    "Stage 5 refuses to loot a chest currently open by a Player");
+                _avatar.chest = -1;
+
                 AgentTileActionResult result = AgentTileActionSystem.TryExecute(
                     _avatar, chestX, chestY);
                 Require(result.Succeeded &&
@@ -1244,6 +1276,7 @@ namespace OriaAI.Content.Agents
                 foreach (TileSnapshot snapshot in snapshots)
                     RestoreTile(snapshot);
                 _avatar.position = originalPosition;
+                _avatar.chest = originalAvatarChest;
                 if (Main.netMode == NetmodeID.Server)
                     foreach (TileSnapshot snapshot in snapshots)
                         NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);

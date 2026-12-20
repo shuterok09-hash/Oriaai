@@ -135,6 +135,7 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
                 Item item = chest.item[slot];
                 if (item == null || item.IsAir || item.stack <= 0 ||
                     item.ModItem != null ||
+                    !AgentLootSystem.IsSafePassiveLootItem(item) ||
                     !AgentLootSystem.IsUsefulItemType(item.type))
                     continue;
 

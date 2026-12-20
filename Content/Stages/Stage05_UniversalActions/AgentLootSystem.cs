@@ -32,6 +32,16 @@ namespace OriaAI.Content.Agents
     /// </summary>
     public static class AgentLootSystem
     {
+        public static bool IsSafePassiveLootItem(Item item)
+        {
+            // Passive collection is limited to utility, building and crafting items.
+            // Combat-tagged items and ammunition remain in containers/world drops.
+            return item != null &&
+                item.damage <= 0 &&
+                item.ammo <= 0 &&
+                item.useAmmo <= 0;
+        }
+
         public static bool IsUsefulItemType(int itemType)
         {
             if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount ||
@@ -40,17 +50,13 @@ namespace OriaAI.Content.Agents
                 return false;
 
             Item sample = ContentSamples.ItemsByType[itemType];
-            if (sample == null || sample.type <= ItemID.None)
+            if (sample == null || sample.type <= ItemID.None ||
+                !IsSafePassiveLootItem(sample))
                 return false;
 
             return sample.material ||
                 sample.accessory ||
-                sample.pick > 0 ||
-                sample.axe > 0 ||
-                sample.hammer > 0 ||
                 sample.defense > 0 ||
-                sample.damage > 0 ||
-                sample.ammo > 0 ||
                 sample.healLife > 0 ||
                 sample.buffType > 0 ||
                 sample.createTile == TileID.Torches ||
