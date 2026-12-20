@@ -7,6 +7,7 @@ using Microsoft.Xna.Framework;
 using OriaAI.Content.Systems;
 using OriaAI.Content.Knowledge;
 using OriaAI.Content.Stages.Stage05_UniversalActions;
+using OriaAI.Content.Stages.Stage07_Campaign;
 using Terraria;
 using Terraria.ID;
 using Terraria.ObjectData;
@@ -110,6 +111,7 @@ namespace OriaAI.Content.Agents
                 TestWeightedRouteAvoidsHazard();
                 TestMovingProjectileRiskAssessment();
                 TestHostileNpcThreatAwareness();
+                TestDefensiveStateMachine();
                 TestDamageInvalidatesRoute();
                 TestSafeRespawnSelection();
                 TestNavigationRetryThrottle();
@@ -783,6 +785,64 @@ namespace OriaAI.Content.Agents
                 WorldNavigationSystem.ClearHazardMemory();
             }
         }
+
+        private static void TestDefensiveStateMachine()
+        {
+            var machine = new AgentDefensiveStateMachine();
+
+            AgentDefensiveDecision calm = machine.Update(
+                1, 100, 100, false, 1, true, true);
+            Require(calm.State == AgentDefensiveState.Exploring &&
+                !calm.IsDefending && !calm.SuppressJump,
+                "defensive state machine leaves ordinary exploration unchanged");
+
+            AgentDefensiveDecision detected = machine.Update(
+                1, 100, 100, true, -1, true, true);
+            Require(detected.State == AgentDefensiveState.ThreatDetected &&
+                detected.EnteredDefensiveState && detected.Direction == -1,
+                "defensive state machine registers a new threat and selects the safer lane");
+
+            AgentDefensiveDecision evading = machine.Update(
+                1, 100, 100, true, -1, true, true);
+            Require(evading.State == AgentDefensiveState.Evading &&
+                evading.SuppressJump && evading.SuspendTraversalActions,
+                "defensive state machine transitions from detection into evasion");
+
+            AgentDefensiveDecision retreating = machine.Update(
+                1, 30, 100, true, -1, true, false);
+            Require(retreating.State == AgentDefensiveState.Retreating &&
+                retreating.Direction == -1,
+                "defensive state machine prioritizes retreat at critical health");
+
+            AgentDefensiveDecision holding = machine.Update(
+                1, 30, 100, true, -1, false, false);
+            Require(holding.State == AgentDefensiveState.Holding &&
+                holding.HoldPosition,
+                "defensive state machine holds when both escape lanes are unsafe");
+
+            AgentDefensiveDecision recovering = machine.Update(
+                1, 100, 100, false, 1, true, true);
+            Require(recovering.State == AgentDefensiveState.Recovering &&
+                recovering.IsDefending,
+                "defensive state machine enters recovery after a threat clears");
+
+            int recoveryTicks = 0;
+            while (machine.IsDefending &&
+                recoveryTicks < AgentDefensiveStateMachine.RetreatDurationTicks + 2)
+            {
+                machine.Update(1, 100, 100, false, 1, true, true);
+                recoveryTicks++;
+            }
+            Require(machine.State == AgentDefensiveState.Exploring,
+                "defensive state machine eventually resumes exploration after recovery");
+
+            AgentDefensiveDecision blocked = machine.Update(
+                1, 100, 100, true, 1, false, false);
+            Require(blocked.State == AgentDefensiveState.Holding &&
+                blocked.HoldPosition && blocked.SuppressJump,
+                "defensive state machine blocks movement when no safe lane exists");
+        }
+
 
         private static void TestDamageInvalidatesRoute()
         {
