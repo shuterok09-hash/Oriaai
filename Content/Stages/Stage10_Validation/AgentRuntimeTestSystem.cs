@@ -2074,6 +2074,20 @@ namespace OriaAI.Content.Agents
                 loadedMarker == 9876,
                 "Stage 6 preserves non-combat GlobalItem data through world save/load");
 
+            var utilityAccessorySource = new AgentCharacter("Stage 6 utility accessory data fixture");
+            var utilityAccessory = new Item(ItemID.LuckyHorseshoe, 1);
+            utilityAccessory.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker = 4680;
+            Require(AgentItemStack.CanPreserveItemData(utilityAccessory) &&
+                utilityAccessorySource.SetInventorySlot(0, utilityAccessory),
+                "Stage 6 retains serialized instance data for safe utility accessories");
+            TagCompound utilityAccessorySave = utilityAccessorySource.Save();
+            var utilityAccessoryLoaded = new AgentCharacter();
+            utilityAccessoryLoaded.Load(utilityAccessorySave);
+            Item restoredUtilityAccessory = utilityAccessoryLoaded.GetInventorySlot(0).CreateItem();
+            Require(restoredUtilityAccessory.type == ItemID.LuckyHorseshoe &&
+                restoredUtilityAccessory.GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker == 4680,
+                "Stage 6 preserves utility accessory GlobalItem data through world save/load");
+
             using (var stream = new MemoryStream())
             {
                 using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
@@ -2336,6 +2350,38 @@ namespace OriaAI.Content.Agents
             TestStage6AccessoryCompatibility();
             TestStage6AlternativeRecipeAndConditionParity();
 
+            var initialToolCharacter = new AgentCharacter("Stage 6 live tool progression fixture");
+            int initialToolType = AgentGoalPlanner.SelectNextPickaxe(initialToolCharacter);
+            Item initialTool = initialToolType > ItemID.None &&
+                initialToolType < ItemLoader.ItemCount
+                ? ContentSamples.ItemsByType[initialToolType]
+                : null;
+            bool initialToolRecipeAvailable = false;
+            if (initialToolType > ItemID.None)
+            {
+                foreach (RecipeKnowledge knowledge in TerrariaKnowledgeCatalog.GetRecipesForOutput(initialToolType))
+                {
+                    if (knowledge == null || knowledge.RecipeIndex < 0 ||
+                        knowledge.RecipeIndex >= Recipe.numRecipes)
+                        continue;
+                    if (AgentCraftingSystem.IsRecipeAvailable(Main.recipe[knowledge.RecipeIndex]))
+                    {
+                        initialToolRecipeAvailable = true;
+                        break;
+                    }
+                }
+            }
+            Require(initialTool != null && initialTool.pick > 0 && initialToolRecipeAvailable,
+                "Stage 6 selects the first reachable mining-tool upgrade from live available recipes");
+
+            initialToolCharacter.SetInventorySlot(0, initialToolType, 1);
+            int nextToolType = AgentGoalPlanner.SelectNextPickaxe(initialToolCharacter);
+            Item nextTool = nextToolType > ItemID.None && nextToolType < ItemLoader.ItemCount
+                ? ContentSamples.ItemsByType[nextToolType]
+                : null;
+            Require(nextTool != null && nextTool.pick > initialTool.pick,
+                "Stage 6 advances to the next stronger reachable mining tool rather than repeating the owned tier");
+
             var accessoryPlannerCharacter = new AgentCharacter();
             AgentGoalPlan accessoryUpgradePlan = AgentGoalPlanner.CreateAccessoryUpgradePlan(
                 accessoryPlannerCharacter, Main.spawnTileX, Main.spawnTileY, _avatar);
@@ -2460,7 +2506,11 @@ namespace OriaAI.Content.Agents
                 setCharacter.SetEquipmentSlot(1, ItemID.WoodBreastplate, 1);
                 setCharacter.SetEquipmentSlot(2, ItemID.WoodGreaves, 1);
 
-                Require(AgentCharacter.HasCompleteArmorSetBonus(
+                Require(AgentCharacter.ValidateVanillaArmorSetCatalog(out string armorCatalogSummary),
+                "Stage 6 validates every registered vanilla armor-set variant against live item slots: " +
+                    armorCatalogSummary);
+
+            Require(AgentCharacter.HasCompleteArmorSetBonus(
                         ItemID.WoodHelmet, ItemID.CopperChainmail, ItemID.WoodGreaves),
                     "Stage 6 recognizes a non-vanilla combination through the GlobalItem armor-set hook");
 
@@ -2581,6 +2631,40 @@ namespace OriaAI.Content.Agents
 
             Require(combinedWingUpgrade > standaloneWingUpgrade,
                 "Stage 6 values wings more highly when combined with running boots");
+
+            Require(AgentCharacter.ValidateVanillaUtilityAccessoryCatalog(out string utilityCatalogSummary),
+                "Stage 6 validates movement and survival accessory profiles against live content: " +
+                    utilityCatalogSummary);
+
+            var jumpBuild = new AgentCharacter("Stage 6 jump and flight synergy fixture");
+            jumpBuild.SetEquipmentSlot(3, ItemID.FrogLeg, 1);
+            long wingsWithJumpUpgrade =
+                jumpBuild.GetAccessoryLoadoutUpgradeScore(ItemID.AngelWings, 4);
+            Require(wingsWithJumpUpgrade > standaloneWingUpgrade,
+                "Stage 6 values jump support paired with wings");
+
+            var protectionBuild = new AgentCharacter("Stage 6 protection and immunity synergy fixture");
+            protectionBuild.SetEquipmentSlot(3, ItemID.WormScarf, 1);
+            long standaloneImmunityUpgrade =
+                protectionBuild.GetAccessoryLoadoutUpgradeScore(ItemID.AnkhCharm, 4);
+
+            var protectionAndRegenBuild = new AgentCharacter("Stage 6 protection regeneration synergy fixture");
+            protectionAndRegenBuild.SetEquipmentSlot(3, ItemID.WormScarf, 1);
+            protectionAndRegenBuild.SetEquipmentSlot(4, ItemID.BandofRegeneration, 1);
+            long combinedImmunityUpgrade =
+                protectionAndRegenBuild.GetAccessoryLoadoutUpgradeScore(ItemID.AnkhCharm, 5);
+            Require(combinedImmunityUpgrade > standaloneImmunityUpgrade,
+                "Stage 6 values complementary protection, regeneration and immunity accessories");
+
+            var environmentalBuild = new AgentCharacter("Stage 6 environmental movement synergy fixture");
+            environmentalBuild.SetEquipmentSlot(3, ItemID.ArcticDivingGear, 1);
+            long bootsWithEnvironmentalUpgrade =
+                environmentalBuild.GetAccessoryLoadoutUpgradeScore(ItemID.TerrasparkBoots, 4);
+            long standaloneBootUpgrade =
+                new AgentCharacter("Stage 6 standalone boots fixture")
+                    .GetAccessoryLoadoutUpgradeScore(ItemID.TerrasparkBoots, 3);
+            Require(bootsWithEnvironmentalUpgrade > standaloneBootUpgrade,
+                "Stage 6 values environmental protection paired with all-terrain mobility");
         }
 
         private static void TestStage6AccessoryCompatibility()
