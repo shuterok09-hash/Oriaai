@@ -116,6 +116,7 @@ namespace OriaAI.Content.Agents
                 TestInventoryStateCapture();
                 TestItemActionRegistry();
                 TestVanillaPlacementActions();
+                TestVanillaCraftingStationAction();
                 TestExtendedPlayerStateRoundTrip();
                 TestMountActivation();
                 TestSaveLoadRoundTrip();
@@ -1198,6 +1199,98 @@ namespace OriaAI.Content.Agents
                     foreach (TileSnapshot snapshot in furnitureSnapshots)
                         NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
                 }
+            }
+        }
+
+        private static void TestVanillaCraftingStationAction()
+        {
+            Item originalStation = _avatar.inventory[3] == null
+                ? new Item()
+                : _avatar.inventory[3].Clone();
+            Vector2 originalPosition = _avatar.position;
+
+            int centerX = Math.Max(8, Math.Min(Main.maxTilesX - 16,
+                (int)(_avatar.Center.X / 16f)));
+            int floorY = Math.Max(8, Math.Min(Main.maxTilesY - 8,
+                (int)((_avatar.position.Y + _avatar.height) / 16f)));
+            Item furnaceSample = new Item(ItemID.Furnace, 2);
+            TileObjectData data = TileObjectData.GetTileData(
+                furnaceSample.createTile, furnaceSample.placeStyle);
+            bool validData = data != null && data.Width > 0 && data.Height > 0 &&
+                data.Origin.X >= 0 && data.Origin.Y >= 0 &&
+                data.Origin.X < data.Width && data.Origin.Y < data.Height;
+            Require(validData,
+                "Stage 5 resolves vanilla furnace station dimensions and origin");
+            if (!validData)
+                return;
+
+            int left = centerX + 6;
+            int top = floorY - data.Height;
+            int originX = left + data.Origin.X;
+            int originY = top + data.Origin.Y;
+            var snapshots = new List<TileSnapshot>();
+            for (int x = left; x < left + data.Width; x++)
+                for (int y = top; y <= floorY; y++)
+                    snapshots.Add(CaptureTile(x, y));
+
+            try
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    ClearPlacementTestTile(snapshot.X, snapshot.Y);
+
+                for (int x = left; x < left + data.Width; x++)
+                {
+                    Tile floor = Framing.GetTileSafely(x, floorY);
+                    floor.HasTile = true;
+                    floor.TileType = TileID.Dirt;
+                    floor.TileFrameX = 0;
+                    floor.TileFrameY = 0;
+                    floor.Slope = SlopeType.Solid;
+                    floor.IsHalfBlock = false;
+                    floor.HasActuator = false;
+                    floor.IsActuated = false;
+                }
+
+                _avatar.position = new Vector2(
+                    left * 16f - _avatar.width - 16f,
+                    floorY * 16f - _avatar.height - 2f);
+                _avatar.inventory[3] = new Item(ItemID.Furnace, 2);
+
+                AgentActionResult result = AgentItemActionSystem.TryExecute(
+                    _avatar, 3, originX, originY);
+                bool completeFootprint = true;
+                for (int x = left; x < left + data.Width; x++)
+                    for (int y = top; y < top + data.Height; y++)
+                    {
+                        Tile placed = Framing.GetTileSafely(x, y);
+                        if (!placed.HasTile || placed.TileType != furnaceSample.createTile)
+                            completeFootprint = false;
+                    }
+
+                Require(result.Succeeded &&
+                    result.HandlerId == "oriaai.vanilla.place-crafting-station" &&
+                    completeFootprint,
+                    "Stage 5 places a vanilla furnace and verifies its complete footprint");
+                Require(_avatar.inventory[3].stack == 1 &&
+                    _avatar.Brain.Character.GetInventorySlot(3).Stack == 1,
+                    "Stage 5 consumes one crafting station and captures the agent inventory");
+
+                AgentActionResult occupiedResult = AgentItemActionSystem.TryExecute(
+                    _avatar, 3, originX, originY);
+                Require(occupiedResult.Status == AgentActionStatus.Rejected &&
+                    _avatar.inventory[3].stack == 1,
+                    "Stage 5 refuses to overwrite an occupied crafting-station footprint");
+            }
+            finally
+            {
+                foreach (TileSnapshot snapshot in snapshots)
+                    RestoreTile(snapshot);
+                _avatar.position = originalPosition;
+                _avatar.inventory[3] = originalStation;
+                _avatar.CaptureCharacterState(_avatar.Brain.Character);
+                if (Main.netMode == NetmodeID.Server)
+                    foreach (TileSnapshot snapshot in snapshots)
+                        NetMessage.SendTileSquare(-1, snapshot.X, snapshot.Y, 1, 1);
             }
         }
 

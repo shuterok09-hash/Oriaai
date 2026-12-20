@@ -91,6 +91,7 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
         internal static void RegisterBuiltInHandlers()
         {
             ClearHandlers();
+            RegisterHandler(new AgentVanillaCraftingStationPlacementHandler());
             RegisterHandler(new AgentVanillaFurniturePlacementHandler());
             RegisterHandler(new AgentSolidBlockPlacementHandler());
             RegisterHandler(new AgentWallPlacementHandler());

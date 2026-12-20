@@ -105,6 +105,10 @@ $checks = @(
     @{ Name = 'Stage 5 limits multi-tile placement to vanilla workbenches tables and chairs'; Text = $placementHandlers; Pattern = '(?s)(?=.*TileID\.WorkBenches)(?=.*TileID\.Tables)(?=.*TileID\.Chairs)(?=.*WorldGen\.PlaceObject)' },
     @{ Name = 'Stage 5 validates and synchronizes complete furniture footprints'; Text = $placementHandlers; Pattern = 'CanUseObjectAt|footprint|SynchronizePlacement\(left, top, width, height\)' },
     @{ Name = 'Stage 5 tests furniture footprint consumption and unsupported objects'; Text = $runtimeTestSystem; Pattern = 'complete footprint|consumes one furniture item|rejects containers|occupied furniture footprint' },
+    @{ Name = 'Stage 5 provides a whitelisted vanilla crafting station handler'; Text = $placementHandlers; Pattern = 'AgentVanillaCraftingStationPlacementHandler|place-crafting-station|TileID\.Furnaces|TileID\.Anvils|WorldGen\.PlaceObject' },
+    @{ Name = 'Stage 5 routes crafting station placement through the item action registry'; Text = $crafting; Pattern = 'AgentItemActionSystem\.TryExecute|TryPlaceRequiredStation' },
+    @{ Name = 'Stage 5 passes the native agent avatar into crafting'; Text = $brain; Pattern = 'TryCraftDependencyStep\(\s*_player' },
+    @{ Name = 'Stage 5 tests full crafting station footprint and consumption'; Text = $runtimeTestSystem; Pattern = 'vanilla furnace|crafting station and captures|occupied crafting-station footprint' },
 
     @{ Name = 'agent world save'; Text = $playerWorld; Pattern = 'SaveWorldData' },
     @{ Name = 'agent world load'; Text = $playerWorld; Pattern = 'LoadWorldData' },

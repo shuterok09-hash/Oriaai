@@ -239,6 +239,103 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
     }
 
     /// <summary>
+    /// Places a reviewed set of vanilla crafting stations. Arbitrary multi-tile
+    /// objects remain unsupported and must use dedicated adapters.
+    /// </summary>
+    public sealed class AgentVanillaCraftingStationPlacementHandler : IAgentItemActionHandler
+    {
+        public string Id => "oriaai.vanilla.place-crafting-station";
+        public int Priority => 120;
+
+        private static bool IsAllowedStation(int type) =>
+            type == TileID.Anvils ||
+            type == TileID.Furnaces ||
+            type == TileID.Hellforge ||
+            type == TileID.AdamantiteForge ||
+            type == TileID.Sawmill ||
+            type == TileID.Loom ||
+            type == TileID.CookingPots ||
+            type == TileID.TinkerersWorkbench ||
+            type == TileID.ImbuingStation ||
+            type == TileID.AlchemyTable ||
+            type == TileID.Solidifier ||
+            type == TileID.HeavyWorkBench ||
+            type == TileID.DyeVat ||
+            type == TileID.CrystalBall ||
+            type == TileID.LunarCraftingStation ||
+            type == TileID.IceMachine ||
+            type == TileID.SkyMill;
+
+        private static TileObjectData GetPlacementData(AgentActionContext context)
+        {
+            if (!AgentPlacementHelper.IsValidContext(context))
+                return null;
+            int type = context.Item.createTile;
+            if (type <= 0 || type >= TileLoader.TileCount ||
+                context.Item.tileWand > 0 || !IsAllowedStation(type) ||
+                TileLoader.GetTile(type) != null)
+                return null;
+            return TileObjectData.GetTileData(type, context.Item.placeStyle);
+        }
+
+        public bool CanExecute(AgentActionContext context)
+        {
+            TileObjectData data = GetPlacementData(context);
+            return data != null && data.Width > 0 && data.Height > 0 &&
+                data.Origin.X >= 0 && data.Origin.Y >= 0 &&
+                data.Origin.X < data.Width && data.Origin.Y < data.Height;
+        }
+
+        public AgentActionResult Execute(AgentActionContext context)
+        {
+            if (!AgentPlacementHelper.IsValidContext(context))
+                return AgentActionResult.Rejected("The crafting-station item is no longer available.");
+            TileObjectData data = GetPlacementData(context);
+            if (data == null)
+                return AgentActionResult.Unsupported(
+                    "This item is not in the vanilla crafting-station whitelist.");
+            if (!AgentPlacementHelper.CanUseObjectAt(context, data, out Rectangle footprint))
+                return AgentActionResult.Rejected(
+                    "The station footprint is outside reach or intersects the agent.");
+
+            int left = footprint.X / 16;
+            int top = footprint.Y / 16;
+            int width = data.Width;
+            int height = data.Height;
+            for (int x = left; x < left + width; x++)
+                for (int y = top; y < top + height; y++)
+                    if (Framing.GetTileSafely(x, y).HasTile)
+                        return AgentActionResult.Rejected(
+                            "The station footprint contains an occupied tile.");
+
+            bool placed = WorldGen.PlaceObject(
+                context.TargetX, context.TargetY, context.Item.createTile,
+                mute: true, style: context.Item.placeStyle,
+                direction: context.Player.direction);
+            if (!placed)
+                return AgentActionResult.Rejected(
+                    "Terraria rejected the crafting-station placement.");
+
+            bool complete = true;
+            for (int x = left; x < left + width; x++)
+                for (int y = top; y < top + height; y++)
+                {
+                    Tile tile = Framing.GetTileSafely(x, y);
+                    if (!tile.HasTile || tile.TileType != context.Item.createTile)
+                        complete = false;
+                }
+            if (!complete)
+                return AgentActionResult.Failed(
+                    "Terraria did not create the complete crafting-station footprint.");
+
+            AgentPlacementHelper.ConsumeSuccessfulPlacement(context);
+            AgentPlacementHelper.SynchronizePlacement(left, top, width, height);
+            return AgentActionResult.Success(
+                "Placed crafting station at " + left + "," + top + ".");
+        }
+    }
+
+    /// <summary>
     /// Places a wall into an empty background slot. Existing walls are never
     /// overwritten by this generic handler.
     /// </summary>
