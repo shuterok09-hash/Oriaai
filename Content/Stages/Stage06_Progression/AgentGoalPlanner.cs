@@ -36,7 +36,6 @@ namespace OriaAI.Content.Agents
         private sealed class ArmorUpgradeCandidate
         {
             public int ItemType;
-            public int EquipmentSlot;
             public long UpgradeScore;
             public float MaterialScore;
             public IngredientPlan Materials;
@@ -384,7 +383,6 @@ namespace OriaAI.Content.Agents
                 best = new AccessoryUpgradeCandidate
                 {
                     ItemType = itemType,
-                    EquipmentSlot = weakestSlot,
                     UpgradeScore = upgradeScore,
                     MaterialScore = materialScore,
                     Materials = materials
