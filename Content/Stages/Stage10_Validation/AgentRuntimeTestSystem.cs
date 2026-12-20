@@ -1814,7 +1814,7 @@ namespace OriaAI.Content.Agents
                 fullInventory.ItemsCrafted == 0,
                 "Stage 6 refuses an output that cannot fit without consuming ingredients");
 
-            var craftingCharacter = new AgentCharacter("Stage 6 successful craft fixture");
+            var craftingCharacter = new AgentCharacter();
             craftingCharacter.SetInventorySlot(0, ItemID.Wood, 30);
             AgentCraftResult craftedWorkbench = AgentCraftingSystem.TryCraftDependencyStep(
                 craftingCharacter, ItemID.WorkBench, Main.spawnTileX, Main.spawnTileY);
