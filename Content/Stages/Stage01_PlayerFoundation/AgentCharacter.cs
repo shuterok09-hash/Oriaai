@@ -1008,6 +1008,12 @@ namespace OriaAI.Content.Agents
 
         private static readonly (int Head, int Body, int Legs, long BonusScore)[] VanillaArmorSetBonuses =
         {
+            // Early-game wood sets all gain their small full-set defense bonus.
+            (ItemID.WoodHelmet, ItemID.WoodBreastplate, ItemID.WoodGreaves, 500000L),
+            (ItemID.BorealWoodHelmet, ItemID.BorealWoodBreastplate, ItemID.BorealWoodGreaves, 500000L),
+            (ItemID.EbonwoodHelmet, ItemID.EbonwoodBreastplate, ItemID.EbonwoodGreaves, 500000L),
+            (ItemID.ShadewoodHelmet, ItemID.ShadewoodBreastplate, ItemID.ShadewoodGreaves, 500000L),
+
             // Pre-Hardmode defensive and utility sets.
             (ItemID.ShadowHelmet, ItemID.ShadowScalemail, ItemID.ShadowGreaves, 500000L),
             (ItemID.MoltenHelmet, ItemID.MoltenBreastplate, ItemID.MoltenGreaves, 500000L),
@@ -1099,6 +1105,11 @@ namespace OriaAI.Content.Agents
                 (legType == ItemID.ShadowGreaves || legType == ItemID.AncientShadowGreaves))
                 return true;
 
+            // Snow and Pink Snow pieces are interchangeable in all three slots.
+            if (IsSnowArmorHead(headType) && IsSnowArmorBody(bodyType) &&
+                IsSnowArmorLegs(legType))
+                return true;
+
             Item headItem = ContentSamples.ItemsByType[headType];
             Item bodyItem = ContentSamples.ItemsByType[bodyType];
             Item legsItem = ContentSamples.ItemsByType[legType];
@@ -1133,8 +1144,23 @@ namespace OriaAI.Content.Agents
                 (legType == ItemID.ShadowGreaves || legType == ItemID.AncientShadowGreaves))
                 return 500000L;
 
+            // This set grants immunity to Chilled and Frozen; mixing Snow and
+            // Pink Snow pieces still completes the same set bonus.
+            if (IsSnowArmorHead(headType) && IsSnowArmorBody(bodyType) &&
+                IsSnowArmorLegs(legType))
+                return 800000L;
+
             return 0L;
         }
+
+        private static bool IsSnowArmorHead(int itemType) =>
+            itemType == ItemID.SnowHood || itemType == ItemID.PinkSnowHood;
+
+        private static bool IsSnowArmorBody(int itemType) =>
+            itemType == ItemID.SnowCoat || itemType == ItemID.PinkSnowCoat;
+
+        private static bool IsSnowArmorLegs(int itemType) =>
+            itemType == ItemID.SnowPants || itemType == ItemID.PinkSnowPants;
 
         private long GetArmorBuildScore(int overriddenSlot, int replacementItemType)
         {
