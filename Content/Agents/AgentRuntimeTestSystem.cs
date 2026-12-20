@@ -394,7 +394,7 @@ namespace OriaAI.Content.Agents
                 WorldNavigationSystem.ClearHazardMemory();
                 trap.HasTile = true;
                 trap.TileType = TileID.Traps;
-                trap.RedWire = true;
+                trap.RedWire = false;
                 ModContent.GetInstance<WorldHazardGlobalTile>().HitWire(
                     centerX + 1, feetY - 1, TileID.Traps);
                 int observedWireRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
@@ -449,6 +449,7 @@ namespace OriaAI.Content.Agents
                 _avatar.lavaImmune = originalLavaImmune;
                 foreach (TileSnapshot snapshot in snapshots)
                     RestoreTile(snapshot);
+                WorldNavigationSystem.ClearHazardMemory();
             }
         }
 
