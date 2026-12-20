@@ -2284,6 +2284,59 @@ namespace OriaAI.Content.Agents
                     Require(cosmeticNetworkDataPreserved,
                         "Player cosmetic ModItem/GlobalItem data synchronizes over network");
 
+                    TagCompound damagedExtendedState = new TagCompound
+                    {
+                        ["agentName"] = "Cosmetic fallback fixture",
+                        ["playerExtendedState"] = new TagCompound
+                        {
+                            ["vanityArmor"] = new List<TagCompound>
+                            {
+                                new TagCompound
+                                {
+                                    ["oriaAiItemType"] = ItemID.Goggles,
+                                    ["oriaAiItemStack"] = 1,
+                                    ["oriaAiItemPrefix"] = 0,
+                                    ["oriaAiItemData"] = new TagCompound()
+                                }
+                            }
+                        }
+                    };
+                    var damagedExtendedRestored = new AgentPlayerAvatar();
+                    damagedExtendedRestored.LoadAgentData(damagedExtendedState);
+                    Require(damagedExtendedRestored.armor[10].type == ItemID.Goggles &&
+                        damagedExtendedRestored.armor[10].stack == 1,
+                        "Player extended-state load recovers a safe cosmetic slot from a damaged ItemIO payload");
+
+                    bool fallbackSaveCompleted = false;
+                    TagCompound fallbackSave = null;
+                    AgentRuntimeTestGlobalItem.ThrowOnSaveForTest = true;
+                    try
+                    {
+                        fallbackSave = _avatar.SaveAgentData();
+                        fallbackSaveCompleted = true;
+                    }
+                    catch
+                    {
+                        // The assertion below reports an unexpected full-save failure.
+                    }
+                    finally
+                    {
+                        AgentRuntimeTestGlobalItem.ThrowOnSaveForTest = false;
+                    }
+
+                    AgentPlayerAvatar fallbackRestored = null;
+                    if (fallbackSave != null)
+                    {
+                        fallbackRestored = new AgentPlayerAvatar();
+                        fallbackRestored.LoadAgentData(fallbackSave);
+                    }
+
+                    Require(fallbackSaveCompleted && fallbackRestored != null &&
+                        fallbackRestored.armor[10].type == ItemID.Goggles &&
+                        fallbackRestored.armor[10].stack == 1 &&
+                        fallbackRestored.armor[10].GetGlobalItem<AgentRuntimeTestGlobalItem>().PersistenceMarker == 0,
+                        "Player extended-state save keeps a safe cosmetic item when GlobalItem SaveData throws");
+
                     Require(networkRestored.immune && networkRestored.immuneTime == 42 &&
                         networkRestored.hurtCooldowns.Length > 0 &&
                         networkRestored.hurtCooldowns[0] == 27,
