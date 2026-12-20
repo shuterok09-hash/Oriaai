@@ -398,11 +398,12 @@ namespace OriaAI.Content.Agents
                     expiredDamageRisk < WorldNavigationSystem.CriticalHazardPenalty,
                     "damage location is remembered temporarily and then expires");
 
-                WorldNavigationSystem.RecordNavigationFailure(centerX, feetY, testTick);
+                long blockageTick = testTick + WorldNavigationSystem.RecentDamageDuration + 10L;
+                WorldNavigationSystem.RecordNavigationFailure(centerX, feetY, blockageTick);
                 int blockedRouteRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
-                    centerX, feetY, _avatar, testTick + 1L);
+                    centerX, feetY, _avatar, blockageTick + 1L);
                 int expiredBlockedRisk = WorldNavigationSystem.GetTraversalRiskPenalty(
-                    centerX, feetY, _avatar, testTick + WorldNavigationSystem.RecentNavigationFailureDuration + 1L);
+                    centerX, feetY, _avatar, blockageTick + WorldNavigationSystem.RecentNavigationFailureDuration + 1L);
                 Require(blockedRouteRisk >= WorldNavigationSystem.NavigationFailurePenalty &&
                     expiredBlockedRisk < WorldNavigationSystem.CriticalHazardPenalty,
                     "stuck location is temporarily discouraged by route planning");
