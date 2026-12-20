@@ -374,6 +374,7 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
 
         private static bool IsAllowedStation(int type) =>
             type == TileID.Anvils ||
+            type == TileID.MythrilAnvil ||
             type == TileID.Furnaces ||
             type == TileID.Hellforge ||
             type == TileID.AdamantiteForge ||
