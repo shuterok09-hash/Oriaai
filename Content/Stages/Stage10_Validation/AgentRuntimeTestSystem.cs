@@ -1903,6 +1903,22 @@ namespace OriaAI.Content.Agents
                 armorUpgradePlan.Summary.StartsWith("Armor upgrade:", StringComparison.Ordinal),
                 "Stage 6 plans materials or crafting for a craftable armor upgrade before continuing pickaxe progression");
 
+            var accessoryPlannerCharacter = new AgentCharacter();
+            AgentGoalPlan accessoryUpgradePlan = AgentGoalPlanner.CreateAccessoryUpgradePlan(
+                accessoryPlannerCharacter, Main.spawnTileX, Main.spawnTileY, _avatar);
+            Item accessoryUpgradeSample = accessoryUpgradePlan == null ||
+                accessoryUpgradePlan.GoalItemType <= ItemID.None ||
+                accessoryUpgradePlan.GoalItemType >= ItemLoader.ItemCount
+                ? null
+                : ContentSamples.ItemsByType[accessoryUpgradePlan.GoalItemType];
+            Require(accessoryUpgradePlan != null &&
+                (accessoryUpgradePlan.Goal == AgentGoalType.GatherResource ||
+                 accessoryUpgradePlan.Goal == AgentGoalType.CraftUpgrade) &&
+                accessoryUpgradeSample != null && accessoryUpgradeSample.accessory &&
+                accessoryUpgradePlan.Summary != null &&
+                accessoryUpgradePlan.Summary.StartsWith("Accessory upgrade:", StringComparison.Ordinal),
+                "Stage 6 plans gathering/crafting for a live-recipe accessory upgrade");
+
             var equipmentCharacter = new AgentCharacter("Stage 6 equipment fixture");
             Item copperHelmet = ContentSamples.ItemsByType[ItemID.CopperHelmet];
             Item ironHelmet = ContentSamples.ItemsByType[ItemID.IronHelmet];
