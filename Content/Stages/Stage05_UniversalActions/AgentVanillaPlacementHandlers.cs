@@ -34,6 +34,41 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
                 ItemLoader.CanUseItem(context.Item, player);
         }
 
+        public static bool CanUseObjectAt(
+            AgentActionContext context, TileObjectData data, out Rectangle footprint)
+        {
+            footprint = Rectangle.Empty;
+            if (context == null || data == null || context.Player == null)
+                return false;
+
+            int width = data.Width;
+            int height = data.Height;
+            if (width <= 0 || height <= 0 ||
+                data.Origin.X < 0 || data.Origin.Y < 0 ||
+                data.Origin.X >= width || data.Origin.Y >= height)
+                return false;
+
+            int left = context.TargetX - data.Origin.X;
+            int top = context.TargetY - data.Origin.Y;
+            if (left < 2 || top < 2 ||
+                left + width > Main.maxTilesX - 2 ||
+                top + height > Main.maxTilesY - 2)
+                return false;
+
+            footprint = new Rectangle(left * 16, top * 16, width * 16, height * 16);
+            Player player = context.Player;
+            if (player.Hitbox.Intersects(footprint))
+                return false;
+
+            for (int x = left; x < left + width; x++)
+                for (int y = top; y < top + height; y++)
+                    if (!player.IsInTileInteractionRange(
+                        x, y, TileReachCheckSettings.Simple))
+                        return false;
+
+            return ItemLoader.CanUseItem(context.Item, player);
+        }
+
         public static void ConsumeSuccessfulPlacement(AgentActionContext context)
         {
             Item item = context.Item;
@@ -49,10 +84,13 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
             context.Avatar.CaptureCharacterState(context.Character);
         }
 
-        public static void SynchronizePlacement(int x, int y)
+        public static void SynchronizePlacement(int x, int y) =>
+            SynchronizePlacement(x, y, 1, 1);
+
+        public static void SynchronizePlacement(int x, int y, int width, int height)
         {
             if (Main.netMode == NetmodeID.Server)
-                NetMessage.SendTileSquare(-1, x, y, 1, 1);
+                NetMessage.SendTileSquare(-1, x, y, width, height);
         }
     }
 
@@ -109,6 +147,94 @@ namespace OriaAI.Content.Stages.Stage05_UniversalActions
             AgentPlacementHelper.ConsumeSuccessfulPlacement(context);
             AgentPlacementHelper.SynchronizePlacement(x, y);
             return AgentActionResult.Success("Placed solid block at " + x + "," + y + ".");
+        }
+    }
+
+    /// <summary>
+    /// Places only ordinary vanilla furniture with well-defined multi-tile
+    /// footprints. Containers, doors, mechanisms, traps and modded tiles are
+    /// deliberately excluded and need their own reviewed adapters.
+    /// </summary>
+    public sealed class AgentVanillaFurniturePlacementHandler : IAgentItemActionHandler
+    {
+        public string Id => "oriaai.vanilla.place-furniture";
+        public int Priority => 110;
+
+        private static bool IsAllowedFurniture(int tileType) =>
+            tileType == TileID.WorkBenches ||
+            tileType == TileID.Tables ||
+            tileType == TileID.Chairs;
+
+        private static TileObjectData GetPlacementData(AgentActionContext context)
+        {
+            if (!AgentPlacementHelper.IsValidContext(context))
+                return null;
+
+            int type = context.Item.createTile;
+            if (type < 0 || type >= TileLoader.TileCount ||
+                context.Item.tileWand > 0 ||
+                !IsAllowedFurniture(type) ||
+                TileLoader.GetTile(type) != null)
+                return null;
+
+            return TileObjectData.GetTileData(type, context.Item.placeStyle);
+        }
+
+        public bool CanExecute(AgentActionContext context)
+        {
+            TileObjectData data = GetPlacementData(context);
+            return data != null && data.Width > 0 && data.Height > 0 &&
+                data.Origin.X >= 0 && data.Origin.Y >= 0 &&
+                data.Origin.X < data.Width && data.Origin.Y < data.Height;
+        }
+
+        public AgentActionResult Execute(AgentActionContext context)
+        {
+            if (!AgentPlacementHelper.IsValidContext(context))
+                return AgentActionResult.Rejected("The furniture item is no longer available.");
+
+            TileObjectData data = GetPlacementData(context);
+            if (data == null)
+                return AgentActionResult.Unsupported(
+                    "Only vanilla workbenches, tables and chairs use this furniture adapter.");
+
+            if (!AgentPlacementHelper.CanUseObjectAt(context, data, out Rectangle footprint))
+                return AgentActionResult.Rejected(
+                    "The furniture footprint is outside reach or intersects the agent.");
+
+            int left = footprint.X / 16;
+            int top = footprint.Y / 16;
+            int width = data.Width;
+            int height = data.Height;
+
+            for (int x = left; x < left + width; x++)
+                for (int y = top; y < top + height; y++)
+                    if (Framing.GetTileSafely(x, y).HasTile)
+                        return AgentActionResult.Rejected(
+                            "The furniture footprint contains an occupied tile.");
+
+            WorldGen.PlaceObject(
+                context.TargetX, context.TargetY, context.Item.createTile,
+                mute: true, style: context.Item.placeStyle,
+                direction: context.Player.direction);
+
+            bool placedEveryCell = true;
+            for (int x = left; x < left + width; x++)
+                for (int y = top; y < top + height; y++)
+                {
+                    Tile placed = Framing.GetTileSafely(x, y);
+                    if (!placed.HasTile || placed.TileType != context.Item.createTile)
+                        placedEveryCell = false;
+                }
+
+            if (!placedEveryCell)
+                return AgentActionResult.Failed(
+                    "Terraria did not create the complete furniture footprint.");
+
+            AgentPlacementHelper.ConsumeSuccessfulPlacement(context);
+            AgentPlacementHelper.SynchronizePlacement(left, top, width, height);
+            return AgentActionResult.Success(
+                "Placed vanilla furniture at " + left + "," + top + ".");
         }
     }
 
