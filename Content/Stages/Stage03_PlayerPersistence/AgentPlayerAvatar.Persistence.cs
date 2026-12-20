@@ -246,7 +246,33 @@ namespace OriaAI.Content.Agents
         {
             var values = new List<TagCompound>();
             for (int i = Math.Max(0, startIndex); i < items.Length; i++)
-                values.Add(ItemIO.Save(items[i] ?? new Item()));
+            {
+                Item item = items[i] ?? new Item();
+                var saved = new TagCompound
+                {
+                    ["oriaAiItemType"] = item.IsAir ? ItemID.None : item.type,
+                    ["oriaAiItemStack"] = item.IsAir ? 0 : item.stack,
+                    ["oriaAiItemPrefix"] = item.IsAir ? 0 : item.prefix
+                };
+
+                try
+                {
+                    TagCompound itemData = ItemIO.Save(item);
+                    if (itemData != null)
+                        saved["oriaAiItemData"] = itemData;
+                    else if (!AgentItemStack.CanPreserveItemData(item))
+                        throw new InvalidOperationException("ItemIO.Save returned no data for an unsupported item.");
+                }
+                catch
+                {
+                    // Preserve a compact identity only for the already-supported
+                    // non-combat, non-accessory item-data slice.
+                    if (!AgentItemStack.CanPreserveItemData(item))
+                        throw;
+                }
+
+                values.Add(saved);
+            }
             return values;
         }
 
@@ -262,7 +288,61 @@ namespace OriaAI.Content.Agents
 
             IList<TagCompound> values = state.GetList<TagCompound>(key);
             for (int i = 0; i < values.Count && start + i < target.Length; i++)
-                target[start + i] = ItemIO.Load(values[i]);
+            {
+                TagCompound saved = values[i];
+                if (saved == null)
+                    continue;
+
+                // New entries wrap ItemIO data and keep a compact identity for
+                // supported non-combat items. Raw ItemIO tags remain readable
+                // for worlds saved by earlier versions.
+                if (!saved.ContainsKey("oriaAiItemType"))
+                {
+                    target[start + i] = ItemIO.Load(saved);
+                    continue;
+                }
+
+                Item loaded = null;
+                if (saved.ContainsKey("oriaAiItemData"))
+                {
+                    try
+                    {
+                        loaded = ItemIO.Load(saved.GetCompound("oriaAiItemData"));
+                    }
+                    catch
+                    {
+                        // A safe compact fallback is handled below. Unsupported
+                        // item categories retain the previous ItemIO failure behavior.
+                    }
+                }
+
+                int savedType = saved.GetInt("oriaAiItemType");
+                int savedStack = saved.GetInt("oriaAiItemStack");
+                int savedPrefix = saved.GetInt("oriaAiItemPrefix");
+                bool identityMatches = loaded != null && !loaded.IsAir &&
+                    loaded.type == savedType && loaded.stack == savedStack &&
+                    loaded.prefix == savedPrefix;
+
+                if (!identityMatches)
+                {
+                    Item fallback = CreateSafeExtendedItemFallback(
+                        savedType, savedStack, savedPrefix);
+                    if (fallback != null)
+                        loaded = fallback;
+                }
+
+                target[start + i] = loaded ?? new Item();
+            }
+        }
+
+
+        private static Item CreateSafeExtendedItemFallback(int itemType, int stack, int prefix)
+        {
+            if (itemType <= ItemID.None || itemType >= ItemLoader.ItemCount || stack <= 0)
+                return null;
+
+            Item fallback = new Item(itemType, stack, prefix);
+            return AgentItemStack.CanPreserveItemData(fallback) ? fallback : null;
         }
 
 
