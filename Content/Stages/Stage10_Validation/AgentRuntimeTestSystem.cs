@@ -1799,6 +1799,28 @@ namespace OriaAI.Content.Agents
                 capacityCharacter.CountItem(ItemID.Wood) == AgentCharacter.MaximumStack * 2,
                 "Stage 6 exact add spans a compatible stack and an empty slot");
 
+            var nonStackableInventory = new AgentCharacter("Stage 6 item-specific stack fixture");
+            for (int slot = 0; slot < AgentCharacter.InventorySlotCount - 1; slot++)
+                nonStackableInventory.SetInventorySlot(
+                    slot, ItemID.DirtBlock, AgentCharacter.MaximumStack);
+            Item ironHelmetSample = ContentSamples.ItemsByType[ItemID.IronHelmet];
+            Require(ironHelmetSample != null && ironHelmetSample.maxStack == 1,
+                "Stage 6 resolves the native maxStack for non-stackable armor");
+            Require(!nonStackableInventory.CanAcceptItem(ItemID.IronHelmet, 2) &&
+                nonStackableInventory.CanAcceptItem(ItemID.IronHelmet, 1),
+                "Stage 6 uses a one-item capacity for non-stackable armor");
+            Require(nonStackableInventory.TryAddItemExact(ItemID.IronHelmet, 1) &&
+                nonStackableInventory.CountItem(ItemID.IronHelmet) == 1 &&
+                !nonStackableInventory.CanAcceptItem(ItemID.IronHelmet, 1),
+                "Stage 6 stores non-stackable armor in its own inventory slot");
+
+            var clampedEquipment = new AgentCharacter("Stage 6 equipment stack clamp fixture");
+            clampedEquipment.SetInventorySlot(0, ItemID.IronHelmet, 2);
+            clampedEquipment.SetEquipmentSlot(0, ItemID.IronHelmet, 2);
+            Require(clampedEquipment.GetInventorySlot(0).Stack == 1 &&
+                clampedEquipment.GetEquipmentSlot(0).Stack == 1,
+                "Stage 6 clamps inventory and equipment slots to item-specific maxStack");
+
             var fullInventory = new AgentCharacter("Stage 6 full inventory fixture");
             fullInventory.SetInventorySlot(0, ItemID.Wood, 30);
             for (int slot = 1; slot < AgentCharacter.InventorySlotCount; slot++)
@@ -1845,6 +1867,27 @@ namespace OriaAI.Content.Agents
                 craftingCharacter.ItemsCrafted > 0,
                 "Stage 6 crafts a vanilla workbench from the agent's personal materials: " +
                     craftedWorkbench.Kind + " — " + (craftedWorkbench.Summary ?? "no summary"));
+
+            var multiBatchCharacter = new AgentCharacter();
+            multiBatchCharacter.SetInventorySlot(0, ItemID.Wood, 20);
+            AgentCraftResult multiBatchResult = AgentCraftingSystem.TryCraftDependencyStep(
+                multiBatchCharacter, ItemID.WorkBench, 2, Main.spawnTileX, Main.spawnTileY);
+            Require(multiBatchResult.Kind == AgentCraftResultKind.Crafted &&
+                multiBatchCharacter.CountItem(ItemID.WorkBench) == 2 &&
+                multiBatchCharacter.CountItem(ItemID.Wood) == 0 &&
+                multiBatchCharacter.ItemsCrafted == 2,
+                "Stage 6 reserves and consumes ingredients for every requested craft batch");
+
+            var insufficientBatchCharacter = new AgentCharacter();
+            insufficientBatchCharacter.SetInventorySlot(0, ItemID.Wood, 15);
+            AgentCraftResult insufficientBatchResult = AgentCraftingSystem.TryCraftDependencyStep(
+                insufficientBatchCharacter, ItemID.WorkBench, 2, Main.spawnTileX, Main.spawnTileY);
+            Require(insufficientBatchResult.Kind == AgentCraftResultKind.MissingMaterials &&
+                insufficientBatchResult.MissingItemType == ItemID.Wood &&
+                insufficientBatchResult.MissingAmount == 5 &&
+                insufficientBatchCharacter.CountItem(ItemID.Wood) == 15 &&
+                insufficientBatchCharacter.CountItem(ItemID.WorkBench) == 0,
+                "Stage 6 reports the full multi-batch ingredient deficit without spending partial materials");
 
             var equipmentCharacter = new AgentCharacter("Stage 6 equipment fixture");
             Item copperHelmet = ContentSamples.ItemsByType[ItemID.CopperHelmet];

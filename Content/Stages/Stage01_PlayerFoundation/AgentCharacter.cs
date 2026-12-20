@@ -153,8 +153,9 @@ namespace OriaAI.Content.Agents
             if (slot < 0 || slot >= _inventory.Length)
                 return false;
 
-            AgentItemStack next = itemType > ItemID.None && stack > 0
-                ? new AgentItemStack(itemType, Math.Min(MaximumStack, stack), prefix)
+            int itemMaxStack = GetMaximumStackForItem(itemType);
+            AgentItemStack next = itemType > ItemID.None && stack > 0 && itemMaxStack > 0
+                ? new AgentItemStack(itemType, Math.Min(itemMaxStack, stack), prefix)
                 : default;
             if (_inventory[slot].ItemType == next.ItemType &&
                 _inventory[slot].Stack == next.Stack &&
@@ -170,8 +171,9 @@ namespace OriaAI.Content.Agents
             if (slot < 0 || slot >= _equipment.Length)
                 return false;
 
-            AgentItemStack next = itemType > ItemID.None && stack > 0
-                ? new AgentItemStack(itemType, Math.Min(MaximumStack, stack), prefix)
+            int itemMaxStack = GetMaximumStackForItem(itemType);
+            AgentItemStack next = itemType > ItemID.None && stack > 0 && itemMaxStack > 0
+                ? new AgentItemStack(itemType, Math.Min(itemMaxStack, stack), prefix)
                 : default;
             if (_equipment[slot].ItemType == next.ItemType &&
                 _equipment[slot].Stack == next.Stack &&
@@ -307,9 +309,29 @@ namespace OriaAI.Content.Agents
             TryAddItem(ItemID.Wood, 30);
         }
 
+        private static int GetMaximumStackForItem(int itemType)
+        {
+            if (itemType <= ItemID.None)
+                return 0;
+
+            // Preserve legacy stored IDs if a dependent mod is currently unavailable.
+            if (itemType >= ItemLoader.ItemCount)
+                return MaximumStack;
+
+            Item sample = ContentSamples.ItemsByType[itemType];
+            if (sample == null)
+                return MaximumStack;
+
+            return Math.Max(1, Math.Min(MaximumStack, sample.maxStack));
+        }
+
         public bool CanAcceptItem(int itemType, int amount, byte prefix = 0)
         {
             if (itemType <= ItemID.None || amount <= 0)
+                return false;
+
+            int itemMaxStack = GetMaximumStackForItem(itemType);
+            if (itemMaxStack <= 0)
                 return false;
 
             long availableCapacity = 0;
@@ -317,10 +339,10 @@ namespace OriaAI.Content.Agents
             {
                 AgentItemStack slot = _inventory[i];
                 if (slot.IsEmpty)
-                    availableCapacity += MaximumStack;
+                    availableCapacity += itemMaxStack;
                 else if (slot.ItemType == itemType && slot.Prefix == prefix &&
-                    slot.Stack < MaximumStack)
-                    availableCapacity += MaximumStack - slot.Stack;
+                    slot.Stack < itemMaxStack)
+                    availableCapacity += itemMaxStack - slot.Stack;
 
                 if (availableCapacity >= amount)
                     return true;
@@ -334,16 +356,21 @@ namespace OriaAI.Content.Agents
             if (itemType <= ItemID.None || amount <= 0)
                 return 0;
 
-            int remaining = Math.Min(amount, InventorySlotCount * MaximumStack);
+            int itemMaxStack = GetMaximumStackForItem(itemType);
+            if (itemMaxStack <= 0)
+                return 0;
+
+            int remaining = Math.Min(amount, InventorySlotCount * itemMaxStack);
             int original = remaining;
 
             for (int i = 0; i < _inventory.Length && remaining > 0; i++)
             {
                 AgentItemStack slot = _inventory[i];
-                if (slot.IsEmpty || slot.ItemType != itemType || slot.Prefix != prefix || slot.Stack >= MaximumStack)
+                if (slot.IsEmpty || slot.ItemType != itemType || slot.Prefix != prefix ||
+                    slot.Stack >= itemMaxStack)
                     continue;
 
-                int accepted = Math.Min(remaining, MaximumStack - slot.Stack);
+                int accepted = Math.Min(remaining, itemMaxStack - slot.Stack);
                 slot.Stack += accepted;
                 _inventory[i] = slot;
                 remaining -= accepted;
@@ -354,7 +381,7 @@ namespace OriaAI.Content.Agents
                 if (!_inventory[i].IsEmpty)
                     continue;
 
-                int accepted = Math.Min(remaining, MaximumStack);
+                int accepted = Math.Min(remaining, itemMaxStack);
                 _inventory[i] = new AgentItemStack(itemType, accepted, prefix);
                 remaining -= accepted;
             }
@@ -990,7 +1017,11 @@ namespace OriaAI.Content.Agents
                 byte prefix = (byte)ClampEnum(values[i + 3], 0, byte.MaxValue);
 
                 if (index >= 0 && index < slots.Length && itemType > ItemID.None && stack > 0)
-                    slots[index] = new AgentItemStack(itemType, Math.Min(MaximumStack, stack), prefix);
+                {
+                    int itemMaxStack = GetMaximumStackForItem(itemType);
+                    if (itemMaxStack > 0)
+                        slots[index] = new AgentItemStack(itemType, Math.Min(itemMaxStack, stack), prefix);
+                }
             }
         }
 
@@ -1108,7 +1139,11 @@ namespace OriaAI.Content.Agents
                 byte prefix = reader.ReadByte();
 
                 if (itemType > ItemID.None && stack > 0)
-                    slots[i] = new AgentItemStack(itemType, Math.Min(MaximumStack, stack), prefix);
+                {
+                    int itemMaxStack = GetMaximumStackForItem(itemType);
+                    if (itemMaxStack > 0)
+                        slots[i] = new AgentItemStack(itemType, Math.Min(itemMaxStack, stack), prefix);
+                }
             }
         }
     }

@@ -42,21 +42,30 @@ namespace OriaAI.Content.Agents
         }
 
         public static AgentCraftResult TryCraftDependencyStep(
-            AgentCharacter character, int targetType, int tileX, int tileY)
+            AgentCharacter character, int targetType, int tileX, int tileY) =>
+            TryCraftDependencyStep(character, targetType, 1, tileX, tileY);
+
+        public static AgentCraftResult TryCraftDependencyStep(
+            AgentCharacter character, int targetType, int amount, int tileX, int tileY)
         {
-            if (character == null || targetType <= ItemID.None || !TerrariaKnowledgeCatalog.IsBuilt)
+            if (character == null || targetType <= ItemID.None || amount <= 0 ||
+                !TerrariaKnowledgeCatalog.IsBuilt)
                 return new AgentCraftResult { Kind = AgentCraftResultKind.NothingAvailable };
-            return TryCraft(null, character, targetType, 1, tileX, tileY, 0, new HashSet<int>());
+            return TryCraft(null, character, targetType, amount, tileX, tileY, 0, new HashSet<int>());
         }
 
         public static AgentCraftResult TryCraftDependencyStep(
-            AgentPlayerAvatar avatar, int targetType, int tileX, int tileY)
+            AgentPlayerAvatar avatar, int targetType, int tileX, int tileY) =>
+            TryCraftDependencyStep(avatar, targetType, 1, tileX, tileY);
+
+        public static AgentCraftResult TryCraftDependencyStep(
+            AgentPlayerAvatar avatar, int targetType, int amount, int tileX, int tileY)
         {
             AgentCharacter character = avatar?.Brain?.Character;
-            if (avatar == null || character == null ||
-                targetType <= ItemID.None || !TerrariaKnowledgeCatalog.IsBuilt)
+            if (avatar == null || character == null || targetType <= ItemID.None || amount <= 0 ||
+                !TerrariaKnowledgeCatalog.IsBuilt)
                 return new AgentCraftResult { Kind = AgentCraftResultKind.NothingAvailable };
-            return TryCraft(avatar, character, targetType, 1, tileX, tileY, 0, new HashSet<int>());
+            return TryCraft(avatar, character, targetType, amount, tileX, tileY, 0, new HashSet<int>());
         }
 
         private static AgentCraftResult TryCraft(
@@ -83,6 +92,7 @@ namespace OriaAI.Content.Agents
             recursion.Add(targetType);
             AgentCraftResult stationResult = null;
             AgentCraftResult missingResult = null;
+            AgentCraftResult failureResult = null;
 
             foreach (RecipeKnowledge info in known)
             {
@@ -93,54 +103,6 @@ namespace OriaAI.Content.Agents
                 if (recipe == null || recipe.Disabled || recipe.createItem == null ||
                     recipe.createItem.type != targetType || !RecipeLoader.RecipeAvailable(recipe))
                     continue;
-
-                List<IngredientUse> uses = new List<IngredientUse>();
-                var reserved = new Dictionary<int, int>();
-                int missingType = ItemID.None;
-                int missingAmount = 0;
-
-                foreach (Item ingredient in recipe.requiredItem)
-                {
-                    if (ingredient == null || ingredient.type <= ItemID.None || ingredient.stack <= 0)
-                        continue;
-
-                    int selectedType = SelectIngredientType(character, recipe, ingredient.type, reserved);
-                    if (selectedType <= ItemID.None)
-                        continue;
-
-                    int required = ingredient.stack;
-                    RecipeLoader.ConsumeIngredient(recipe, selectedType, ref required, false);
-                    required = Math.Max(0, required);
-
-                    int alreadyReserved = reserved.TryGetValue(selectedType, out int used) ? used : 0;
-                    int available = Math.Max(0, character.CountItem(selectedType) - alreadyReserved);
-                    if (available < required)
-                    {
-                        missingType = selectedType;
-                        missingAmount = required - available;
-                        break;
-                    }
-
-                    reserved[selectedType] = alreadyReserved + required;
-                    if (required > 0)
-                        uses.Add(new IngredientUse { Type = selectedType, Amount = required });
-                }
-
-                if (missingType > ItemID.None)
-                {
-                    AgentCraftResult nested = TryCraft(
-                        avatar, character, missingType, missingAmount, tileX, tileY, depth + 1, recursion);
-                    if (nested.Kind == AgentCraftResultKind.Crafted ||
-                        nested.Kind == AgentCraftResultKind.NeedsStation)
-                    {
-                        recursion.Remove(targetType);
-                        return nested;
-                    }
-
-                    if (nested.Kind == AgentCraftResultKind.MissingMaterials)
-                        missingResult = nested;
-                    continue;
-                }
 
                 int outputPerCraft = Math.Max(1, recipe.createItem.stack);
                 long craftCountLong = ((long)missing + outputPerCraft - 1L) / outputPerCraft;
@@ -155,33 +117,116 @@ namespace OriaAI.Content.Agents
                 }
 
                 int craftCount = (int)craftCountLong;
-                var multiplied = new List<IngredientUse>();
-                foreach (IngredientUse use in uses)
-                {
-                    long scaledAmount = (long)use.Amount * craftCount;
-                    if (scaledAmount <= 0 || scaledAmount > int.MaxValue)
-                    {
-                        recursion.Remove(targetType);
-                        return new AgentCraftResult
-                        {
-                            Kind = AgentCraftResultKind.InventoryFull,
-                            Summary = "The required ingredient amount is too large to represent safely."
-                        };
-                    }
-                    multiplied.Add(new IngredientUse { Type = use.Type, Amount = (int)scaledAmount });
-                }
-
                 long outputAmount = (long)outputPerCraft * craftCount;
-                Item outputSample = recipe.createItem;
                 if (outputAmount > int.MaxValue ||
-                    !character.CanAcceptItem(outputSample.type, (int)outputAmount, (byte)outputSample.prefix))
+                    !character.CanAcceptItem(
+                        recipe.createItem.type, (int)outputAmount, (byte)recipe.createItem.prefix))
                 {
                     recursion.Remove(targetType);
                     return new AgentCraftResult
                     {
                         Kind = AgentCraftResultKind.InventoryFull,
-                        Summary = "Personal inventory is full; " + Lang.GetItemNameValue(targetType) + " cannot be stored."
+                        Summary = "Personal inventory is full; " +
+                            Lang.GetItemNameValue(targetType) + " cannot be stored."
                     };
+                }
+
+                var uses = new List<IngredientUse>();
+                var reserved = new Dictionary<int, int>();
+                int missingType = ItemID.None;
+                int missingAmount = 0;
+                bool invalidRequirement = false;
+
+                foreach (Item ingredient in recipe.requiredItem)
+                {
+                    if (ingredient == null || ingredient.type <= ItemID.None || ingredient.stack <= 0)
+                        continue;
+
+                    int selectedType = SelectIngredientType(character, recipe, ingredient.type, reserved);
+                    if (selectedType <= ItemID.None)
+                        continue;
+
+                    int requiredPerCraft = ingredient.stack;
+                    RecipeLoader.ConsumeIngredient(recipe, selectedType, ref requiredPerCraft, false);
+                    requiredPerCraft = Math.Max(0, requiredPerCraft);
+                    if (requiredPerCraft == 0)
+                        continue;
+
+                    long requiredLong = (long)requiredPerCraft * craftCount;
+                    if (requiredLong <= 0 || requiredLong > int.MaxValue)
+                    {
+                        invalidRequirement = true;
+                        break;
+                    }
+
+                    int required = (int)requiredLong;
+                    int alreadyReserved = reserved.TryGetValue(selectedType, out int used) ? used : 0;
+                    long availableLong = Math.Max(
+                        0L, (long)character.CountItem(selectedType) - alreadyReserved);
+                    if (availableLong < required)
+                    {
+                        missingType = selectedType;
+                        missingAmount = (int)Math.Min(int.MaxValue, required - availableLong);
+                        break;
+                    }
+
+                    long totalReserved = (long)alreadyReserved + required;
+                    if (totalReserved > int.MaxValue)
+                    {
+                        invalidRequirement = true;
+                        break;
+                    }
+
+                    reserved[selectedType] = (int)totalReserved;
+                    uses.Add(new IngredientUse { Type = selectedType, Amount = required });
+                }
+
+                if (invalidRequirement)
+                {
+                    failureResult = new AgentCraftResult
+                    {
+                        Kind = AgentCraftResultKind.InventoryFull,
+                        Summary = "The required ingredient amount is too large to represent safely."
+                    };
+                    continue;
+                }
+
+                if (missingType > ItemID.None)
+                {
+                    AgentCraftResult nested = TryCraft(
+                        avatar, character, missingType, missingAmount, tileX, tileY, depth + 1, recursion);
+                    if (nested.Kind == AgentCraftResultKind.Crafted ||
+                        nested.Kind == AgentCraftResultKind.StationPlaced ||
+                        nested.Kind == AgentCraftResultKind.NeedsStation)
+                    {
+                        recursion.Remove(targetType);
+                        return nested;
+                    }
+
+                    if (nested.Kind == AgentCraftResultKind.MissingMaterials)
+                    {
+                        missingResult = nested;
+                    }
+                    else if (nested.Kind == AgentCraftResultKind.NothingAvailable)
+                    {
+                        // A dependency can have registered recipes without any usable
+                        // recipe for the agent's current inventory. Preserve the actual
+                        // ingredient deficit instead of hiding it as "nothing available".
+                        missingResult = new AgentCraftResult
+                        {
+                            Kind = AgentCraftResultKind.MissingMaterials,
+                            MissingItemType = missingType,
+                            MissingAmount = missingAmount,
+                            Summary = "No currently usable dependency recipe can provide " +
+                                Lang.GetItemNameValue(missingType) + " x" + missingAmount + "."
+                        };
+                    }
+                    else if (nested.Kind == AgentCraftResultKind.InventoryFull ||
+                        nested.Kind == AgentCraftResultKind.Failed)
+                    {
+                        failureResult = nested;
+                    }
+                    continue;
                 }
 
                 int missingStation = FindMissingStation(avatar, info, tileX, tileY);
@@ -225,6 +270,11 @@ namespace OriaAI.Content.Agents
                         {
                             stationResult = stationCraft;
                         }
+                        else if (stationCraft.Kind == AgentCraftResultKind.InventoryFull ||
+                            stationCraft.Kind == AgentCraftResultKind.Failed)
+                        {
+                            failureResult = stationCraft;
+                        }
                     }
 
                     if (WorldKnowledgeSystem.TryFindNearestCraftingStation(
@@ -254,16 +304,25 @@ namespace OriaAI.Content.Agents
                     continue;
                 }
 
-                AgentCraftResult crafted = Execute(character, recipe, multiplied, craftCount);
+                AgentCraftResult crafted = Execute(character, recipe, uses, craftCount);
                 if (crafted.Kind == AgentCraftResultKind.Crafted)
                 {
                     recursion.Remove(targetType);
                     return crafted;
                 }
+
+                if (crafted.Kind == AgentCraftResultKind.MissingMaterials)
+                    missingResult = crafted;
+                else if (crafted.Kind == AgentCraftResultKind.NeedsStation ||
+                    crafted.Kind == AgentCraftResultKind.StationPlaced)
+                    stationResult = crafted;
+                else if (crafted.Kind == AgentCraftResultKind.InventoryFull ||
+                    crafted.Kind == AgentCraftResultKind.Failed)
+                    failureResult = crafted;
             }
 
             recursion.Remove(targetType);
-            return missingResult ?? stationResult ?? new AgentCraftResult
+            return missingResult ?? stationResult ?? failureResult ?? new AgentCraftResult
             {
                 Kind = AgentCraftResultKind.NothingAvailable,
                 Summary = "No usable recipe is currently ready for " + Lang.GetItemNameValue(targetType) + "."
