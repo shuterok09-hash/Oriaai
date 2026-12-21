@@ -5,6 +5,7 @@ using Microsoft.Xna.Framework;
 using OriaAI.Content.Agents;
 using OriaAI.Content.Systems;
 using OriaAI.Content.Stages.Stage05_UniversalActions;
+using OriaAI.Content.Stages.Stage07_Campaign;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -48,6 +49,8 @@ namespace OriaAI.Content.Agents
         private int _stuckTimer;
         private int _navigationBlockedAttempts;
         private int _damageRecoveryTimer;
+        private readonly AgentDefensiveStateMachine _defensiveStateMachine =
+            new AgentDefensiveStateMachine();
         private int _resourceSearchTimer;
         private int _resourceSearchDirection;
         private int _resourceTargetItemType;
@@ -115,9 +118,11 @@ namespace OriaAI.Content.Agents
         public int OresMined => _oresMined;
         public int DepthTiles => Math.Max(0, (int)(_player.Center.Y / 16f - Main.worldSurface));
         public bool IsUnderground => _player.Center.Y / 16f > Main.worldSurface + 8.0;
-        public string CurrentActivity => _mineProgress > 0
-            ? "Mining"
-            : (_navigationRoute.Count > _navigationIndex ? "Navigating" : (IsUnderground ? "Cave exploring" : "Surface scouting"));
+        public string CurrentActivity => _defensiveStateMachine.IsDefending
+            ? _defensiveStateMachine.ActivityLabel
+            : (_mineProgress > 0
+                ? "Mining"
+                : (_navigationRoute.Count > _navigationIndex ? "Navigating" : (IsUnderground ? "Cave exploring" : "Surface scouting")));
         public string GoalPlanSummary => _goalPlanSummary;
         public string NavigationStatus => _plannedTargetX >= 0
             ? (_navigationRoute.Count > _navigationIndex
@@ -146,6 +151,7 @@ namespace OriaAI.Content.Agents
         public void InitializeCharacter(string name, Vector2 spawnPosition)
         {
             _character = new AgentCharacter(name);
+            _memory = new AgentDecisionMemory();
             _isKnockedOut = false;
             _recoveryTimer = 0;
             _player.name = string.IsNullOrWhiteSpace(_character.Name) ? "Explorer" : _character.Name;
@@ -196,6 +202,8 @@ namespace OriaAI.Content.Agents
             if (_isKnockedOut)
                 return;
 
+            _memory.Note("Defeat: " + _plannedGoalType + " interrupted at " +
+                (int)(_player.Center.X / 16f) + "," + (int)(_player.Center.Y / 16f) + "; retain strategic objective.");
             _isKnockedOut = true;
             _recoveryTimer = 360;
             _character.Life = 0;
@@ -366,6 +374,7 @@ namespace OriaAI.Content.Agents
             _navigationIndex = 0;
             _navigationTargetX = -1;
             _navigationRefreshTimer = 0;
+            RestoreRememberedObjective("Recovery");
             MarkStateDirty();
         }
 
@@ -414,6 +423,7 @@ namespace OriaAI.Content.Agents
             if (_grappleCooldown > 0) _grappleCooldown--;
             if (_damageRecoveryTimer > 0) _damageRecoveryTimer--;
 
+            _memory.Tick();
             UpdateAgentBuffTimers();
             TryUseBuffPotion();
             TryMountForTravel();
@@ -427,6 +437,7 @@ namespace OriaAI.Content.Agents
                 int chestLooted = AgentLootSystem.LootNearbyChests(_character, _player, 6);
                 if (chestLooted > 0)
                 {
+                    _memory.Note("Loot: collected " + chestLooted + " from a nearby chest; re-evaluate equipment.");
                     _character.TryAutoEquipBest();
                     _plannerTimer = 0;
                     _navigationRoute.Clear();
@@ -910,10 +921,10 @@ namespace OriaAI.Content.Agents
 
             foreach (Item item in Main.item)
             {
-                if (!AgentLootSystem.CanCollectWorldDrop(item) || !hitbox.Intersects(item.Hitbox))
+                if (!AgentLootSystem.CanCollectWorldDrop(item, _player, AgentPersonalDrop.BelongsTo) || !hitbox.Intersects(item.Hitbox))
                     continue;
 
-                int collected = _character.TryAddItem(item.type, item.stack, (byte)item.prefix);
+                int collected = _character.TryAddItem(item.Clone());
                 if (collected <= 0)
                     continue;
 
@@ -957,6 +968,7 @@ namespace OriaAI.Content.Agents
                 if (result.Kind == AgentCraftResultKind.Crafted)
                     _character.TryAutoEquipBest();
                 _goalPlanSummary = result.Summary;
+                _memory.Note("Craft: " + result.Summary);
                 _plannerTimer = 0;
                 _navigationRoute.Clear();
                 MarkStateDirty();
@@ -981,98 +993,12 @@ namespace OriaAI.Content.Agents
 
         public string GetStoredResourceSummary() => _character.GetInventorySummary();
 
-        private void UpdateBossCombat()
-                {
-                    if (_bossAttackTimer > 0)
-                        _bossAttackTimer--;
-        
-                    int tileX = Math.Max(0, Math.Min(Main.maxTilesX - 1, (int)(_player.Center.X / 16f)));
-                    int tileY = Math.Max(0, Math.Min(Main.maxTilesY - 1, (int)((_player.position.Y + _player.height) / 16f)));
-                    if (!AgentBossProgressionSystem.TryFindActiveBoss(tileX, tileY, out NPC boss))
-                        return;
-        
-                    int targetX = (int)(boss.Center.X / 16f);
-                    int targetY = (int)(boss.Center.Y / 16f);
-                    if (_bossNavigationRefresh > 0)
-                        _bossNavigationRefresh--;
-        
-                    if (_plannedGoalType != AgentGoalType.DefeatBoss ||
-                        _plannedGoalItemType != boss.type || _bossNavigationRefresh <= 0)
-                    {
-                        _plannedGoalType = AgentGoalType.DefeatBoss;
-                        _plannedGoalItemType = boss.type;
-                        _plannedTargetX = targetX;
-                        _plannedTargetY = targetY;
-                        _navigationTargetX = -1;
-                        _navigationRefreshTimer = 0;
-                        _bossNavigationRefresh = 45;
-                        _goalPlanSummary = "Engaging " + Lang.GetNPCNameValue(boss.type) + ".";
-                        _character.SetGoal(AgentGoalType.DefeatBoss, boss.type, targetX, targetY);
-                        MarkStateDirty();
-                    }
-        
-                    if (_bossAttackTimer > 0 || boss.dontTakeDamage || boss.immortal)
-                        return;
-        
-                    int weaponType = _character.GetBestWeaponItemType(preferRanged: true);
-                    if (weaponType <= ItemID.None || weaponType >= ItemLoader.ItemCount)
-                        return;
-
-            EnsureHotbarItem(weaponType);
-            // Boss shots are server-spawned below; do not invoke ItemCheck a second time
-            // and risk running an item's custom UseItem hook in addition to that shot.
-
-            Item weapon = ContentSamples.ItemsByType[weaponType];
-                    if (weapon == null || weapon.damage <= 0)
-                        return;
-        
-                    Vector2 toBoss = boss.Center - _player.Center;
-                    float distance = toBoss.Length();
-                    int cooldown = Math.Max(18, Math.Min(90, weapon.useTime > 0 ? weapon.useTime : 30));
-        
-                    if (weapon.shoot > ProjectileID.None)
-                    {
-                        if (distance > 1200f)
-                            return;
-                        if (!_character.TryConsumeAmmoForWeapon(weaponType, out int projectileType, out int bonusDamage))
-                            return;
-        
-                        Vector2 velocity = distance > 0.1f
-                            ? Vector2.Normalize(toBoss) * Math.Max(6f, weapon.shootSpeed)
-                            : Vector2.UnitX * Math.Max(6f, weapon.shootSpeed);
-                        int damage = Math.Max(1, weapon.damage + bonusDamage);
-                        int projectileIndex = Projectile.NewProjectile(
-                            _player.GetSource_FromThis(), _player.Center, velocity, projectileType,
-                            damage, weapon.knockBack, _player.whoAmI);
-        
-                        if (projectileIndex >= 0 && projectileIndex < Main.maxProjectiles)
-                        {
-                            Projectile projectile = Main.projectile[projectileIndex];
-                            projectile.friendly = true;
-                            projectile.hostile = false;
-                            projectile.netUpdate = true;
-                            _bossAttackTimer = cooldown;
-                        }
-                    }
-                    else if (distance <= 56f)
-                    {
-                        var hit = new NPC.HitInfo
-                        {
-                            Damage = Math.Max(1, weapon.damage),
-                            Knockback = weapon.knockBack,
-                            HitDirection = _player.direction == 0 ? 1 : _player.direction,
-                            Crit = false
-                        };
-                        boss.StrikeNPC(hit);
-                        _bossAttackTimer = cooldown;
-                    }
-                }
-
         public TagCompound Save()
         {
             var tag = new TagCompound
             {
                 ["agentCharacter"] = _character.Save(),
+                ["decisionMemory"] = _memory.Save(),
                 ["agentName"] = _character.Name ?? "Explorer",
                 ["direction"] = _player.direction,
                 ["decisionTimer"] = (int)_ai[0],
@@ -1102,6 +1028,10 @@ namespace OriaAI.Content.Agents
             if (tag == null)
                 return;
 
+            // Target indices and tactical intent belong to this world instance, never to the save.
+            _combatTargetSlot = _combatTargetType = -1;
+            _senseTimer = _combatApproach = _campaignPlanningTurns = 0;
+            _combatHold = false;
             string name = tag.ContainsKey("agentName") ? tag.GetString("agentName") : "Explorer";
             _character = new AgentCharacter(string.IsNullOrWhiteSpace(name) ? "Explorer" : name);
             if (tag.ContainsKey("agentCharacter"))
@@ -1171,6 +1101,8 @@ namespace OriaAI.Content.Agents
             ApplyCharacterVitalsToPlayer();
             _player.SynchronizeCharacter(_character);
             _player.LoadExtendedPlayerState(tag);
+            _memory = AgentDecisionMemory.Load(tag.ContainsKey("decisionMemory") ? tag.GetCompound("decisionMemory") : null);
+            RestoreRememberedObjective("World load");
             MarkStateDirty();
         }
 

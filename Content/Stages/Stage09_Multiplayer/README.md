@@ -1,5 +1,7 @@
 # Stage 09 — Multiplayer integration
 
-Owns world-scoped multiplayer settings and coordination policy. Root `OriaAI.cs` remains the thin tModLoader entry point and packet boundary; Player slot ownership remains in Stage 01.
-
-Transport changes must be server-authoritative and covered by network tests.
+- Agents stay on the authoritative server. Clients reserve only each avatar's exact advertised slot; an occupied slot is never overwritten. The server prioritizes human slots (including not-yet-active connections) and chooses from the remaining upper slots. An agent waits in the persisted roster if none remain. Reserve space: use a server limit of at most 247 humans for all eight agents. Other mods replacing a slot are respected.
+- Joining clients request the roster on entering the world. WorldData only carries pause/access flags; requests, dirty updates and a five-second heartbeat synchronize the full roster separately. Ordered 24,000-byte frames allow rosters larger than a single Terraria packet. A receiver only publishes complete, matching revisions. A single roster larger than 8 MiB from third-party item data is not synchronized.
+- Only a real connected human can issue manager requests. Mutations are host-only by default; pause and the opt-in shared-control flag persist with the world. Guests can inspect agents and participate without giving up reserved drops or priority near chests.
+- The dedicated server console supports `oriaai-control status`, `host`, `shared`, `pause`, `resume`, `clear`, or `spawn PLAYER_SLOT COUNT` (prefix each with `oriaai-control`). Shared mode grants all connected players the ability to spawn/pause/remove the world roster; it is deliberately not the default.
+- The Stage 10 server suite checks permission decisions, reserved slots and drops, foreign occupant replacement, large multi-frame reconstruction for two independent receivers, rejection of partial revisions and faithful HP/MP round trips. These are in-process server/codec regressions, not a substitute for a live two-client session.

@@ -96,6 +96,7 @@ namespace OriaAI
 
         public override void HandlePacket(BinaryReader reader, int whoAmI)
         {
+            if (reader.BaseStream.Position >= reader.BaseStream.Length) return;
             byte message = reader.ReadByte();
 
             if (Main.netMode == NetmodeID.MultiplayerClient)
@@ -108,8 +109,12 @@ namespace OriaAI
             }
 
             if (Main.netMode != NetmodeID.Server ||
-                whoAmI < 0 || whoAmI >= Main.maxPlayers || !Main.player[whoAmI].active)
+                !AgentMultiplayerPolicy.IsHuman(whoAmI))
                 return;
+
+            if (message < SpawnAgentsPacket || message > RequestPauseStatePacket || message == PauseStatePacket) return;
+            if (message == SpawnAgentsPacket && reader.BaseStream.Position >= reader.BaseStream.Length) return;
+            if (!AgentMultiplayerPolicy.Accept(whoAmI, message == RequestPauseStatePacket)) return;
 
             switch (message)
             {
@@ -125,6 +130,7 @@ namespace OriaAI
                     break;
                 case RequestPauseStatePacket:
                     SendPauseState(whoAmI);
+                    AgentPlayerWorldSystem.SendAgentSnapshot(whoAmI);
                     break;
             }
         }

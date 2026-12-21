@@ -54,7 +54,8 @@ namespace OriaAI.Content.Agents
                 !IsSafePassiveLootItem(sample))
                 return false;
 
-            return sample.material ||
+            return sample.type == ItemID.GuideVoodooDoll || sample.type == ItemID.LihzahrdPowerCell ||
+                sample.type == ItemID.TempleKey || sample.material ||
                 sample.accessory ||
                 sample.defense > 0 ||
                 sample.healLife > 0 ||
@@ -74,11 +75,16 @@ namespace OriaAI.Content.Agents
                 sample.createTile == TileID.LunarCraftingStation;
         }
 
-        public static bool CanCollectWorldDrop(Item item)
+        public static bool CanCollectWorldDrop(Item item, AgentPlayerAvatar collector = null,
+            Func<Item, AgentPlayerAvatar, bool> personalDrop = null)
         {
             if (Main.netMode == NetmodeID.MultiplayerClient || item == null ||
-                !item.active || item.beingGrabbed || item.type <= ItemID.None ||
-                !IsUsefulItemType(item.type))
+                !item.active || item.beingGrabbed ||
+                (Main.netMode == NetmodeID.Server && item.playerIndexTheItemIsReservedFor >= 0 &&
+                 item.playerIndexTheItemIsReservedFor < Main.maxPlayers &&
+                 (collector == null || item.playerIndexTheItemIsReservedFor != collector.whoAmI)) ||
+                item.type <= ItemID.None ||
+                (!IsUsefulItemType(item.type) && !(personalDrop?.Invoke(item,collector) ?? false)))
                 return false;
 
             // Do not compete with players for their immediate drops.
@@ -86,7 +92,7 @@ namespace OriaAI.Content.Agents
             float exclusionSquared = playerExclusionDistance * playerExclusionDistance;
             foreach (Player player in Main.player)
             {
-                if (player == null || !player.active || player.dead)
+                if (player == null || !player.active || player.dead || player is AgentPlayerAvatar)
                     continue;
 
                 if (Vector2.DistanceSquared(player.Center, item.Center) <= exclusionSquared)

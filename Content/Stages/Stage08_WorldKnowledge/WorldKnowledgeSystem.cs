@@ -43,7 +43,10 @@ namespace OriaAI.Content.Systems
         DemonAltar = 5,
         SkyIsland = 6,
         CraftingStation = 7,
-        PlanteraBulb = 8
+        PlanteraBulb = 8,
+        TempleAltar = 9,
+        LockedTempleDoor = 10,
+        UnderworldLava = 11
     }
 
     public struct WorldResourceLocation
@@ -85,7 +88,7 @@ namespace OriaAI.Content.Systems
     {
         private const int RegionSize = 64;
         private const int TilesPerTick = 4096;
-        private const int MapSchemaVersion = 2;
+        private const int MapSchemaVersion = 3;
         private const string ScanCursorTag = "oriaMapScanCursor";
         private const string ScanCompleteTag = "oriaMapScanComplete";
 
@@ -94,6 +97,7 @@ namespace OriaAI.Content.Systems
         private static int _regionsWide;
         private static int _regionsHigh;
         private static int _scanCursor;
+        private static int _bulbCursor;
         private static bool _scanComplete;
         private static int[] _regionFlags = Array.Empty<int>();
         private static int[] _regionOreCounts = Array.Empty<int>();
@@ -160,6 +164,7 @@ namespace OriaAI.Content.Systems
             _regionsWide = 0;
             _regionsHigh = 0;
             _scanCursor = 0;
+            _bulbCursor = 0;
             _scanComplete = false;
             _regionFlags = Array.Empty<int>();
             _regionOreCounts = Array.Empty<int>();
@@ -195,6 +200,7 @@ namespace OriaAI.Content.Systems
             _regionFlags = new int[regionCount];
             _regionOreCounts = new int[regionCount];
             _scanCursor = 0;
+            _bulbCursor = 0;
             _scanComplete = false;
             OreLocations.Clear();
             PointsOfInterest.Clear();
@@ -219,6 +225,20 @@ namespace OriaAI.Content.Systems
             if (_scanComplete)
             {
                 ProcessDirtyRegion();
+                // Naturally growing bulbs are not player item placements. In the
+                // relevant campaign phase amortize a live scan independently of edits.
+                if (NPC.downedMechBoss1 && NPC.downedMechBoss2 && NPC.downedMechBoss3 && !NPC.downedPlantBoss)
+                {
+                    int total=_worldWidth*_worldHeight;
+                    for (int n=0;n<512;n++) {
+                        int tileIndex=_bulbCursor++; if (_bulbCursor>=total) _bulbCursor=0;
+                        int x=tileIndex%_worldWidth, y=tileIndex/_worldWidth;
+                        if (y<Main.worldSurface || y>=Main.UnderworldLayer) continue;
+                        Tile tile=Framing.GetTileSafely(x,y);
+                        if (tile.HasTile && tile.TileType==TileID.PlanteraBulb)
+                            AddExactPoint(WorldPointOfInterestKind.PlanteraBulb,x,y);
+                    }
+                }
                 if (_chestsNeedRefresh || Main.GameUpdateCount - _lastChestRefreshTick >= 600)
                     RefreshChests();
                 if (Main.GameUpdateCount % 300 == 0)
@@ -262,6 +282,10 @@ namespace OriaAI.Content.Systems
             if (y < Main.worldSurface * 0.22)
                 flags |= WorldBiomeFlags.Sky;
 
+            if (y >= Main.UnderworldLayer && y > 1 && tile.LiquidAmount > 100 &&
+                tile.LiquidType == LiquidID.Lava && !WorldGen.SolidTile(x,y) &&
+                Framing.GetTileSafely(x,y-1).LiquidAmount == 0)
+                AddRegionPoint(WorldPointOfInterestKind.UnderworldLava, regionIndex, x, y);
             if (tile.HasTile)
             {
                 ushort type = tile.TileType;
@@ -269,6 +293,10 @@ namespace OriaAI.Content.Systems
 
                 if (IsCraftingStationTile(type))
                     AddCraftingStationPoint(type, regionIndex, x, y);
+                if (type == TileID.LihzahrdAltar)
+                    AddExactPoint(WorldPointOfInterestKind.TempleAltar, x, y);
+                if (type == TileID.ClosedDoor && WorldGen.IsLockedDoor(x,y))
+                    AddExactPoint(WorldPointOfInterestKind.LockedTempleDoor, x, y);
                 if (type == TileID.PlanteraBulb)
                     AddExactPoint(WorldPointOfInterestKind.PlanteraBulb, x, y);
 
@@ -607,6 +635,12 @@ namespace OriaAI.Content.Systems
             {
                 if (point.Kind != kind)
                     continue;
+                Tile live = Framing.GetTileSafely(point.X, point.Y);
+                if ((kind == WorldPointOfInterestKind.PlanteraBulb && (!live.HasTile || live.IsActuated || live.TileType != TileID.PlanteraBulb)) ||
+                    (kind == WorldPointOfInterestKind.TempleAltar && (!live.HasTile || live.IsActuated || live.TileType != TileID.LihzahrdAltar)) ||
+                    (kind == WorldPointOfInterestKind.LockedTempleDoor && (!live.HasTile || live.TileType != TileID.ClosedDoor || !WorldGen.IsLockedDoor(point.X, point.Y))) ||
+                    (kind == WorldPointOfInterestKind.UnderworldLava && (live.LiquidType != LiquidID.Lava || live.LiquidAmount < 100 || WorldGen.SolidTile(point.X,point.Y))))
+                    continue;
 
                 long dx = point.X - fromTileX;
                 long dy = point.Y - fromTileY;
@@ -756,7 +790,7 @@ namespace OriaAI.Content.Systems
                     int x = values[i + 1];
                     int y = values[i + 2];
                     int data = values[i + 3];
-                    if (kind >= (int)WorldPointOfInterestKind.Chest && kind <= (int)WorldPointOfInterestKind.PlanteraBulb &&
+                    if (kind >= (int)WorldPointOfInterestKind.Chest && kind <= (int)WorldPointOfInterestKind.UnderworldLava &&
                         x >= 0 && x < _worldWidth && y >= 0 && y < _worldHeight)
                     {
                         var point = new WorldPointOfInterest((WorldPointOfInterestKind)kind, x, y, data);
@@ -783,7 +817,8 @@ namespace OriaAI.Content.Systems
         {
             if (point.Kind == WorldPointOfInterestKind.Dungeon ||
                 point.Kind == WorldPointOfInterestKind.JungleTemple ||
-                point.Kind == WorldPointOfInterestKind.SkyIsland)
+                point.Kind == WorldPointOfInterestKind.SkyIsland ||
+                point.Kind == WorldPointOfInterestKind.UnderworldLava)
             {
                 int regionX = point.X / RegionSize;
                 int regionY = point.Y / RegionSize;

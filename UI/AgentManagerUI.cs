@@ -98,6 +98,9 @@ namespace OriaAI.UI
                 return;
 
             var report = new StringBuilder();
+            if (Main.netMode == NetmodeID.MultiplayerClient && !AgentMultiplayerPolicy.SharedControl &&
+                !Main.countsAsHostForGameplay[Main.myPlayer])
+                report.AppendLine("Read only: agent management is limited to the host or server console.");
             report.AppendLine($"Simulation: {(AgentPlayerManager.IsPaused ? "PAUSED" : "RUNNING")}");
             report.AppendLine($"Autonomous agents: {AgentPlayerManager.Count} / {AgentPlayerManager.MaxAgents}");
             report.AppendLine($"Active Terraria Player slots: {AgentPlayerWorldSystem.ActivePlayerCount} · waiting for slot: {AgentPlayerWorldSystem.UnassignedAgentCount}");

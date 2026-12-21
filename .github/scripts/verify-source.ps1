@@ -79,6 +79,7 @@ $knowledge = Get-Content 'Content/Stages/Stage08_WorldKnowledge/TerrariaKnowledg
 $worldKnowledge = Get-Content 'Content/Stages/Stage08_WorldKnowledge/WorldKnowledgeSystem.cs' -Raw
 $planner = Get-Content 'Content/Stages/Stage06_Progression/AgentGoalPlanner.cs' -Raw
 $crafting = Get-Content 'Content/Stages/Stage06_Progression/AgentCraftingSystem.cs' -Raw
+$combat = Get-Content 'Content/Stages/Stage07_Campaign/AgentBrain.Combat.cs' -Raw
 $bosses = Get-Content 'Content/Stages/Stage07_Campaign/AgentBossProgressionSystem.cs' -Raw
 $navigation = Get-Content 'Content/Stages/Stage04_Navigation/WorldNavigationSystem.cs' -Raw
 $hazardObserver = Get-Content 'Content/Stages/Stage04_Navigation/WorldHazardGlobalTile.cs' -Raw
@@ -158,7 +159,7 @@ $checks = @(
     @{ Name = 'vanilla accessory slot sync'; Text = $avatar; Pattern = 'SynchronizeVisibleEquipment' },
     @{ Name = 'autonomous plan and navigation'; Text = $navigationBrain; Pattern = 'UpdateAutonomousPlan|GetGlobalNavigationDirection' },
     @{ Name = 'boss combat runs from Player brain'; Text = $brain; Pattern = 'UpdateBossCombat' },
-    @{ Name = 'boss attacks use native Player owner'; Text = $brain; Pattern = '_player\.whoAmI' },
+    @{ Name = 'boss attacks use native Player owner'; Text = $combat; Pattern = '_player\.whoAmI' },
     @{ Name = 'boss progression planner'; Text = $bosses; Pattern = 'downedMoonlord' },
     @{ Name = 'boss summon uses owning Player'; Text = $bosses; Pattern = 'NPC\.SpawnOnPlayer\(agentPlayer\.whoAmI' },
     @{ Name = 'item and recipe knowledge catalogue'; Text = $knowledge; Pattern = 'ItemLoader\.ItemCount|Recipe\.numRecipes' },

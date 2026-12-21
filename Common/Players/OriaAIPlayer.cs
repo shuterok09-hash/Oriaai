@@ -9,6 +9,12 @@ namespace OriaAI.Common.Players
     /// </summary>
     public sealed class OriaAIPlayer : ModPlayer
     {
+        public override void OnEnterWorld()
+        {
+            if (Player.whoAmI == Terraria.Main.myPlayer)
+                global::OriaAI.OriaAI.RequestPauseState();
+        }
+
         public override void ProcessTriggers(TriggersSet triggersSet)
         {
             if (global::OriaAI.OriaAI.OpenManagerKeybind?.JustPressed == true)

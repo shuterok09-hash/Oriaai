@@ -51,8 +51,6 @@ namespace OriaAI.Content.Systems
                     created++;
             }
 
-            if (created > 0 && Main.netMode == NetmodeID.Server)
-                NetMessage.SendData(MessageID.WorldData);
             return created;
         }
 
@@ -62,8 +60,6 @@ namespace OriaAI.Content.Systems
                 return 0;
 
             int removed = AgentPlayerWorldSystem.RemoveAllAgents();
-            if (removed > 0 && Main.netMode == NetmodeID.Server)
-                NetMessage.SendData(MessageID.WorldData);
             return removed;
         }
     }

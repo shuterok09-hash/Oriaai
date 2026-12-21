@@ -2,7 +2,7 @@ name: Build and verify OriaAI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'oria-completion-*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -158,7 +158,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/tml-save/Worlds/OriaAI-CI.wld
-          key: oriaai-tml-1.4.5-small-world-v1
+          key: oriaai-${{ steps.tml.outputs.release_tag }}-small-world-fixed-v2
 
       - name: Run dedicated-server gameplay smoke tests
         shell: pwsh
@@ -236,7 +236,7 @@ jobs:
               'worldname=OriaAI-CI',
               'maxplayers=1',
               'port=7777',
-              'noupnp=1',
+              'upnp=0',
               'secure=0'
             )
           }
@@ -247,9 +247,10 @@ jobs:
               "worldpath=$worldDir",
               'worldname=OriaAI-CI',
               'autocreate=1',
+              'seed=OriaAI validation v2',
               'maxplayers=1',
               'port=7777',
-              'noupnp=1',
+              'upnp=0',
               'secure=0'
             )
           }
@@ -268,7 +269,7 @@ jobs:
           $psi.RedirectStandardInput = $true
           $psi.RedirectStandardOutput = $true
           $psi.RedirectStandardError = $true
-          # The test is started explicitly after the server reports readiness.
+          # The opt-in ModSystem starts the suite after the disposable world is loaded.
           $psi.Environment['ORIAAI_GAMETEST'] = '1'
           $psi.Environment['ORIAAI_GAMETEST_RESULT_FILE'] = $resultFile
           $psi.Environment['ORIAAI_GAMETEST_PROGRESS_FILE'] = $progressFile
@@ -276,6 +277,7 @@ jobs:
           foreach ($argument in @(
             $tmlDll,
             '-server',
+            '-ip', '127.0.0.1',
             '-config', $configFile,
             '-tmlsavedirectory', $testSave,
             '-modpath', (Join-Path $testSave 'Mods'),
@@ -286,84 +288,54 @@ jobs:
 
           $server = [System.Diagnostics.Process]::new()
           $server.StartInfo = $psi
-          $stdoutTask = $null
-          $stderrTask = $null
-          $stdoutTail = [System.Collections.Generic.List[string]]::new()
-          $stderrTail = [System.Collections.Generic.List[string]]::new()
+          # Copy both pipes continuously. Reading one line every poll can fill a
+          # Windows pipe and block the server before it writes its result.
+          $outPath = Join-Path $env:RUNNER_TEMP 'oriaai-stdout.log'
+          $errPath = Join-Path $env:RUNNER_TEMP 'oriaai-stderr.log'
+          $outStream = [System.IO.File]::Create($outPath)
+          $errStream = [System.IO.File]::Create($errPath)
           $testStatus = $null
-
+          $started = $false
+          $copies = @()
           try {
-            if (-not $server.Start()) {
-              throw 'tModLoader dedicated server process did not start.'
-            }
-
-            $stdoutTask = $server.StandardOutput.ReadLineAsync()
-            $stderrTask = $server.StandardError.ReadLineAsync()
+            $started = $server.Start()
+            if (-not $started) { throw 'tModLoader dedicated server process did not start.' }
+            $copies = @($server.StandardOutput.BaseStream.CopyToAsync($outStream),
+                        $server.StandardError.BaseStream.CopyToAsync($errStream))
             Write-Host "Started tModLoader dedicated server (PID $($server.Id))."
-
-            $deadline = (Get-Date).AddMinutes(2)
+            $deadline = (Get-Date).AddMinutes(8)
             while ((Get-Date) -lt $deadline) {
-              if ($null -ne $stdoutTask -and $stdoutTask.IsCompleted) {
-                $line = $stdoutTask.GetAwaiter().GetResult()
-                if ($null -eq $line) {
-                  $stdoutTask = $null
-                }
-                else {
-                  [void]$stdoutTail.Add($line)
-                  if ($stdoutTail.Count -gt 100) { $stdoutTail.RemoveAt(0) }
-                  if ($line -match 'ORIAAI_|Server started|Exception|ERROR|Error|Loading world') {
-                    Write-Host $line
-                  }
-                  $stdoutTask = $server.StandardOutput.ReadLineAsync()
-                }
-              }
-
-              if ($null -ne $stderrTask -and $stderrTask.IsCompleted) {
-                $line = $stderrTask.GetAwaiter().GetResult()
-                if ($null -eq $line) {
-                  $stderrTask = $null
-                }
-                else {
-                  [void]$stderrTail.Add($line)
-                  if ($stderrTail.Count -gt 100) { $stderrTail.RemoveAt(0) }
-                  if ($line -match 'ORIAAI_|Server started|Exception|ERROR|Error|Loading world') {
-                    Write-Host $line
-                  }
-                  if ($line -match 'Server started') { $serverStarted = $true }
-                  $stderrTask = $server.StandardError.ReadLineAsync()
-                }
-              }
-
               if (Test-Path $resultFile) {
-                $testStatus = Get-Content $resultFile -Raw
-                break
+                try { $value = [System.IO.File]::ReadAllText($resultFile).Trim() }
+                catch [System.IO.IOException] { $value = '' }
+                if ($value -cmatch '^ORIAAI_GAMETEST_DONE: (PASS|FAIL \(\d+ failures\))$') {
+                  $testStatus = $value
+                  break
+                }
               }
-
-              if ($server.HasExited) {
-                $testStatus = 'SERVER_EXITED_WITHOUT_TEST_RESULT'
-                break
-              }
-
+              if ($server.HasExited) { $testStatus = 'SERVER_EXITED_WITHOUT_TEST_RESULT'; break }
               Start-Sleep -Milliseconds 250
             }
-
-            if ($null -eq $testStatus) {
-              $testStatus = 'TIMEOUT_WAITING_FOR_TEST_RESULT'
-            }
+            if ($null -eq $testStatus) { $testStatus = 'TIMEOUT_WAITING_FOR_TEST_RESULT' }
           }
           finally {
-            if (-not $server.HasExited) {
-              $server.Kill($true)
-              $server.WaitForExit(10000) | Out-Null
+            try {
+              if ($started -and -not $server.HasExited) {
+                $server.Kill($true)
+                if (-not $server.WaitForExit(10000)) { throw 'tModLoader did not stop.' }
+              }
+              foreach ($copy in $copies) {
+                if (-not $copy.Wait(10000)) { throw 'Timed out draining the server log.' }
+              }
             }
-
-            $server.Dispose()
+            finally {
+              $outStream.Dispose()
+              $errStream.Dispose()
+              $server.Dispose()
+            }
           }
-
-          Write-Host '--- Dedicated server stdout (tail) ---'
-          $stdoutTail | ForEach-Object { Write-Host $_ }
-          Write-Host '--- Dedicated server stderr (tail) ---'
-          $stderrTail | ForEach-Object { Write-Host $_ }
+          Write-Host '--- Dedicated server console tails ---'
+          Get-Content $outPath, $errPath -Tail 100
 
           if (Test-Path $progressFile) {
             Write-Host '--- OriaAI gameplay test progress ---'
@@ -386,18 +358,24 @@ jobs:
             Write-Host "tModLoader log directory not found: $tmlLogDir"
           }
 
-          if ($testStatus -notmatch 'ORIAAI_GAMETEST_DONE: PASS') {
+          if ($testStatus -cne 'ORIAAI_GAMETEST_DONE: PASS') {
             throw "Dedicated-server gameplay tests failed: $testStatus"
           }
 
           Write-Host 'ORIAAI_GITHUB_GAMETESTS: PASS'
 
+      - name: Record verified package and gameplay evidence
+        shell: pwsh
+        env:
+          TML_RELEASE: ${{ steps.tml.outputs.release_tag }}
+        run: ./.github/scripts/record-release-evidence.ps1
+
       - name: Cache generated CI gameplay world
-        if: always() && steps.tml-world-cache.outputs.cache-hit != 'true'
+        if: success() && steps.tml-world-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/tml-save/Worlds/OriaAI-CI.wld
-          key: oriaai-tml-1.4.5-small-world-v1
+          key: oriaai-${{ steps.tml.outputs.release_tag }}-small-world-fixed-v2
 
       - name: Upload ready-to-install mod
         uses: actions/upload-artifact@v6

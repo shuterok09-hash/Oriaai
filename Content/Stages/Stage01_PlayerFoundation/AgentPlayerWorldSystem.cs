@@ -22,7 +22,12 @@ namespace OriaAI.Content.Systems
         private static readonly Dictionary<AgentPlayerAvatar, int> PlayerSlots = new Dictionary<AgentPlayerAvatar, int>();
         private static readonly Dictionary<AgentPlayerAvatar, Player> OriginalSlots = new Dictionary<AgentPlayerAvatar, Player>();
         private static readonly Dictionary<AgentPlayerAvatar, int> PreviousWhoAmI = new Dictionary<AgentPlayerAvatar, int>();
+        private static readonly Dictionary<AgentPlayerAvatar, int> ServerSlots = new Dictionary<AgentPlayerAvatar, int>();
+        private static readonly AgentSnapshotFrames.Receiver SnapshotReader = new AgentSnapshotFrames.Receiver();
+        private static bool _rosterChanged;
+        private static uint _revision;
         private int _snapshotTimer;
+        private int _heartbeatTimer;
 
         public static IReadOnlyList<AgentPlayerAvatar> Agents => AgentsInternal;
         public static int AgentCount => AgentsInternal.Count;
@@ -53,10 +58,11 @@ namespace OriaAI.Content.Systems
 
         public static bool RegisterAgent(AgentPlayerAvatar avatar)
         {
-            if (avatar == null || FindAgent(avatar.Brain.Character.Id) != null)
+            if (avatar == null || AgentsInternal.Count >= AgentPlayerManager.MaxAgents || FindAgent(avatar.Brain.Character.Id) != null)
                 return false;
 
             AgentsInternal.Add(avatar);
+            _rosterChanged = true;
             EnsurePlayerSlot(avatar);
             return true;
         }
@@ -68,6 +74,8 @@ namespace OriaAI.Content.Systems
                 ReleasePlayerSlot(AgentsInternal[i]);
 
             AgentsInternal.Clear();
+            ServerSlots.Clear();
+            _rosterChanged |= removed > 0;
             return removed;
         }
 
@@ -77,6 +85,8 @@ namespace OriaAI.Content.Systems
                 return false;
 
             ReleasePlayerSlot(avatar);
+            ServerSlots.Remove(avatar);
+            _rosterChanged = true;
             return true;
         }
 
@@ -131,17 +141,22 @@ namespace OriaAI.Content.Systems
                 return;
 
             _snapshotTimer++;
-            if (_snapshotTimer < 10)
+            _heartbeatTimer++;
+            if (_snapshotTimer < 20)
                 return;
 
             _snapshotTimer = 0;
-            bool changed = false;
+            bool changed = _rosterChanged || _heartbeatTimer >= 300;
             foreach (AgentPlayerAvatar avatar in AgentsInternal)
                 if (avatar.Brain.ConsumeDirtyState())
                     changed = true;
 
             if (changed)
+            {
+                _rosterChanged = false;
+                _heartbeatTimer = 0;
                 SendAgentSnapshot();
+            }
         }
 
         public override void SaveWorldData(TagCompound tag)
@@ -171,12 +186,16 @@ namespace OriaAI.Content.Systems
 
         public override void NetSend(BinaryWriter writer)
         {
-            WriteAgentRoster(writer);
+            // WorldData is sent during the join handshake and must remain small:
+            // request the framed roster after OnEnterWorld (plus periodic heartbeat).
+            writer.Write(AgentPlayerManager.IsPaused);
+            writer.Write(AgentMultiplayerPolicy.SharedControl);
         }
 
         public override void NetReceive(BinaryReader reader)
         {
-            ReadAgentRoster(reader);
+            AgentPlayerManager.SetPaused(reader.ReadBoolean());
+            AgentMultiplayerPolicy.SharedControl = reader.ReadBoolean();
         }
 
         public override void ClearWorld()
@@ -205,40 +224,40 @@ namespace OriaAI.Content.Systems
             return null;
         }
 
-        private static bool EnsurePlayerSlot(AgentPlayerAvatar avatar)
+        internal static bool EnsurePlayerSlot(AgentPlayerAvatar avatar)
         {
             if (avatar == null || avatar.Brain.IsKnockedOut || Main.player == null)
                 return false;
 
-            if (IsAvatarRegistered(avatar))
+            bool replica = Main.netMode == NetmodeID.MultiplayerClient;
+            int assigned = replica && ServerSlots.TryGetValue(avatar, out int preferred) ? preferred : -1;
+            if (PlayerSlots.TryGetValue(avatar, out int oldSlot))
             {
-                avatar.active = true;
-                return true;
-            }
-
-            if (PlayerSlots.TryGetValue(avatar, out int oldSlot) &&
-                oldSlot >= 0 && oldSlot < Main.player.Length)
-            {
-                Player occupant = Main.player[oldSlot];
-                if (occupant == null || !occupant.active)
+                if (oldSlot >= 0 && oldSlot < Main.player.Length &&
+                    ReferenceEquals(Main.player[oldSlot], avatar) &&
+                    !AgentMultiplayerPolicy.IsReservedSlot(oldSlot) && (!replica || assigned == oldSlot))
                 {
-                    Main.player[oldSlot] = avatar;
                     avatar.whoAmI = oldSlot;
                     avatar.active = true;
                     return true;
                 }
-
-                PlayerSlots.Remove(avatar);
-                OriginalSlots.Remove(avatar);
+                // Restore only if this exact avatar still owns the array entry.
+                // A foreign replacement (including another mod) is never erased.
+                ReleasePlayerSlot(avatar);
             }
 
-            int freeSlot = FindUnusedPlayerSlot();
+            int freeSlot = replica ? assigned : FindUnusedPlayerSlot();
+            if (freeSlot >= 0 && (freeSlot >= Main.player.Length ||
+                AgentMultiplayerPolicy.IsReservedSlot(freeSlot) ||
+                Main.player[freeSlot] == null || Main.player[freeSlot].active))
+                freeSlot = -1;
             if (freeSlot < 0)
             {
                 avatar.active = false;
                 return false;
             }
 
+            _rosterChanged = true;
             PlayerSlots[avatar] = freeSlot;
             OriginalSlots[avatar] = Main.player[freeSlot];
             PreviousWhoAmI.TryAdd(avatar, avatar.whoAmI);
@@ -247,6 +266,9 @@ namespace OriaAI.Content.Systems
             avatar.active = true;
             return true;
         }
+
+        internal static Player GetOriginalSlot(AgentPlayerAvatar avatar) =>
+            OriginalSlots.TryGetValue(avatar, out var original) ? original : null;
 
         private static int FindUnusedPlayerSlot()
         {
@@ -257,7 +279,7 @@ namespace OriaAI.Content.Systems
             for (int slot = limit - 1; slot >= 0; slot--)
             {
                 Player candidate = Main.player[slot];
-                if (candidate != null && !candidate.active)
+                if (candidate != null && !candidate.active && !AgentMultiplayerPolicy.IsReservedSlot(slot))
                     return slot;
             }
 
@@ -289,12 +311,13 @@ namespace OriaAI.Content.Systems
                         : new Player();
                 }
                 PlayerSlots.Remove(avatar);
+                _rosterChanged = true;
             }
 
             OriginalSlots.Remove(avatar);
             avatar.active = false;
             avatar.dead = false;
-            if (PreviousWhoAmI.TryGetValue(avatar, out int previous))
+            if (PreviousWhoAmI.Remove(avatar, out int previous))
                 avatar.whoAmI = previous;
         }
 
@@ -313,41 +336,70 @@ namespace OriaAI.Content.Systems
         {
             RemoveAllAgents();
             PreviousWhoAmI.Clear();
+            ServerSlots.Clear();
+            SnapshotReader.Reset();
+            _rosterChanged = false;
+            _revision = 0;
         }
 
-        private void SendAgentSnapshot()
+        internal static void SendAgentSnapshot(int toClient = -1)
         {
-            ModPacket packet = ModContent.GetInstance<global::OriaAI.OriaAI>().GetPacket();
-            packet.Write(global::OriaAI.OriaAI.AgentSnapshotPacket);
-            WriteAgentRoster(packet);
-            packet.Send();
+            if (Main.netMode != NetmodeID.Server) return;
+            if (toClient >= 0 && !AgentMultiplayerPolicy.IsHuman(toClient)) return;
+            if (toClient < 0 && !Netplay.HasClients) return;
+            using var stream = new MemoryStream();
+            using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
+                WriteAgentRoster(writer);
+            if (stream.Length > AgentSnapshotFrames.MaximumSize)
+            {
+                // Refuse a pathological third-party item payload rather than
+                // overflowing a Terraria packet or allocating it on every client.
+                return;
+            }
+            byte[] data = stream.ToArray();
+            uint revision = ++_revision;
+            for (int offset = 0; offset < data.Length; offset += AgentSnapshotFrames.FrameSize)
+            {
+                ModPacket packet = ModContent.GetInstance<global::OriaAI.OriaAI>().GetPacket();
+                packet.Write(global::OriaAI.OriaAI.AgentSnapshotPacket);
+                AgentSnapshotFrames.Write(packet, revision, data, offset);
+                packet.Send(toClient);
+            }
         }
 
         public static void ReceiveAgentSnapshot(BinaryReader reader)
         {
-            if (Main.netMode != NetmodeID.MultiplayerClient)
-                return;
-
-            ReadAgentRoster(reader);
+            if (Main.netMode != NetmodeID.MultiplayerClient) return;
+            byte[] roster = SnapshotReader.Read(reader);
+            if (roster == null) return;
+            using var stream = new MemoryStream(roster, false);
+            using var payload = new BinaryReader(stream);
+            ReadAgentRoster(payload);
         }
 
         private static void WriteAgentRoster(BinaryWriter writer)
         {
-            writer.Write((byte)Math.Min(byte.MaxValue, AgentsInternal.Count));
+            writer.Write((byte)AgentsInternal.Count);
             foreach (AgentPlayerAvatar avatar in AgentsInternal)
+            {
+                writer.Write((short)(IsAvatarRegistered(avatar) ? avatar.whoAmI : -1));
                 avatar.WriteAgentNetState(writer);
+            }
         }
 
         private static void ReadAgentRoster(BinaryReader reader)
         {
             int count = reader.ReadByte();
+            if (count > AgentPlayerManager.MaxAgents) throw new InvalidDataException("Agent roster limit exceeded");
             var receivedIds = new HashSet<string>(StringComparer.Ordinal);
 
             for (int i = 0; i < count; i++)
             {
+                int assigned = reader.ReadInt16();
                 string id = reader.ReadString();
-                if (string.IsNullOrWhiteSpace(id))
-                    id = Guid.NewGuid().ToString("N");
+                if (string.IsNullOrWhiteSpace(id) || !receivedIds.Add(id) ||
+                    assigned < -1 || assigned >= Main.maxPlayers)
+                    throw new InvalidDataException("Invalid authoritative agent roster");
 
                 AgentPlayerAvatar avatar = FindAgent(id);
                 if (avatar == null)
@@ -357,11 +409,9 @@ namespace OriaAI.Content.Systems
                 }
 
                 avatar.ReadAgentNetState(reader);
-                receivedIds.Add(avatar.Brain.Character.Id);
-                if (avatar.Brain.IsKnockedOut)
-                    ReleasePlayerSlot(avatar);
-                else
-                    EnsurePlayerSlot(avatar);
+                if (!string.Equals(id, avatar.Brain.Character.Id, StringComparison.Ordinal))
+                    throw new InvalidDataException("Agent identity changed inside snapshot");
+                ServerSlots[avatar] = assigned;
             }
 
             for (int i = AgentsInternal.Count - 1; i >= 0; i--)
@@ -371,8 +421,10 @@ namespace OriaAI.Content.Systems
                     continue;
 
                 ReleasePlayerSlot(avatar);
+                ServerSlots.Remove(avatar);
                 AgentsInternal.RemoveAt(i);
             }
+            ReconcilePlayerSlots();
         }
     }
 }
